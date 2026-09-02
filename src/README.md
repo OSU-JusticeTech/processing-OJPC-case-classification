@@ -1,0 +1,23 @@
+# src/ — application code
+
+The Processing team's tool: collects and organizes case data from county blue sheets and the
+Clerk of Courts website, and produces a record sealing and expungement eligibility
+determination with the reasoning behind it.
+
+Structure gets filled in as components are built. Major components each get a `core-*` branch.
+
+## Two things that shape everything here
+
+**The tool does not make the legal decision.** An attorney does. Every eligibility output has to
+carry the reasoning that produced it, because an answer a lawyer cannot check is an answer they
+cannot use. Any component that returns a verdict without an explanation is incomplete.
+
+**Ohio law changes.** R.C. 2953.32 through 2953.54 have been amended roughly four times in
+recent years. Eligibility rules should be written so they can be updated, not hardcoded into
+logic that has to be rediscovered later. Anything implementing a statute should name it in a
+comment.
+
+## No client data
+
+Never hardcode a real name, case number, or date of birth, including in a test or a docstring.
+Use the synthetic fixtures in `tests/golden/`.

@@ -6,7 +6,11 @@
 # The rules below are deliberately broad. If a legitimate file is blocked, add
 # a narrow exception rather than loosening the pattern.
 
-data/
+# data/ contents are ignored, but its README is tracked so anyone cloning the
+# repo finds an explanation instead of an empty directory.
+data/*
+!data/README.md
+
 *.local
 private/
 client_data/

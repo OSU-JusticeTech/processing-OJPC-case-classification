@@ -1,0 +1,21 @@
+# docs/ — technical documentation
+
+Documentation about how the system works: data model, architecture decisions, the eligibility
+rule mapping, and setup notes.
+
+Course and client artifacts (meeting minutes, the team process document, sponsor deliverables)
+live outside this repository in the team's shared `Docs/` folder. This directory is for
+documentation that belongs with the code and should change when the code changes.
+
+## Why this matters here
+
+Documentation is a graded deliverable on this project, not overhead, and it is part of what OJPC
+is being handed at the end. It also has a specific job on this project: the eligibility rules
+encode Ohio statute, and the mapping from R.C. 2953.32 through 2953.54 to the logic that
+implements it needs to be written down somewhere an attorney can follow. That mapping belongs
+here.
+
+## No client data
+
+Screenshots, examples, and sample outputs use synthetic data only. A real case number in a
+documentation screenshot is the same confidentiality problem as one in a spreadsheet.
