@@ -1,0 +1,207 @@
+# =============================================================================
+# CLIENT DATA — the important part of this file
+# =============================================================================
+# This repository holds work for a legal nonprofit. Client records, conviction
+# histories, blue sheets, and completed court forms must never be committed.
+# The rules below are deliberately broad. If a legitimate file is blocked, add
+# a narrow exception rather than loosening the pattern.
+
+data/
+*.local
+private/
+client_data/
+scratch/
+
+# Spreadsheets and documents anywhere in the tree. The intake spreadsheet and
+# the conviction history spreadsheet are exactly the shape of file that gets
+# committed by accident.
+*.xls
+*.xlsx
+*.xlsm
+*.csv
+*.tsv
+*.doc
+*.docx
+*.pdf
+
+# Allow the golden suite fixtures, which are synthetic or de-identified only.
+!tests/golden/**/*.csv
+!tests/golden/**/*.json
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+*.mdb
+
+# =============================================================================
+# AI / AGENTIC CODING TOOL FILES
+# =============================================================================
+# None of these belong in this repository.
+#
+# The reason is confidentiality, not preference. Agent config, session state,
+# chat history, and index caches routinely contain verbatim excerpts of the
+# files that were open during a session. In a repository whose working
+# directory sits next to real client records, that is a plausible path for a
+# conviction history to reach GitHub inside a cache file nobody thought to
+# look at. Local agent state also encodes machine paths and permission
+# settings that are specific to one person and meaningless to everyone else.
+#
+# Keep agent instruction files outside the repository working tree.
+
+# Claude / Claude Code
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+.claude.json
+.claude.local.json
+.mcp.json
+
+# OpenAI Codex
+AGENTS.md
+AGENT.md
+.codex/
+codex.md
+
+# Cursor
+.cursor/
+.cursorrules
+.cursorignore
+.cursorindexingignore
+
+# GitHub Copilot
+.github/copilot-instructions.md
+.github/instructions/
+.copilot/
+
+# Aider
+.aider*
+.aider.chat.history.md
+.aider.input.history
+.aider.tags.cache*
+
+# Windsurf / Codeium
+.windsurf/
+.windsurfrules
+.codeium/
+
+# Cline / Roo / Kilo
+.clinerules
+.clinerules/
+.cline/
+.roo/
+.roomodes
+.kilocode/
+
+# Google Gemini CLI
+GEMINI.md
+.gemini/
+
+# Continue, Cody, Goose, OpenCode, Junie, Tabnine
+.continue/
+.cody/
+.goose/
+.opencode/
+opencode.json
+.junie/
+.tabnine/
+
+# Generic agent scratch conventions
+.ai/
+.agent/
+.agents/
+.llm/
+.prompts/
+
+# =============================================================================
+# SECRETS
+# =============================================================================
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
+config.local.*
+.netrc
+
+# =============================================================================
+# Python
+# =============================================================================
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib60/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.ipynb_checkpoints/
+
+# =============================================================================
+# Java (in case the stack decision lands there)
+# =============================================================================
+*.class
+*.jar
+*.war
+*.ear
+target/
+.gradle/
+bin/
+out/
+
+# =============================================================================
+# Node
+# =============================================================================
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# =============================================================================
+# Editors and OS
+# =============================================================================
+.vscode/
+!.vscode/extensions.json
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# =============================================================================
+# Logs and temp
+# =============================================================================
+*.log
+logs/
+tmp/
+temp/
