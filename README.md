@@ -25,6 +25,16 @@ use.
 
 ---
 
+## Stack
+- **Backend:** Python
+- **Interface:** Streamlit
+- **Testing:** Pyfast
+- **Database:** SQLite
+- **Documentation:** UML
+
+---
+
+
 ## Confidentiality
 
 This repository is private and covered by attorney-client confidentiality.
