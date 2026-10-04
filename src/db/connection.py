@@ -105,19 +105,102 @@ def apply_schema(
     connection.commit()
 
 
+def _table_columns(connection: sqlite3.Connection, table: str) -> set[str]:
+    rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
+    return {row[1] for row in rows}
+
+
+def migrate_schema(connection: sqlite3.Connection) -> list[str]:
+    """Apply additive schema upgrades to an already-initialized database.
+
+    Fresh databases should use apply_schema() / initialize_database() instead.
+    Returns a list of migration steps that ran.
+    """
+    require_sqlite_version(connection)
+    applied: list[str] = []
+    if not is_initialized(connection):
+        return applied
+
+    case_cols = _table_columns(connection, "cases")
+    if "case_category" not in case_cols:
+        connection.execute(
+            """
+            ALTER TABLE cases ADD COLUMN case_category TEXT NOT NULL DEFAULT 'unknown'
+                CHECK (case_category IN ('criminal', 'civil', 'traffic', 'unknown'))
+            """
+        )
+        applied.append("cases.case_category")
+
+    conviction_cols = _table_columns(connection, "convictions")
+    for column, sql in (
+        (
+            "raw_statute_code",
+            "ALTER TABLE convictions ADD COLUMN raw_statute_code TEXT",
+        ),
+        (
+            "disposition_raw",
+            "ALTER TABLE convictions ADD COLUMN disposition_raw TEXT",
+        ),
+        (
+            "disposition_date",
+            "ALTER TABLE convictions ADD COLUMN disposition_date TEXT",
+        ),
+    ):
+        if column not in conviction_cols:
+            connection.execute(sql)
+            applied.append(f"convictions.{column}")
+
+    # Backfill category from court name for rows still at the default.
+    connection.execute(
+        """
+        UPDATE cases
+        SET case_category = 'civil'
+        WHERE case_category = 'unknown'
+          AND lower(court) LIKE '%civil%'
+        """
+    )
+    connection.execute(
+        """
+        UPDATE cases
+        SET case_category = 'criminal'
+        WHERE case_category = 'unknown'
+          AND lower(court) LIKE '%criminal%'
+        """
+    )
+    connection.execute(
+        """
+        UPDATE cases
+        SET case_category = 'traffic'
+        WHERE case_category = 'unknown'
+          AND lower(court) LIKE '%traffic%'
+        """
+    )
+    connection.commit()
+    return applied
+
+
+def is_initialized(connection: sqlite3.Connection) -> bool:
+    """Return True if the core schema tables are already present."""
+    tables = set(list_user_tables(connection))
+    return "rulesets" in tables and "cases" in tables and "clients" in tables
+
+
 def initialize_database(
     db_path: Path | str = DEFAULT_DB_PATH,
     *,
     schema_path: Path | str = SCHEMA_PATH,
 ) -> sqlite3.Connection:
-    """Create (if needed) and initialize a database from schema.sql.
+    """Open a database and create schema tables if they are missing.
 
     Returns an open connection with foreign keys and WAL enabled.
-    Safe to call on an empty database. Re-running on an already-initialized
-    database will fail if objects already exist.
+    Safe to call repeatedly — already-initialized databases are left alone,
+    then additive migrations are applied.
     """
     connection = connect(db_path)
-    apply_schema(connection, schema_path=schema_path)
+    if not is_initialized(connection):
+        apply_schema(connection, schema_path=schema_path)
+    else:
+        migrate_schema(connection)
     return connection
 
 

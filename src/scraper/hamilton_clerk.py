@@ -46,9 +46,18 @@ DEFAULT_HEADERS = {
 
 # Labels that look like conviction / count lines in the summary table
 _COUNT_LABEL_RE = re.compile(r"^Count\s*:?\s*(\d+)\s*$", re.I)
+# Explicit degree tokens only (F1, M1, …). Do NOT treat ORC codes like 2911-02A2 as degrees.
 _DEGREE_RE = re.compile(
-    r"\b(F[1-5]|M[1-4]|MM)\b",
+    r"(?<![A-Z0-9-])(F[1-5]|M[1-4]|MM)(?![A-Z0-9])",
     re.I,
+)
+# Clerk offense lines often end with: NAME    2911-01A1   ORCN
+_STATUTE_CODE_RE = re.compile(
+    r"\b(\d{2,4}-\d{2}[A-Z0-9]*)\b",
+    re.I,
+)
+_DISPOSITION_DATE_RE = re.compile(
+    r"^(\d{1,2}/\d{1,2}/\d{4})\s*-\s*(.+)$",
 )
 
 
@@ -58,7 +67,10 @@ class ParsedConviction:
 
     count_number: int | None
     raw_offense_text: str
-    degree: str | None = None
+    raw_statute_code: str | None = None
+    degree: str | None = None  # only when an explicit F/M token appears; else None
+    disposition_raw: str | None = None
+    disposition_date: str | None = None
 
 
 @dataclass
@@ -72,12 +84,13 @@ class CaseSearchResult:
     fields: list[tuple[str, str]] = field(default_factory=list)
     convictions: list[ParsedConviction] = field(default_factory=list)
     case_status: str = "unknown"  # closed | pending | unknown (DB enum)
+    case_category: str = "unknown"  # criminal | civil | traffic | unknown
     court_name: str = ""
     url: str = ""
     retrieved_at: str = ""
     content_sha256: str = ""
     raw_content: bytes = b""
-    parser_version: str = "1"
+    parser_version: str = "2"
     message: str = ""
 
     @property
@@ -159,41 +172,96 @@ def parse_case_summary(soup: BeautifulSoup) -> list[tuple[str, str]]:
 
 
 def _infer_degree(text: str) -> str | None:
+    """Return an explicit degree token if present; never invent from statute codes."""
     match = _DEGREE_RE.search(text)
     if not match:
         return None
     return match.group(1).upper()
 
 
+def extract_statute_code(raw_offense_text: str) -> str | None:
+    """Pull an Ohio code token like 2911-01A1 from scraped offense text, if present."""
+    match = _STATUTE_CODE_RE.search(raw_offense_text)
+    return match.group(1).upper() if match else None
+
+
+def parse_disposition(raw: str) -> tuple[str, str | None]:
+    """Return (raw_text, iso_date_or_none) for a Clerk disposition line."""
+    raw = raw.strip()
+    match = _DISPOSITION_DATE_RE.match(raw)
+    if not match:
+        return raw, None
+    month, day, year = match.group(1).split("/")
+    iso = f"{int(year):04d}-{int(month):02d}-{int(day):02d}"
+    return raw, iso
+
+
 def extract_convictions(fields: list[tuple[str, str]]) -> list[ParsedConviction]:
-    """Pull count/charge rows from summary fields into ParsedConviction list."""
+    """Pull count/charge rows, attaching the following Disposition row when present."""
     convictions: list[ParsedConviction] = []
-    for label, value in fields:
+    i = 0
+    while i < len(fields):
+        label, value = fields[i]
         count_match = _COUNT_LABEL_RE.match(label)
         if count_match:
+            disposition_raw = None
+            disposition_date = None
+            if i + 1 < len(fields) and fields[i + 1][0].lower().startswith("disposition"):
+                disposition_raw, disposition_date = parse_disposition(fields[i + 1][1])
+                i += 1
             convictions.append(
                 ParsedConviction(
                     count_number=int(count_match.group(1)),
                     raw_offense_text=value,
+                    raw_statute_code=extract_statute_code(value),
                     degree=_infer_degree(value),
+                    disposition_raw=disposition_raw,
+                    disposition_date=disposition_date,
                 )
             )
+            i += 1
             continue
-        # Some pages put the whole charge in one cell as "Count 1: THEFT ..."
+
         inline = re.match(r"^Count\s*:?\s*(\d+)\s*:?\s*(.+)$", value, re.I)
         if label.lower() in {"info", "charge", "offense"} and inline:
             convictions.append(
                 ParsedConviction(
                     count_number=int(inline.group(1)),
                     raw_offense_text=inline.group(2).strip(),
+                    raw_statute_code=extract_statute_code(inline.group(2)),
                     degree=_infer_degree(inline.group(2)),
                 )
             )
+        i += 1
     return convictions
 
 
 def _field_map(fields: list[tuple[str, str]]) -> dict[str, str]:
     return {label.lower(): value for label, value in fields}
+
+
+def infer_case_category(
+    fields: list[tuple[str, str]],
+    court_name: str = "",
+    court_keys: list[str] | None = None,
+) -> str:
+    """Classify case as criminal / civil / traffic / unknown from court info."""
+    mapping = _field_map(fields)
+    court = (mapping.get("court") or court_name or "").lower()
+    if "civil" in court:
+        return "civil"
+    if "traffic" in court:
+        return "traffic"
+    if "criminal" in court:
+        return "criminal"
+    keys = court_keys or []
+    if "court[CCV]" in keys or "court[MCV]" in keys:
+        return "civil"
+    if "court[MCR]" in keys:
+        return "traffic"
+    if "court[CCR]" in keys:
+        return "criminal"
+    return "unknown"
 
 
 def infer_case_status(fields: list[tuple[str, str]]) -> str:
@@ -245,15 +313,26 @@ def _build_result(
     retrieved_at: str | None = None,
 ) -> CaseSearchResult:
     fields = fields or []
+    court_name = infer_court_name(fields, court_keys) if fields or court_keys else ""
+    convictions = extract_convictions(fields)
+    # Civil dockets must never carry charge/count rows into the conviction model.
+    case_category = (
+        infer_case_category(fields, court_name=court_name, court_keys=court_keys)
+        if fields or court_keys
+        else "unknown"
+    )
+    if case_category == "civil":
+        convictions = []
     return CaseSearchResult(
         case_number=case_number,
         status=status,
         court_keys=court_keys,
         court_labels=[ALL_COURTS.get(k, k) for k in court_keys],
         fields=fields,
-        convictions=extract_convictions(fields),
+        convictions=convictions,
         case_status=infer_case_status(fields) if fields else "unknown",
-        court_name=infer_court_name(fields, court_keys) if fields or court_keys else "",
+        case_category=case_category,
+        court_name=court_name,
         url=url,
         retrieved_at=retrieved_at or _utc_now_iso(),
         content_sha256=_sha256(raw_content) if raw_content else "",
@@ -390,11 +469,15 @@ def result_to_dict(result: CaseSearchResult) -> dict[str, Any]:
             {
                 "count_number": c.count_number,
                 "raw_offense_text": c.raw_offense_text,
+                "raw_statute_code": c.raw_statute_code,
                 "degree": c.degree,
+                "disposition_raw": c.disposition_raw,
+                "disposition_date": c.disposition_date,
             }
             for c in result.convictions
         ],
         "case_status": result.case_status,
+        "case_category": result.case_category,
         "court_name": result.court_name,
         "url": result.url,
         "retrieved_at": result.retrieved_at,

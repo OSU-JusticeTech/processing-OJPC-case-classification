@@ -37,17 +37,25 @@ def _synthetic_found_result() -> CaseSearchResult:
             ("Court", "Common Pleas Criminal"),
             ("Case Status", "Closed"),
             ("Count:1", "THEFT M1"),
+            ("Disposition", "01/15/2020 - GUILTY"),
         ],
         convictions=[
-            ParsedConviction(count_number=1, raw_offense_text="THEFT M1", degree="M1"),
+            ParsedConviction(
+                count_number=1,
+                raw_offense_text="THEFT M1",
+                degree="M1",
+                disposition_raw="01/15/2020 - GUILTY",
+                disposition_date="2020-01-15",
+            ),
         ],
         case_status="closed",
+        case_category="criminal",
         court_name="Common Pleas Criminal",
         url="https://example.test/case/SYN-9009",
         retrieved_at="2025-10-01T12:00:00+00:00",
         content_sha256="a" * 64,
         raw_content=html,
-        parser_version="1",
+        parser_version="2",
         message="ok",
     )
 
@@ -77,21 +85,28 @@ def test_ingest_found_case_writes_source_snapshot_case_convictions(conn):
     assert snapshot["n"] == len(result.raw_content)
 
     case = conn.execute(
-        "SELECT court, case_number, status, client_id FROM cases WHERE id = ?",
+        "SELECT court, case_number, status, case_category, client_id FROM cases WHERE id = ?",
         (ingest.case_id,),
     ).fetchone()
     assert case["court"] == "Common Pleas Criminal"
     assert case["case_number"] == "SYN-9009"
     assert case["status"] == "closed"
+    assert case["case_category"] == "criminal"
     assert case["client_id"] == client_id
 
     conviction = conn.execute(
-        "SELECT raw_offense_text, degree, offense_id FROM convictions WHERE id = ?",
+        """
+        SELECT raw_offense_text, raw_statute_code, degree, offense_id,
+               disposition_raw, disposition_date
+        FROM convictions WHERE id = ?
+        """,
         (ingest.conviction_ids[0],),
     ).fetchone()
     assert conviction["raw_offense_text"] == "THEFT M1"
     assert conviction["degree"] == "M1"
     assert conviction["offense_id"] is None
+    assert conviction["disposition_raw"] == "01/15/2020 - GUILTY"
+    assert conviction["disposition_date"] == "2020-01-15"
 
     issues = {
         row["issue"]
@@ -101,6 +116,46 @@ def test_ingest_found_case_writes_source_snapshot_case_convictions(conn):
         )
     }
     assert "unmapped_offense" in issues
+
+
+def test_ingest_civil_case_has_no_convictions(conn):
+    client_id = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Civil Synthetic') RETURNING id"
+    ).fetchone()[0]
+    result = CaseSearchResult(
+        case_number="A 1111111",
+        status="found",
+        fields=[
+            ("Case Number", "A 1111111"),
+            ("Court", "Common Pleas Civil"),
+            ("Case Type", "E520 - FORECLOSURE - TAXES"),
+        ],
+        convictions=[],
+        case_status="unknown",
+        case_category="civil",
+        court_name="Common Pleas Civil",
+        url="https://example.test/civil",
+        retrieved_at="2025-10-01T12:00:00+00:00",
+        content_sha256="f" * 64,
+        raw_content=b"<html>civil</html>",
+    )
+    ingest = ingest_case_search(conn, client_id=client_id, result=result)
+    assert ingest.case_id is not None
+    assert ingest.conviction_ids == ()
+    assert (
+        conn.execute(
+            "SELECT case_category FROM cases WHERE id = ?",
+            (ingest.case_id,),
+        ).fetchone()["case_category"]
+        == "civil"
+    )
+    assert (
+        conn.execute(
+            "SELECT COUNT(*) AS n FROM convictions WHERE case_id = ?",
+            (ingest.case_id,),
+        ).fetchone()["n"]
+        == 0
+    )
 
 
 def test_ingest_not_found_stores_snapshot_only(conn):
@@ -135,8 +190,8 @@ def test_ingest_upserts_same_court_case_number(conn):
     second_result.raw_content = b"<html>updated</html>"
     second_result.content_sha256 = "c" * 64
     second_result.convictions = [
-        ParsedConviction(1, "THEFT M1", "M1"),
-        ParsedConviction(2, "RSP F5", "F5"),
+        ParsedConviction(1, "THEFT M1", degree="M1"),
+        ParsedConviction(2, "RSP F5", degree="F5"),
     ]
     second = ingest_case_search(conn, client_id=client_id, result=second_result)
 

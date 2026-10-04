@@ -11,8 +11,11 @@ from .hamilton_clerk import (
     build_search_params,
     detect_courts,
     extract_convictions,
+    extract_statute_code,
+    infer_case_category,
     normalize_case_number,
     parse_case_summary,
+    parse_disposition,
     result_to_dict,
     search_case_by_number,
 )
@@ -28,8 +31,11 @@ __all__ = [
     "build_search_params",
     "detect_courts",
     "extract_convictions",
+    "extract_statute_code",
+    "infer_case_category",
     "normalize_case_number",
     "parse_case_summary",
+    "parse_disposition",
     "result_to_dict",
     "search_case_by_number",
 ]

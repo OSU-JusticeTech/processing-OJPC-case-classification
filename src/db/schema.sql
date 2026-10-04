@@ -98,19 +98,28 @@ CREATE TABLE cases (
     court        TEXT NOT NULL,
     case_number  TEXT NOT NULL,
     status       TEXT NOT NULL CHECK (status IN ('closed', 'pending', 'unknown')),
+    -- criminal vs civil (etc.): civil cases live here + snapshots, not in convictions
+    case_category TEXT NOT NULL DEFAULT 'unknown'
+                  CHECK (case_category IN ('criminal', 'civil', 'traffic', 'unknown')),
     snapshot_id  INTEGER REFERENCES snapshots(id),
     UNIQUE (court, case_number)
 ) STRICT;
 
+-- Charge/count rows for criminal (and similar) cases only. Civil dockets must not
+-- create rows here. Disposition and statute code are preserved as scraped; degree
+-- stays NULL until known (never invent from an ORC code alone).
 CREATE TABLE convictions (
     id              INTEGER PRIMARY KEY,
     case_id         INTEGER NOT NULL REFERENCES cases(id),
     count_number    INTEGER,
     raw_offense_text TEXT NOT NULL,                -- as it appeared on the site
+    raw_statute_code TEXT,                         -- e.g. '2911-01A1' parsed from raw text
     offense_id      INTEGER REFERENCES offenses(id), -- NULL = not yet mapped -> review
     degree          TEXT CHECK (degree IN (
                         'F1','F2','F3','F4','F5','M1','M2','M3','M4','MM','unknown')),
-    conviction_date TEXT,
+    disposition_raw TEXT,                          -- e.g. '06/25/2018 - JUDGMENT ENTRY OF ACQUITTAL'
+    disposition_date TEXT,                         -- ISO 'YYYY-MM-DD' when parseable
+    conviction_date TEXT,                          -- only when a conviction date is known
     was_amended     INTEGER CHECK (was_amended IN (0, 1)),
     snapshot_id     INTEGER REFERENCES snapshots(id)
 ) STRICT;

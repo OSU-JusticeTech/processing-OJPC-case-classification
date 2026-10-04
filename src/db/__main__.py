@@ -11,7 +11,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-from .connection import DEFAULT_DB_PATH, EXPECTED_TABLES, EXPECTED_VIEWS, initialize_database
+from .connection import (
+    DEFAULT_DB_PATH,
+    EXPECTED_TABLES,
+    EXPECTED_VIEWS,
+    connect,
+    initialize_database,
+    is_initialized,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -19,9 +26,13 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args[0]) if args else DEFAULT_DB_PATH
 
     if db_path.exists() and db_path.stat().st_size > 0:
-        print(f"Database already exists: {db_path}")
-        print("Refusing to overwrite. Delete the file first if you want a fresh schema.")
-        return 1
+        existing = connect(db_path)
+        try:
+            if is_initialized(existing):
+                print(f"Database already initialized: {db_path}")
+                return 0
+        finally:
+            existing.close()
 
     connection = initialize_database(db_path)
     try:

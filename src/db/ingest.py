@@ -1,8 +1,8 @@
 """Persist scraped case-search results into the OJPC SQLite schema.
 
 Maps scraper.CaseSearchResult onto sources → snapshots → cases → convictions.
-Does not invent offense mappings; unmapped charges stay offense_id NULL so they
-surface in review_queue.
+Civil cases are stored as cases (+ snapshot evidence) only — never as convictions.
+Degree is never invented from an ORC code; statute text is preserved separately.
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ def _upsert_case(
     court: str,
     case_number: str,
     status: str,
+    case_category: str,
     snapshot_id: int,
 ) -> tuple[int, bool]:
     existing = connection.execute(
@@ -107,21 +108,23 @@ def _upsert_case(
         connection.execute(
             """
             UPDATE cases
-            SET client_id = ?, status = ?, snapshot_id = ?
+            SET client_id = ?, status = ?, case_category = ?, snapshot_id = ?
             WHERE id = ?
             """,
-            (client_id, status, snapshot_id, case_id),
+            (client_id, status, case_category, snapshot_id, case_id),
         )
         return case_id, False
 
     case_id = int(
         connection.execute(
             """
-            INSERT INTO cases (client_id, court, case_number, status, snapshot_id)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO cases (
+                client_id, court, case_number, status, case_category, snapshot_id
+            )
+            VALUES (?, ?, ?, ?, ?, ?)
             RETURNING id
             """,
-            (client_id, court, case_number, status, snapshot_id),
+            (client_id, court, case_number, status, case_category, snapshot_id),
         ).fetchone()[0]
     )
     return case_id, True
@@ -135,8 +138,17 @@ def _insert_convictions(
     result: CaseSearchResult,
     replace_existing: bool,
 ) -> list[int]:
+    """Insert charge rows for criminal/traffic cases only."""
     if replace_existing:
         connection.execute("DELETE FROM convictions WHERE case_id = ?", (case_id,))
+
+    # Civil (and unknown-without-counts) must not invent conviction rows.
+    if result.case_category == "civil":
+        return []
+    if result.case_category not in {"criminal", "traffic"}:
+        # Only persist counts when we know this docket kind uses charge rows.
+        if not result.convictions:
+            return []
 
     ids: list[int] = []
     for conviction in result.convictions:
@@ -154,45 +166,29 @@ def _insert_convictions(
             "MM",
             "unknown",
         }:
-            degree = "unknown"
+            degree = None  # refuse invented / malformed values
 
         cid = int(
             connection.execute(
                 """
                 INSERT INTO convictions (
-                    case_id, count_number, raw_offense_text, offense_id,
-                    degree, conviction_date, was_amended, snapshot_id
+                    case_id, count_number, raw_offense_text, raw_statute_code,
+                    offense_id, degree, disposition_raw, disposition_date,
+                    conviction_date, was_amended, snapshot_id
                 )
-                VALUES (?, ?, ?, NULL, ?, NULL, NULL, ?)
+                VALUES (?, ?, ?, ?, NULL, ?, ?, ?, NULL, NULL, ?)
                 RETURNING id
                 """,
                 (
                     case_id,
                     conviction.count_number,
                     conviction.raw_offense_text,
+                    conviction.raw_statute_code,
                     degree,
+                    conviction.disposition_raw,
+                    conviction.disposition_date,
                     snapshot_id,
                 ),
-            ).fetchone()[0]
-        )
-        ids.append(cid)
-
-    # If the page had a summary but no count rows, keep one reviewable placeholder
-    # so staff still see the scrape under the case.
-    if result.found and not ids:
-        summary_bits = [f"{label}: {value}" for label, value in result.fields[:8]]
-        placeholder = "; ".join(summary_bits) if summary_bits else "No counts parsed"
-        cid = int(
-            connection.execute(
-                """
-                INSERT INTO convictions (
-                    case_id, count_number, raw_offense_text, offense_id,
-                    degree, snapshot_id
-                )
-                VALUES (?, NULL, ?, NULL, 'unknown', ?)
-                RETURNING id
-                """,
-                (case_id, placeholder, snapshot_id),
             ).fetchone()[0]
         )
         ids.append(cid)
@@ -207,10 +203,11 @@ def ingest_case_search(
     result: CaseSearchResult,
     replace_convictions: bool = True,
 ) -> IngestResult:
-    """Write a CaseSearchResult into sources/snapshots/cases/convictions.
+    """Write a CaseSearchResult into sources/snapshots/cases[/convictions].
 
     Always stores a snapshot when raw_content is present (append-only evidence).
     Only creates/updates a case row when result.status == 'found'.
+    Convictions are written only for criminal/traffic dockets with parsed counts.
     """
     client = connection.execute(
         "SELECT id FROM clients WHERE id = ?",
@@ -243,6 +240,12 @@ def ingest_case_search(
         "pending",
         "unknown",
     } else "unknown"
+    case_category = result.case_category if result.case_category in {
+        "criminal",
+        "civil",
+        "traffic",
+        "unknown",
+    } else "unknown"
 
     if snapshot_id is None:
         snapshot_id = _insert_snapshot(
@@ -255,6 +258,7 @@ def ingest_case_search(
         court=court,
         case_number=result.case_number,
         status=case_status,
+        case_category=case_category,
         snapshot_id=snapshot_id,
     )
     conviction_ids = _insert_convictions(
@@ -265,13 +269,21 @@ def ingest_case_search(
         replace_existing=replace_convictions,
     )
     connection.commit()
+
+    if case_category == "civil":
+        message = "Civil case stored (snapshot + case; no convictions)."
+    elif conviction_ids:
+        message = "Case and convictions stored."
+    else:
+        message = "Case stored; no charge/count rows to insert."
+
     return IngestResult(
         source_id=source_id,
         snapshot_id=snapshot_id,
         case_id=case_id,
         conviction_ids=tuple(conviction_ids),
         created_case=created,
-        message="Case and convictions stored.",
+        message=message,
     )
 
 

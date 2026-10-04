@@ -325,6 +325,26 @@ def test_initialize_on_temp_file(tmp_path):
         connection.close()
 
 
+def test_initialize_database_is_idempotent(tmp_path):
+    db_path = tmp_path / "ojpc_idempotent.sqlite"
+    first = initialize_database(db_path)
+    first.execute(
+        "INSERT INTO clients (full_name) VALUES ('Idempotent Fixture')"
+    )
+    first.commit()
+    first.close()
+
+    second = initialize_database(db_path)
+    try:
+        assert "clients" in list_user_tables(second)
+        row = second.execute(
+            "SELECT full_name FROM clients WHERE full_name = 'Idempotent Fixture'"
+        ).fetchone()
+        assert row is not None
+    finally:
+        second.close()
+
+
 def test_sqlite_version_error_message():
     # Sanity check the exception type is importable and subclass of RuntimeError
     assert issubclass(SqliteVersionError, RuntimeError)
