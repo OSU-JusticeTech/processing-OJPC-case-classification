@@ -1,0 +1,404 @@
+"""Hamilton County Clerk case-number search — callable scraper component.
+
+Returns structured results for callers (CLI, DB ingest, Streamlit). Does not
+print or write to the database; persistence lives in db.ingest.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import re
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from typing import Any
+from urllib.parse import urljoin
+
+import requests
+from bs4 import BeautifulSoup
+
+SEARCH_URL = "https://www.courtclerk.org/records-search/case-number-search/"
+PARSER_NAME = "hamilton_clerk"
+SOURCE_NAME = "Hamilton County Clerk"
+SOURCE_BASE_URL = "https://www.courtclerk.org"
+
+# Form checkbox names on the case-number search page
+ALL_COURTS = {
+    "court[CCV]": "Common Pleas Civil",
+    "court[CCR]": "Common Pleas Criminal",
+    "court[MCV]": "Municipal Civil",
+    "court[MCR]": "Municipal Criminal/Traffic",
+    "court[CDR]": "Domestic Relations",
+    "court[COA]": "Court of Appeals",
+}
+
+DEFAULT_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/139.0.0.0 Safari/537.36"
+    ),
+    "Accept": (
+        "text/html,application/xhtml+xml,application/xml;q=0.9,"
+        "image/avif,image/webp,*/*;q=0.8"
+    ),
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+# Labels that look like conviction / count lines in the summary table
+_COUNT_LABEL_RE = re.compile(r"^Count\s*:?\s*(\d+)\s*$", re.I)
+_DEGREE_RE = re.compile(
+    r"\b(F[1-5]|M[1-4]|MM)\b",
+    re.I,
+)
+
+
+@dataclass(frozen=True)
+class ParsedConviction:
+    """One charge/count extracted from a case summary."""
+
+    count_number: int | None
+    raw_offense_text: str
+    degree: str | None = None
+
+
+@dataclass
+class CaseSearchResult:
+    """Structured outcome of a case-number search."""
+
+    case_number: str
+    status: str  # found | not_found | blocked | error | form_missing
+    court_keys: list[str] = field(default_factory=list)
+    court_labels: list[str] = field(default_factory=list)
+    fields: list[tuple[str, str]] = field(default_factory=list)
+    convictions: list[ParsedConviction] = field(default_factory=list)
+    case_status: str = "unknown"  # closed | pending | unknown (DB enum)
+    court_name: str = ""
+    url: str = ""
+    retrieved_at: str = ""
+    content_sha256: str = ""
+    raw_content: bytes = b""
+    parser_version: str = "1"
+    message: str = ""
+
+    @property
+    def found(self) -> bool:
+        return self.status == "found"
+
+
+def normalize_case_number(case_number: str) -> str:
+    """Trim and collapse internal whitespace."""
+    return re.sub(r"\s+", " ", case_number.strip())
+
+
+def detect_courts(case_number: str) -> list[str]:
+    """
+    Infer which court checkbox(es) to send from the case-number format.
+
+    Formats come from the clerk's case_key.html help page.
+    Returns a list of form field names like 'court[CCR]'.
+    If unknown, returns all courts (same idea as Toggle All).
+    """
+    cn = normalize_case_number(case_number)
+    compact = cn.replace(" ", "").upper()
+
+    if re.match(r"^(C)?/\d{2}/(CR[AB]|TR[CD])/\d+", compact, re.I):
+        return ["court[MCR]"]
+
+    if re.match(r"^\d{2}CV\d+", compact, re.I):
+        return ["court[MCV]"]
+
+    if compact.startswith("DR"):
+        return ["court[CDR]"]
+
+    if re.match(r"^C\d", compact, re.I):
+        return ["court[COA]"]
+
+    if re.match(r"^A\d", compact, re.I):
+        return ["court[CCV]"]
+
+    if re.match(r"^B\d", compact, re.I):
+        return ["court[CCR]"]
+
+    if re.match(r"^(CJ|EX|LR|M)\d", compact, re.I):
+        return ["court[CCV]"]
+
+    return list(ALL_COURTS.keys())
+
+
+def build_search_params(case_number: str) -> tuple[dict[str, str], list[str]]:
+    courts = detect_courts(case_number)
+    params: dict[str, str] = {
+        "casenumber": normalize_case_number(case_number),
+        "validate_case_number": "1",
+    }
+    for court in courts:
+        params[court] = "on"
+    return params, courts
+
+
+def parse_case_summary(soup: BeautifulSoup) -> list[tuple[str, str]]:
+    """Extract label/value pairs from the real case summary table only."""
+    table = soup.find("table", id="case_summary_table")
+    if not table:
+        return []
+
+    rows: list[tuple[str, str]] = []
+    for tr in table.find_all("tr"):
+        cells = tr.find_all("td")
+        if len(cells) == 2:
+            label = cells[0].get_text(" ", strip=True).rstrip(":")
+            value = cells[1].get_text(" ", strip=True)
+            rows.append((label, value))
+        elif len(cells) >= 1:
+            texts = [c.get_text(" ", strip=True) for c in cells if c.get_text(" ", strip=True)]
+            if len(texts) == 2:
+                rows.append((texts[0].rstrip(":"), texts[1]))
+            elif len(texts) == 1:
+                rows.append(("Info", texts[0]))
+    return rows
+
+
+def _infer_degree(text: str) -> str | None:
+    match = _DEGREE_RE.search(text)
+    if not match:
+        return None
+    return match.group(1).upper()
+
+
+def extract_convictions(fields: list[tuple[str, str]]) -> list[ParsedConviction]:
+    """Pull count/charge rows from summary fields into ParsedConviction list."""
+    convictions: list[ParsedConviction] = []
+    for label, value in fields:
+        count_match = _COUNT_LABEL_RE.match(label)
+        if count_match:
+            convictions.append(
+                ParsedConviction(
+                    count_number=int(count_match.group(1)),
+                    raw_offense_text=value,
+                    degree=_infer_degree(value),
+                )
+            )
+            continue
+        # Some pages put the whole charge in one cell as "Count 1: THEFT ..."
+        inline = re.match(r"^Count\s*:?\s*(\d+)\s*:?\s*(.+)$", value, re.I)
+        if label.lower() in {"info", "charge", "offense"} and inline:
+            convictions.append(
+                ParsedConviction(
+                    count_number=int(inline.group(1)),
+                    raw_offense_text=inline.group(2).strip(),
+                    degree=_infer_degree(inline.group(2)),
+                )
+            )
+    return convictions
+
+
+def _field_map(fields: list[tuple[str, str]]) -> dict[str, str]:
+    return {label.lower(): value for label, value in fields}
+
+
+def infer_case_status(fields: list[tuple[str, str]]) -> str:
+    """Map clerk status text onto the cases.status CHECK values."""
+    mapping = _field_map(fields)
+    raw = (
+        mapping.get("case status")
+        or mapping.get("status")
+        or mapping.get("case disposition")
+        or ""
+    ).lower()
+    if any(token in raw for token in ("pending", "open", "active")):
+        return "pending"
+    if any(token in raw for token in ("closed", "disposed", "terminated", "complete")):
+        return "closed"
+    return "unknown"
+
+
+def infer_court_name(fields: list[tuple[str, str]], court_keys: list[str]) -> str:
+    mapping = _field_map(fields)
+    for key in ("court", "court type", "jurisdiction"):
+        if mapping.get(key):
+            return mapping[key]
+    labels = [ALL_COURTS[k] for k in court_keys if k in ALL_COURTS]
+    if len(labels) == 1:
+        return labels[0]
+    if labels:
+        return "; ".join(labels)
+    return "Unknown"
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
+
+
+def _sha256(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def _build_result(
+    *,
+    case_number: str,
+    status: str,
+    court_keys: list[str],
+    fields: list[tuple[str, str]] | None = None,
+    url: str = "",
+    raw_content: bytes = b"",
+    message: str = "",
+    retrieved_at: str | None = None,
+) -> CaseSearchResult:
+    fields = fields or []
+    return CaseSearchResult(
+        case_number=case_number,
+        status=status,
+        court_keys=court_keys,
+        court_labels=[ALL_COURTS.get(k, k) for k in court_keys],
+        fields=fields,
+        convictions=extract_convictions(fields),
+        case_status=infer_case_status(fields) if fields else "unknown",
+        court_name=infer_court_name(fields, court_keys) if fields or court_keys else "",
+        url=url,
+        retrieved_at=retrieved_at or _utc_now_iso(),
+        content_sha256=_sha256(raw_content) if raw_content else "",
+        raw_content=raw_content,
+        message=message,
+    )
+
+
+def search_case_by_number(
+    case_number: str,
+    *,
+    session: requests.Session | None = None,
+    timeout: float = 30,
+) -> CaseSearchResult:
+    """Search the Hamilton County Clerk by case number.
+
+    Callable entry point for the rest of the app. Performs HTTP I/O and HTML
+    parsing only; does not touch the database.
+    """
+    case_number = normalize_case_number(case_number)
+    if not case_number:
+        return _build_result(
+            case_number="",
+            status="error",
+            court_keys=[],
+            message="No case number provided.",
+        )
+
+    params, courts = build_search_params(case_number)
+    owns_session = session is None
+    session = session or requests.Session()
+    if owns_session:
+        session.headers.update(DEFAULT_HEADERS)
+
+    try:
+        response = session.get(SEARCH_URL, timeout=timeout)
+        if response.status_code != 200:
+            return _build_result(
+                case_number=case_number,
+                status="error",
+                court_keys=courts,
+                url=response.url,
+                raw_content=response.content,
+                message=f"Could not load search page (HTTP {response.status_code}).",
+            )
+
+        soup = BeautifulSoup(response.text, "html.parser")
+        form = soup.find("form", id="cc_frm")
+        if not form:
+            return _build_result(
+                case_number=case_number,
+                status="form_missing",
+                court_keys=courts,
+                url=response.url,
+                raw_content=response.content,
+                message="Could not find the case-number search form.",
+            )
+
+        action = urljoin(SEARCH_URL, form.get("action") or "")
+        method = (form.get("method") or "get").lower()
+        request_headers = {"Referer": SEARCH_URL}
+
+        if method == "post":
+            result = session.post(
+                action, data=params, headers=request_headers, timeout=timeout
+            )
+        else:
+            result = session.get(
+                action, params=params, headers=request_headers, timeout=timeout
+            )
+
+        if "access_denied" in result.url:
+            return _build_result(
+                case_number=case_number,
+                status="blocked",
+                court_keys=courts,
+                url=result.url,
+                raw_content=result.content,
+                message="Site redirected to access_denied (cookies/Referer/CAPTCHA).",
+            )
+
+        result_soup = BeautifulSoup(result.text, "html.parser")
+        fields = parse_case_summary(result_soup)
+        if not fields:
+            text = result_soup.get_text(" ", strip=True)
+            if "No results" in text or "not found" in text.lower():
+                return _build_result(
+                    case_number=case_number,
+                    status="not_found",
+                    court_keys=courts,
+                    url=result.url,
+                    raw_content=result.content,
+                    message="No case found for this number/court selection.",
+                )
+            return _build_result(
+                case_number=case_number,
+                status="error",
+                court_keys=courts,
+                url=result.url,
+                raw_content=result.content,
+                message="Response did not contain case_summary_table.",
+            )
+
+        return _build_result(
+            case_number=case_number,
+            status="found",
+            court_keys=courts,
+            fields=fields,
+            url=result.url,
+            raw_content=result.content,
+            message="Case summary parsed.",
+        )
+    except requests.RequestException as exc:
+        return _build_result(
+            case_number=case_number,
+            status="error",
+            court_keys=courts,
+            message=f"Request failed: {exc}",
+        )
+    finally:
+        if owns_session:
+            session.close()
+
+
+def result_to_dict(result: CaseSearchResult) -> dict[str, Any]:
+    """JSON-friendly view of a search result (omits raw_content bytes)."""
+    return {
+        "case_number": result.case_number,
+        "status": result.status,
+        "court_keys": list(result.court_keys),
+        "court_labels": list(result.court_labels),
+        "fields": list(result.fields),
+        "convictions": [
+            {
+                "count_number": c.count_number,
+                "raw_offense_text": c.raw_offense_text,
+                "degree": c.degree,
+            }
+            for c in result.convictions
+        ],
+        "case_status": result.case_status,
+        "court_name": result.court_name,
+        "url": result.url,
+        "retrieved_at": result.retrieved_at,
+        "content_sha256": result.content_sha256,
+        "parser_version": result.parser_version,
+        "message": result.message,
+    }

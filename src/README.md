@@ -6,6 +6,14 @@ determination with the reasoning behind it.
 
 Structure gets filled in as components are built. Major components each get a `core-*` branch.
 
+Current pieces:
+
+- `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
+  (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
+- `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
+  thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
+  separate in `db.ingest`.
+
 ## Two things that shape everything here
 
 **The tool does not make the legal decision.** An attorney does. Every eligibility output has to
