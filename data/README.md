@@ -6,6 +6,7 @@
 
 Real client and case material used while developing and testing against actual records:
 
+- Local SQLite database files (default: `ojpc.sqlite`, created by `python -m db`)
 - Conviction history spreadsheets
 - County blue sheets
 - Clerk of Courts exports
