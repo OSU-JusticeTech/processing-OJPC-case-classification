@@ -16,9 +16,14 @@ if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 from db import (  # noqa: E402
+    EXPECTED_RULES_TABLES,
+    EXPECTED_RULES_VIEWS,
     EXPECTED_TABLES,
     EXPECTED_VIEWS,
+    LegacySchemaError,
     SqliteVersionError,
+    apply_rules_schema,
+    has_rules_schema,
     initialize_database,
     list_user_tables,
     list_user_views,
@@ -26,12 +31,62 @@ from db import (  # noqa: E402
     sqlite_version_tuple,
 )
 
+CONVICTION_SHEET_COLUMNS = [
+    "client_id",
+    "Court",
+    "Case number",
+    "Charge",
+    "Degree",
+    "Restitution owed?",
+    "Money owed?",
+    "Conviction Date",
+    "Sentence",
+    "Final Discharge Date",
+    "Judge",
+    "Eligible",
+    "Notes",
+]
+
+NON_CONVICTION_SHEET_COLUMNS = [
+    "client_id",
+    "Court",
+    "Case number",
+    "Charge",
+    "Degree",
+    "Disposition",
+    "Date of decision",
+    "Judge",
+    "Eligible",
+    "Notes",
+]
+
 
 @pytest.fixture
 def conn():
     connection = initialize_database(":memory:")
     yield connection
     connection.close()
+
+
+@pytest.fixture
+def rules_conn(conn):
+    apply_rules_schema(conn)
+    return conn
+
+
+def _client_case(conn, name="Synthetic Client", case_number="SYN-0001", status="closed"):
+    client_id = conn.execute(
+        "INSERT INTO clients (full_name) VALUES (?) RETURNING id", (name,)
+    ).fetchone()[0]
+    case_id = conn.execute(
+        """
+        INSERT INTO cases (client_id, court, case_number, judge, status)
+        VALUES (?, 'Test Common Pleas', ?, 'SYNTHETIC JUDGE', ?)
+        RETURNING id
+        """,
+        (client_id, case_number, status),
+    ).fetchone()[0]
+    return client_id, case_id
 
 
 def test_sqlite_meets_strict_requirement():
@@ -42,6 +97,13 @@ def test_sqlite_meets_strict_requirement():
 def test_initialize_creates_expected_tables_and_views(conn):
     assert list_user_tables(conn) == sorted(EXPECTED_TABLES)
     assert list_user_views(conn) == sorted(EXPECTED_VIEWS)
+    assert not has_rules_schema(conn)
+
+
+def test_rules_schema_is_layered_on_core(rules_conn):
+    assert list_user_tables(rules_conn) == sorted(EXPECTED_TABLES + EXPECTED_RULES_TABLES)
+    assert list_user_views(rules_conn) == sorted(EXPECTED_VIEWS + EXPECTED_RULES_VIEWS)
+    assert has_rules_schema(rules_conn)
 
 
 def test_pragmas_enabled(conn):
@@ -61,11 +123,11 @@ def test_foreign_key_rejects_orphan_case(conn):
         )
 
 
-def test_client_case_conviction_relationship(conn):
+def test_client_case_charge_relationship(conn):
     client_id = conn.execute(
         """
-        INSERT INTO clients (external_ref, full_name, date_of_birth)
-        VALUES ('crm-syn-001', 'Alex Synthetic', '1990-01-15')
+        INSERT INTO clients (full_name, date_of_birth, aliases, notes)
+        VALUES ('Alex Synthetic', '1990-01-15', 'A. Synthetic', 'synthetic note')
         RETURNING id
         """
     ).fetchone()[0]
@@ -79,9 +141,9 @@ def test_client_case_conviction_relationship(conn):
         (client_id,),
     ).fetchone()[0]
 
-    conviction_id = conn.execute(
+    charge_id = conn.execute(
         """
-        INSERT INTO convictions (case_id, count_number, raw_offense_text, degree)
+        INSERT INTO charges (case_id, count_number, raw_offense_text, degree)
         VALUES (?, 1, 'Theft (synthetic fixture)', 'M1')
         RETURNING id
         """,
@@ -90,18 +152,20 @@ def test_client_case_conviction_relationship(conn):
 
     row = conn.execute(
         """
-        SELECT cl.full_name, ca.case_number, cv.raw_offense_text
-        FROM convictions cv
-        JOIN cases ca ON ca.id = cv.case_id
+        SELECT cl.full_name, cl.aliases, ca.case_number, ch.raw_offense_text, ch.outcome
+        FROM charges ch
+        JOIN cases ca ON ca.id = ch.case_id
         JOIN clients cl ON cl.id = ca.client_id
-        WHERE cv.id = ?
+        WHERE ch.id = ?
         """,
-        (conviction_id,),
+        (charge_id,),
     ).fetchone()
 
     assert row["full_name"] == "Alex Synthetic"
+    assert row["aliases"] == "A. Synthetic"
     assert row["case_number"] == "SYN-2002"
     assert row["raw_offense_text"] == "Theft (synthetic fixture)"
+    assert row["outcome"] == "unknown"
 
 
 def test_unique_case_number_per_court(conn):
@@ -139,56 +203,86 @@ def test_check_constraint_on_case_status(conn):
         )
 
 
-def test_current_facts_view_latest_wins(conn):
-    client_id = conn.execute(
-        "INSERT INTO clients (full_name) VALUES ('Riley Synthetic') RETURNING id"
-    ).fetchone()[0]
+@pytest.mark.parametrize(
+    "column, value",
+    [
+        ("outcome", "guilty"),
+        ("restitution_owed", 2),
+        ("money_owed", "yes"),
+        ("eligible", -1),
+    ],
+)
+def test_check_constraints_on_charge_columns(conn, column, value):
+    _, case_id = _client_case(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            f"INSERT INTO charges (case_id, raw_offense_text, {column}) VALUES (?, 'x', ?)",
+            (case_id, value),
+        )
 
-    conn.execute(
+
+def test_sheet_views_match_excel_columns(conn):
+    for view, expected in (
+        ("conviction_sheet", CONVICTION_SHEET_COLUMNS),
+        ("non_conviction_sheet", NON_CONVICTION_SHEET_COLUMNS),
+    ):
+        cursor = conn.execute(f'SELECT * FROM "{view}"')
+        assert [d[0] for d in cursor.description] == expected
+
+
+def test_sheet_views_route_by_outcome(conn):
+    client_id, case_id = _client_case(conn)
+    conn.executemany(
         """
-        INSERT INTO facts (client_id, conviction_id, fact_name, value, status, recorded_by, recorded_at)
-        VALUES (?, NULL, 'discharge_date', '2020-01-01', 'scraped', 'tester', '2024-01-01 10:00:00')
+        INSERT INTO charges (
+            case_id, count_number, raw_offense_text, degree, outcome, disposition_date,
+            sentence, final_discharge_date, restitution_owed, money_owed, eligible, notes
+        )
+        VALUES (?, ?, ?, 'M1', ?, '2020-01-01', ?, ?, ?, ?, ?, ?)
         """,
-        (client_id,),
-    )
-    conn.execute(
-        """
-        INSERT INTO facts (client_id, conviction_id, fact_name, value, status, recorded_by, recorded_at)
-        VALUES (?, NULL, 'discharge_date', '2021-06-15', 'staff_confirmed', 'tester', '2024-02-01 10:00:00')
-        """,
-        (client_id,),
+        [
+            (case_id, 1, "Theft (synthetic)", "convicted",
+             "180 days", "2020-07-01", 0, 1, 1, None),
+            (case_id, 2, "Menacing (synthetic)", "dismissed",
+             None, None, None, None, 1, None),
+            (case_id, 3, "Assault (synthetic)", "unknown",
+             None, None, None, None, None, None),
+        ],
     )
     conn.commit()
 
-    rows = conn.execute(
-        """
-        SELECT value, status FROM current_facts
-        WHERE client_id = ? AND fact_name = 'discharge_date' AND conviction_id IS NULL
-        """,
+    convicted = conn.execute(
+        "SELECT * FROM conviction_sheet WHERE client_id = ?", (client_id,)
+    ).fetchall()
+    assert len(convicted) == 1
+    row = convicted[0]
+    assert row["Charge"] == "Theft (synthetic)"
+    assert row["Judge"] == "SYNTHETIC JUDGE"
+    assert row["Sentence"] == "180 days"
+    assert row["Final Discharge Date"] == "2020-07-01"
+    assert (row["Restitution owed?"], row["Money owed?"]) == (0, 1)
+
+    non_convicted = conn.execute(
+        "SELECT * FROM non_conviction_sheet WHERE client_id = ?", (client_id,)
+    ).fetchall()
+    assert [r["Charge"] for r in non_convicted] == ["Menacing (synthetic)"]
+    assert non_convicted[0]["Disposition"] == "dismissed"
+    assert non_convicted[0]["Date of decision"] == "2020-01-01"
+
+    # Unknown outcome lands in neither sheet, only the review queue.
+    issues = conn.execute(
+        "SELECT issue, detail FROM review_queue WHERE client_id = ? AND issue = 'unknown_outcome'",
         (client_id,),
     ).fetchall()
-
-    assert len(rows) == 1
-    assert rows[0]["value"] == "2021-06-15"
-    assert rows[0]["status"] == "staff_confirmed"
+    assert len(issues) == 1
 
 
-def test_review_queue_flags_unmapped_and_pending(conn):
-    client_id = conn.execute(
-        "INSERT INTO clients (full_name) VALUES ('Casey Synthetic') RETURNING id"
-    ).fetchone()[0]
-    case_id = conn.execute(
-        """
-        INSERT INTO cases (client_id, court, case_number, status)
-        VALUES (?, 'Test Municipal', 'SYN-5005', 'pending')
-        RETURNING id
-        """,
-        (client_id,),
-    ).fetchone()[0]
+def test_review_queue_flags_unknowns_and_pending(conn):
+    client_id, case_id = _client_case(conn, case_number="SYN-5005", status="pending")
     conn.execute(
         """
-        INSERT INTO convictions (case_id, raw_offense_text, offense_id, degree)
-        VALUES (?, 'Unknown synthetic charge', NULL, 'unknown')
+        INSERT INTO charges (case_id, raw_offense_text, degree)
+        VALUES (?, 'Unknown synthetic charge', 'unknown')
         """,
         (case_id,),
     )
@@ -201,12 +295,46 @@ def test_review_queue_flags_unmapped_and_pending(conn):
             (client_id,),
         )
     }
-    assert "unmapped_offense" in issues
-    assert "unknown_degree" in issues
-    assert "pending_case" in issues
+    assert issues == {"unknown_outcome", "unknown_degree", "pending_case"}
 
 
-def test_ruleset_offense_flag_and_waiting_period(conn):
+def test_current_facts_view_latest_wins(rules_conn):
+    conn = rules_conn
+    client_id = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Riley Synthetic') RETURNING id"
+    ).fetchone()[0]
+
+    conn.execute(
+        """
+        INSERT INTO facts (client_id, charge_id, fact_name, value, status, recorded_by, recorded_at)
+        VALUES (?, NULL, 'registry_end_date', '2020-01-01', 'scraped', 'tester', '2024-01-01 10:00:00')
+        """,
+        (client_id,),
+    )
+    conn.execute(
+        """
+        INSERT INTO facts (client_id, charge_id, fact_name, value, status, recorded_by, recorded_at)
+        VALUES (?, NULL, 'registry_end_date', '2021-06-15', 'staff_confirmed', 'tester', '2024-02-01 10:00:00')
+        """,
+        (client_id,),
+    )
+    conn.commit()
+
+    rows = conn.execute(
+        """
+        SELECT value, status FROM current_facts
+        WHERE client_id = ? AND fact_name = 'registry_end_date' AND charge_id IS NULL
+        """,
+        (client_id,),
+    ).fetchall()
+
+    assert len(rows) == 1
+    assert rows[0]["value"] == "2021-06-15"
+    assert rows[0]["status"] == "staff_confirmed"
+
+
+def test_ruleset_offense_flag_and_waiting_period(rules_conn):
+    conn = rules_conn
     ruleset_id = conn.execute(
         """
         INSERT INTO rulesets (version, effective_from, source_citation, status)
@@ -249,10 +377,30 @@ def test_ruleset_offense_flag_and_waiting_period(conn):
     assert wait["months"] == 12
 
 
-def test_evaluation_result_links_ruleset_and_conviction(conn):
-    client_id = conn.execute(
-        "INSERT INTO clients (full_name) VALUES ('Morgan Synthetic') RETURNING id"
+def test_charge_offense_mapping(rules_conn):
+    conn = rules_conn
+    _, case_id = _client_case(conn)
+    charge_id = conn.execute(
+        "INSERT INTO charges (case_id, raw_offense_text) VALUES (?, 'Theft') RETURNING id",
+        (case_id,),
     ).fetchone()[0]
+    offense_id = conn.execute(
+        "INSERT INTO offenses (section, name) VALUES ('2913.02', 'Theft') RETURNING id"
+    ).fetchone()[0]
+    conn.execute(
+        "INSERT INTO charge_offenses (charge_id, offense_id) VALUES (?, ?)",
+        (charge_id, offense_id),
+    )
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO charge_offenses (charge_id, offense_id) VALUES (?, ?)",
+            (charge_id, offense_id),
+        )
+
+
+def test_evaluation_result_links_ruleset_and_charge(rules_conn):
+    conn = rules_conn
+    client_id, case_id = _client_case(conn, name="Morgan Synthetic", case_number="SYN-6006")
     ruleset_id = conn.execute(
         """
         INSERT INTO rulesets (version, effective_from, source_citation, status)
@@ -260,17 +408,9 @@ def test_evaluation_result_links_ruleset_and_conviction(conn):
         RETURNING id
         """
     ).fetchone()[0]
-    case_id = conn.execute(
+    charge_id = conn.execute(
         """
-        INSERT INTO cases (client_id, court, case_number, status)
-        VALUES (?, 'Test Court', 'SYN-6006', 'closed')
-        RETURNING id
-        """,
-        (client_id,),
-    ).fetchone()[0]
-    conviction_id = conn.execute(
-        """
-        INSERT INTO convictions (case_id, raw_offense_text, degree)
+        INSERT INTO charges (case_id, raw_offense_text, degree)
         VALUES (?, 'Synthetic misdemeanor', 'M1')
         RETURNING id
         """,
@@ -290,28 +430,28 @@ def test_evaluation_result_links_ruleset_and_conviction(conn):
     conn.execute(
         """
         INSERT INTO evaluation_results (
-            evaluation_id, conviction_id, remedy, scenario, outcome, reasons_json
+            evaluation_id, charge_id, remedy, scenario, outcome, reasons_json
         )
         VALUES (?, ?, 'seal', 'default', 'needs_review', '[]')
         """,
-        (evaluation_id, conviction_id),
+        (evaluation_id, charge_id),
     )
     conn.commit()
 
     row = conn.execute(
         """
         SELECT outcome FROM evaluation_results
-        WHERE evaluation_id = ? AND conviction_id = ? AND remedy = 'seal'
+        WHERE evaluation_id = ? AND charge_id = ? AND remedy = 'seal'
         """,
-        (evaluation_id, conviction_id),
+        (evaluation_id, charge_id),
     ).fetchone()
     assert row["outcome"] == "needs_review"
 
 
-def test_clump_members_require_existing_group_and_conviction(conn):
+def test_clump_members_require_existing_group_and_charge(rules_conn):
     with pytest.raises(sqlite3.IntegrityError):
-        conn.execute(
-            "INSERT INTO clump_members (clump_group_id, conviction_id) VALUES (1, 1)"
+        rules_conn.execute(
+            "INSERT INTO clump_members (clump_group_id, charge_id) VALUES (1, 1)"
         )
 
 
@@ -343,6 +483,21 @@ def test_initialize_database_is_idempotent(tmp_path):
         assert row is not None
     finally:
         second.close()
+
+
+def test_legacy_database_is_rejected(tmp_path):
+    db_path = tmp_path / "ojpc_legacy.sqlite"
+    legacy = sqlite3.connect(db_path)
+    legacy.executescript(
+        """
+        CREATE TABLE clients (id INTEGER PRIMARY KEY, full_name TEXT);
+        CREATE TABLE cases (id INTEGER PRIMARY KEY);
+        CREATE TABLE convictions (id INTEGER PRIMARY KEY);
+        """
+    )
+    legacy.close()
+    with pytest.raises(LegacySchemaError):
+        initialize_database(db_path)
 
 
 def test_sqlite_version_error_message():

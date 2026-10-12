@@ -10,6 +10,10 @@ Current pieces:
 
 - `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
   (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
+  The core schema mirrors the conviction history spreadsheet: `clients` holds the header,
+  `charges` holds every count, and the `conviction_sheet` / `non_conviction_sheet` views
+  return the two Excel tables column-for-column. The future rules engine tables live in
+  `rules_schema.sql` and are only applied via `apply_rules_schema()`.
 - `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
   thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
   separate in `db.ingest`.

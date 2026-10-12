@@ -22,7 +22,6 @@ from db.ingest import IngestResult
 from scraper.hamilton_clerk import CaseSearchResult
 
 
-DEMO_CLIENT_REF = "cli-test-demo"
 DEMO_CLIENT_NAME = "CLI Test Client"
 
 
@@ -52,19 +51,19 @@ def _print_table(headers: list[str], rows: list[list[str]]) -> None:
 
 def ensure_demo_client(connection: sqlite3.Connection) -> int:
     row = connection.execute(
-        "SELECT id FROM clients WHERE external_ref = ?",
-        (DEMO_CLIENT_REF,),
+        "SELECT id FROM clients WHERE full_name = ? ORDER BY id LIMIT 1",
+        (DEMO_CLIENT_NAME,),
     ).fetchone()
     if row:
         return int(row[0])
     client_id = int(
         connection.execute(
             """
-            INSERT INTO clients (external_ref, full_name)
-            VALUES (?, ?)
+            INSERT INTO clients (full_name)
+            VALUES (?)
             RETURNING id
             """,
-            (DEMO_CLIENT_REF, DEMO_CLIENT_NAME),
+            (DEMO_CLIENT_NAME,),
         ).fetchone()[0]
     )
     connection.commit()
@@ -77,7 +76,7 @@ def find_cases_by_number(
     return list(
         connection.execute(
             """
-            SELECT id, client_id, court, case_number, status, case_category, snapshot_id
+            SELECT id, client_id, court, case_number, judge, status, case_category, snapshot_id
             FROM cases
             WHERE case_number = ?
             ORDER BY id
@@ -118,7 +117,7 @@ def print_search_summary(result: CaseSearchResult, ingest: IngestResult) -> None
 
     print()
     if result.case_category == "civil":
-        print("Charges / counts: none (civil case - not stored as convictions)")
+        print("Charges / counts: none (civil case - not stored as charges)")
     elif result.convictions:
         print("Charges / counts (parsed)")
         print(_hr("-"))
@@ -155,6 +154,7 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
         print(f"Court         : {case['court']}")
         print(f"Category      : {case['case_category']}")
         print(f"Status        : {case['status']}")
+        print(f"Judge         : {case['judge']}")
         print(f"Client id     : {case['client_id']}")
         print(f"Snapshot id   : {case['snapshot_id']}")
 
@@ -176,12 +176,12 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
                 print(f"URL           : {snap['url']}")
                 print(f"Content SHA   : {snap['content_sha256']}")
 
-        convictions = list(
+        charges = list(
             connection.execute(
                 """
                 SELECT count_number, raw_offense_text, raw_statute_code, degree,
-                       disposition_raw, disposition_date, offense_id
-                FROM convictions
+                       disposition_raw, disposition_date, outcome
+                FROM charges
                 WHERE case_id = ?
                 ORDER BY count_number NULLS LAST, id
                 """,
@@ -193,7 +193,7 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
         if case["case_category"] == "civil":
             print("Charges / counts")
             print(_hr("-"))
-            print("Civil case - no conviction/count rows (by design).")
+            print("Civil case - no charge/count rows (by design).")
         else:
             print("Charges / counts")
             print(_hr("-"))
@@ -205,7 +205,7 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
                     "Degree",
                     "Disposition",
                     "Disp. date",
-                    "Offense id",
+                    "Outcome",
                 ],
                 [
                     [
@@ -215,9 +215,9 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
                         row["degree"],
                         row["disposition_raw"],
                         row["disposition_date"],
-                        row["offense_id"],
+                        row["outcome"],
                     ]
-                    for row in convictions
+                    for row in charges
                 ],
             )
 
@@ -313,7 +313,6 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Database: {db_path}")
     connection = initialize_database(db_path)
     try:
-        # Re-open via connect path is unnecessary; initialize already migrated.
         client_id = ensure_demo_client(connection)
         print(f"Using client_id={client_id} ({DEMO_CLIENT_NAME})")
 

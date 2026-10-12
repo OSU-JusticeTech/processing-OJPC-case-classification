@@ -11,7 +11,7 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from db import initialize_database, ingest_case_search  # noqa: E402
+from db import classify_outcome, initialize_database, ingest_case_search  # noqa: E402
 from scraper.hamilton_clerk import (  # noqa: E402
     CaseSearchResult,
     ParsedConviction,
@@ -36,6 +36,7 @@ def _synthetic_found_result() -> CaseSearchResult:
             ("Case Number", "SYN-9009"),
             ("Court", "Common Pleas Criminal"),
             ("Case Status", "Closed"),
+            ("Judge", "SYNTHETIC JUDGE"),
             ("Count:1", "THEFT M1"),
             ("Disposition", "01/15/2020 - GUILTY"),
         ],
@@ -60,7 +61,7 @@ def _synthetic_found_result() -> CaseSearchResult:
     )
 
 
-def test_ingest_found_case_writes_source_snapshot_case_convictions(conn):
+def test_ingest_found_case_writes_snapshot_case_charges(conn):
     client_id = conn.execute(
         "INSERT INTO clients (full_name) VALUES ('Taylor Synthetic') RETURNING id"
     ).fetchone()[0]
@@ -70,43 +71,42 @@ def test_ingest_found_case_writes_source_snapshot_case_convictions(conn):
 
     assert ingest.case_id is not None
     assert ingest.snapshot_id is not None
-    assert len(ingest.conviction_ids) == 1
+    assert len(ingest.charge_ids) == 1
     assert ingest.created_case is True
 
-    source = conn.execute("SELECT name, parser_name FROM sources").fetchone()
-    assert source["name"] == "Hamilton County Clerk"
-    assert source["parser_name"] == "hamilton_clerk"
-
     snapshot = conn.execute(
-        "SELECT content_sha256, length(raw_content) AS n FROM snapshots WHERE id = ?",
+        "SELECT source, content_sha256, length(raw_content) AS n FROM snapshots WHERE id = ?",
         (ingest.snapshot_id,),
     ).fetchone()
+    assert snapshot["source"] == "Hamilton County Clerk"
     assert snapshot["content_sha256"] == "a" * 64
     assert snapshot["n"] == len(result.raw_content)
 
     case = conn.execute(
-        "SELECT court, case_number, status, case_category, client_id FROM cases WHERE id = ?",
+        "SELECT court, case_number, judge, status, case_category, client_id FROM cases WHERE id = ?",
         (ingest.case_id,),
     ).fetchone()
     assert case["court"] == "Common Pleas Criminal"
     assert case["case_number"] == "SYN-9009"
+    assert case["judge"] == "SYNTHETIC JUDGE"
     assert case["status"] == "closed"
     assert case["case_category"] == "criminal"
     assert case["client_id"] == client_id
 
-    conviction = conn.execute(
+    charge = conn.execute(
         """
-        SELECT raw_offense_text, raw_statute_code, degree, offense_id,
+        SELECT raw_offense_text, raw_statute_code, degree, outcome,
                disposition_raw, disposition_date
-        FROM convictions WHERE id = ?
+        FROM charges WHERE id = ?
         """,
-        (ingest.conviction_ids[0],),
+        (ingest.charge_ids[0],),
     ).fetchone()
-    assert conviction["raw_offense_text"] == "THEFT M1"
-    assert conviction["degree"] == "M1"
-    assert conviction["offense_id"] is None
-    assert conviction["disposition_raw"] == "01/15/2020 - GUILTY"
-    assert conviction["disposition_date"] == "2020-01-15"
+    assert charge["raw_offense_text"] == "THEFT M1"
+    assert charge["degree"] == "M1"
+    # Convictions are never auto-classified; staff confirm them.
+    assert charge["outcome"] == "unknown"
+    assert charge["disposition_raw"] == "01/15/2020 - GUILTY"
+    assert charge["disposition_date"] == "2020-01-15"
 
     issues = {
         row["issue"]
@@ -115,10 +115,42 @@ def test_ingest_found_case_writes_source_snapshot_case_convictions(conn):
             (client_id,),
         )
     }
-    assert "unmapped_offense" in issues
+    assert "unknown_outcome" in issues
 
 
-def test_ingest_civil_case_has_no_convictions(conn):
+@pytest.mark.parametrize(
+    "disposition, expected",
+    [
+        ("06/25/2018 - JUDGMENT ENTRY OF ACQUITTAL", "acquitted"),
+        ("01/02/2019 - FOUND NOT GUILTY", "acquitted"),
+        ("09/09/2026 - DISMISSAL", "dismissed"),
+        ("03/03/2017 - NOLLE PROSEQUI", "dismissed"),
+        ("05/05/2016 - IGNORED", "ignored"),
+        ("01/15/2020 - GUILTY", "unknown"),
+        ("07/03/2018 - DEPARTMENT OF CORRECTIONS", "unknown"),
+        ("06/19/2018 - MERGED WITH ANOTHER COUNT", "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_classify_outcome(disposition, expected):
+    assert classify_outcome(disposition) == expected
+
+
+def test_reingest_keeps_staff_judge_when_scrape_has_none(conn):
+    client_id = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Judge Synthetic') RETURNING id"
+    ).fetchone()[0]
+    first = ingest_case_search(conn, client_id=client_id, result=_synthetic_found_result())
+    second_result = _synthetic_found_result()
+    second_result.fields = [f for f in second_result.fields if f[0] != "Judge"]
+    ingest_case_search(conn, client_id=client_id, result=second_result)
+    judge = conn.execute(
+        "SELECT judge FROM cases WHERE id = ?", (first.case_id,)
+    ).fetchone()["judge"]
+    assert judge == "SYNTHETIC JUDGE"
+
+
+def test_ingest_civil_case_has_no_charges(conn):
     client_id = conn.execute(
         "INSERT INTO clients (full_name) VALUES ('Civil Synthetic') RETURNING id"
     ).fetchone()[0]
@@ -141,7 +173,7 @@ def test_ingest_civil_case_has_no_convictions(conn):
     )
     ingest = ingest_case_search(conn, client_id=client_id, result=result)
     assert ingest.case_id is not None
-    assert ingest.conviction_ids == ()
+    assert ingest.charge_ids == ()
     assert (
         conn.execute(
             "SELECT case_category FROM cases WHERE id = ?",
@@ -151,7 +183,7 @@ def test_ingest_civil_case_has_no_convictions(conn):
     )
     assert (
         conn.execute(
-            "SELECT COUNT(*) AS n FROM convictions WHERE case_id = ?",
+            "SELECT COUNT(*) AS n FROM charges WHERE case_id = ?",
             (ingest.case_id,),
         ).fetchone()["n"]
         == 0
@@ -197,6 +229,6 @@ def test_ingest_upserts_same_court_case_number(conn):
 
     assert second.created_case is False
     assert second.case_id == first.case_id
-    assert len(second.conviction_ids) == 2
+    assert len(second.charge_ids) == 2
     assert conn.execute("SELECT COUNT(*) AS n FROM cases").fetchone()["n"] == 1
     assert conn.execute("SELECT COUNT(*) AS n FROM snapshots").fetchone()["n"] == 2

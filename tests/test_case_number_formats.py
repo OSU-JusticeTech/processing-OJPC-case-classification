@@ -146,7 +146,7 @@ def test_ingest_preserves_exact_case_numbers_and_relationships(conn):
         conviction = conn.execute(
             """
             SELECT c.raw_offense_text
-            FROM convictions c
+            FROM charges c
             JOIN cases ca ON ca.id = c.case_id
             WHERE ca.case_number = ?
             """,

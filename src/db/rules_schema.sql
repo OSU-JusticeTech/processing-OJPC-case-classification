@@ -1,0 +1,148 @@
+-- Rules engine / evaluation schema (NOT applied by default).
+--
+-- Layered on top of schema.sql once the eligibility engine exists. Apply with
+-- db.apply_rules_schema(connection) after the core schema is in place.
+-- Everything here references core tables; nothing in the core references these.
+
+------------------------------------------------------------
+-- 1. RULE PARAMETERS (edited by staff, versioned by effective date)
+------------------------------------------------------------
+
+CREATE TABLE rulesets (
+    id              INTEGER PRIMARY KEY,
+    version         TEXT NOT NULL UNIQUE,          -- e.g. '2025-10'
+    effective_from  TEXT NOT NULL,
+    effective_to    TEXT,                          -- NULL = currently in force
+    source_citation TEXT NOT NULL,                 -- e.g. 'R.C. 2953.32, 2953.34'
+    status          TEXT NOT NULL DEFAULT 'draft'
+                    CHECK (status IN ('draft', 'in_review', 'published', 'retired')),
+    approved_by     TEXT,
+    approved_at     TEXT,
+    notes           TEXT
+) STRICT;
+
+-- One row per statute section/subsection, independent of ruleset.
+CREATE TABLE offenses (
+    id          INTEGER PRIMARY KEY,
+    section     TEXT NOT NULL,                     -- TEXT so '2911.10' keeps its zero
+    subsection  TEXT NOT NULL DEFAULT '',          -- '' = whole section
+    name        TEXT NOT NULL,
+    UNIQUE (section, subsection)
+) STRICT;
+
+-- Which statute a scraped charge maps to. Absent row = not yet mapped -> review.
+CREATE TABLE charge_offenses (
+    charge_id   INTEGER PRIMARY KEY REFERENCES charges(id) ON DELETE CASCADE,
+    offense_id  INTEGER NOT NULL REFERENCES offenses(id)
+) STRICT;
+
+-- Flags can change between rulesets (e.g. Swatting added to offenses of violence).
+CREATE TABLE offense_flags (
+    ruleset_id  INTEGER NOT NULL REFERENCES rulesets(id),
+    offense_id  INTEGER NOT NULL REFERENCES offenses(id),
+    flag        TEXT NOT NULL CHECK (flag IN (
+                    'offense_of_violence', 'sexually_oriented', 'traffic',
+                    'theft_in_office', 'domestic_violence',
+                    'protection_order_violation', 'rc_2921_43')),
+    needs_fact_check INTEGER NOT NULL DEFAULT 0     -- 1 = asterisked / extended definition
+                    CHECK (needs_fact_check IN (0, 1)),
+    note        TEXT,
+    PRIMARY KEY (ruleset_id, offense_id, flag)
+) STRICT;
+
+CREATE TABLE waiting_periods (
+    ruleset_id  INTEGER NOT NULL REFERENCES rulesets(id),
+    remedy      TEXT NOT NULL CHECK (remedy IN ('seal', 'expunge')),
+    level       TEXT NOT NULL CHECK (level IN (
+                    'MM', 'M', 'F4_F5', 'F3', 'registry', 'rc_2921_43')),
+    months      INTEGER NOT NULL CHECK (months >= 0),  -- months handles the 6-month case
+    measured_from TEXT NOT NULL DEFAULT 'discharge'
+                CHECK (measured_from IN ('discharge', 'registry_end')),
+    citation    TEXT,
+    PRIMARY KEY (ruleset_id, remedy, level)
+) STRICT;
+
+------------------------------------------------------------
+-- 2. FACTS WITH PROVENANCE (append-only; latest row wins)
+-- Anything the rules need that the docket and CHS columns do not cover.
+------------------------------------------------------------
+
+CREATE TABLE facts (
+    id            INTEGER PRIMARY KEY,
+    client_id     INTEGER NOT NULL REFERENCES clients(id),
+    charge_id     INTEGER REFERENCES charges(id),  -- NULL = client-level fact
+    fact_name     TEXT NOT NULL CHECK (fact_name IN (
+                      'victim_under_13', 'offense_subsection',
+                      'registry_subject', 'registry_end_date',
+                      'pending_charges_elsewhere')),
+    value         TEXT,                            -- NULL allowed when status = 'unknown'
+    status        TEXT NOT NULL CHECK (status IN (
+                      'scraped', 'staff_confirmed', 'client_reported', 'unknown')),
+    source_note   TEXT,                            -- e.g. 'probation dept letter 2024-05-02'
+    snapshot_id   INTEGER REFERENCES snapshots(id),
+    recorded_by   TEXT NOT NULL,
+    recorded_at   TEXT NOT NULL DEFAULT (datetime('now'))
+) STRICT;
+
+CREATE VIEW current_facts AS
+SELECT f.*
+FROM facts f
+WHERE f.id = (
+    SELECT f2.id FROM facts f2
+    WHERE f2.client_id = f.client_id
+      AND f2.charge_id IS f.charge_id
+      AND f2.fact_name = f.fact_name
+    ORDER BY f2.recorded_at DESC, f2.id DESC
+    LIMIT 1
+);
+
+------------------------------------------------------------
+-- 3. CLUMPING (charges a reviewer groups as one for F3 counting)
+------------------------------------------------------------
+
+CREATE TABLE clump_groups (
+    id          INTEGER PRIMARY KEY,
+    client_id   INTEGER NOT NULL REFERENCES clients(id),
+    basis       TEXT NOT NULL CHECK (basis IN (
+                    'same_act_or_time',             -- counted as one, no discretion
+                    'same_proceeding_3_months')),   -- court may refuse -> evaluate both ways
+    note        TEXT,
+    created_by  TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE clump_members (
+    clump_group_id INTEGER NOT NULL REFERENCES clump_groups(id),
+    charge_id      INTEGER NOT NULL REFERENCES charges(id),
+    PRIMARY KEY (clump_group_id, charge_id)
+) STRICT;
+
+------------------------------------------------------------
+-- 4. EVALUATIONS (every model run, reproducible)
+------------------------------------------------------------
+
+CREATE TABLE evaluations (
+    id              INTEGER PRIMARY KEY,
+    client_id       INTEGER NOT NULL REFERENCES clients(id),
+    ruleset_id      INTEGER NOT NULL REFERENCES rulesets(id),
+    engine_version  TEXT NOT NULL,                 -- Catala build / git commit
+    as_of_date      TEXT NOT NULL,                 -- date eligibility was computed for
+    input_json      TEXT NOT NULL,                 -- exact facts passed to the engine
+    input_sha256    TEXT NOT NULL,
+    run_at          TEXT NOT NULL DEFAULT (datetime('now')),
+    run_by          TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE evaluation_results (
+    evaluation_id   INTEGER NOT NULL REFERENCES evaluations(id),
+    charge_id       INTEGER NOT NULL REFERENCES charges(id),
+    remedy          TEXT NOT NULL CHECK (remedy IN ('seal', 'expunge')),
+    scenario        TEXT NOT NULL DEFAULT 'default'
+                    CHECK (scenario IN ('default', 'clumped', 'not_clumped')),
+    outcome         TEXT NOT NULL CHECK (outcome IN (
+                        'likely_eligible', 'likely_ineligible', 'needs_review')),
+    earliest_date   TEXT,
+    reasons_json    TEXT NOT NULL,                 -- rule ids + citations that fired
+    PRIMARY KEY (evaluation_id, charge_id, remedy, scenario)
+) STRICT;
+
+CREATE INDEX idx_facts_lookup ON facts(client_id, charge_id, fact_name, recorded_at);

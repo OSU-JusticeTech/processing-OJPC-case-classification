@@ -17,22 +17,34 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+RULES_SCHEMA_PATH = Path(__file__).resolve().parent / "rules_schema.sql"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_DB_PATH = PROJECT_ROOT / "data" / "ojpc.sqlite"
 
 # STRICT tables need 3.37.0+
 MIN_SQLITE_VERSION = (3, 37, 0)
 
+# Core schema: mirrors the conviction history spreadsheet.
 EXPECTED_TABLES = (
-    "rulesets",
-    "offenses",
-    "offense_flags",
-    "waiting_periods",
-    "sources",
     "snapshots",
     "clients",
     "cases",
-    "convictions",
+    "charges",
+)
+
+EXPECTED_VIEWS = (
+    "conviction_sheet",
+    "non_conviction_sheet",
+    "review_queue",
+)
+
+# Optional rules engine layer (rules_schema.sql), applied separately.
+EXPECTED_RULES_TABLES = (
+    "rulesets",
+    "offenses",
+    "charge_offenses",
+    "offense_flags",
+    "waiting_periods",
     "facts",
     "clump_groups",
     "clump_members",
@@ -40,14 +52,15 @@ EXPECTED_TABLES = (
     "evaluation_results",
 )
 
-EXPECTED_VIEWS = (
-    "current_facts",
-    "review_queue",
-)
+EXPECTED_RULES_VIEWS = ("current_facts",)
 
 
 class SqliteVersionError(RuntimeError):
     """Raised when the linked SQLite is too old for this schema."""
+
+
+class LegacySchemaError(RuntimeError):
+    """Raised when a database file predates the simplified core schema."""
 
 
 def sqlite_version_tuple(connection: sqlite3.Connection | None = None) -> tuple[int, ...]:
@@ -105,84 +118,25 @@ def apply_schema(
     connection.commit()
 
 
-def _table_columns(connection: sqlite3.Connection, table: str) -> set[str]:
-    rows = connection.execute(f"PRAGMA table_info({table})").fetchall()
-    return {row[1] for row in rows}
-
-
-def migrate_schema(connection: sqlite3.Connection) -> list[str]:
-    """Apply additive schema upgrades to an already-initialized database.
-
-    Fresh databases should use apply_schema() / initialize_database() instead.
-    Returns a list of migration steps that ran.
-    """
-    require_sqlite_version(connection)
-    applied: list[str] = []
+def apply_rules_schema(
+    connection: sqlite3.Connection,
+    schema_path: Path | str = RULES_SCHEMA_PATH,
+) -> None:
+    """Layer the rules engine tables onto an initialized core schema."""
     if not is_initialized(connection):
-        return applied
+        raise RuntimeError("Apply the core schema before the rules schema.")
+    apply_schema(connection, schema_path=schema_path)
 
-    case_cols = _table_columns(connection, "cases")
-    if "case_category" not in case_cols:
-        connection.execute(
-            """
-            ALTER TABLE cases ADD COLUMN case_category TEXT NOT NULL DEFAULT 'unknown'
-                CHECK (case_category IN ('criminal', 'civil', 'traffic', 'unknown'))
-            """
-        )
-        applied.append("cases.case_category")
 
-    conviction_cols = _table_columns(connection, "convictions")
-    for column, sql in (
-        (
-            "raw_statute_code",
-            "ALTER TABLE convictions ADD COLUMN raw_statute_code TEXT",
-        ),
-        (
-            "disposition_raw",
-            "ALTER TABLE convictions ADD COLUMN disposition_raw TEXT",
-        ),
-        (
-            "disposition_date",
-            "ALTER TABLE convictions ADD COLUMN disposition_date TEXT",
-        ),
-    ):
-        if column not in conviction_cols:
-            connection.execute(sql)
-            applied.append(f"convictions.{column}")
-
-    # Backfill category from court name for rows still at the default.
-    connection.execute(
-        """
-        UPDATE cases
-        SET case_category = 'civil'
-        WHERE case_category = 'unknown'
-          AND lower(court) LIKE '%civil%'
-        """
-    )
-    connection.execute(
-        """
-        UPDATE cases
-        SET case_category = 'criminal'
-        WHERE case_category = 'unknown'
-          AND lower(court) LIKE '%criminal%'
-        """
-    )
-    connection.execute(
-        """
-        UPDATE cases
-        SET case_category = 'traffic'
-        WHERE case_category = 'unknown'
-          AND lower(court) LIKE '%traffic%'
-        """
-    )
-    connection.commit()
-    return applied
+def has_rules_schema(connection: sqlite3.Connection) -> bool:
+    """Return True if the rules engine tables are present."""
+    return "rulesets" in set(list_user_tables(connection))
 
 
 def is_initialized(connection: sqlite3.Connection) -> bool:
     """Return True if the core schema tables are already present."""
     tables = set(list_user_tables(connection))
-    return "rulesets" in tables and "cases" in tables and "clients" in tables
+    return {"clients", "cases", "charges"} <= tables
 
 
 def initialize_database(
@@ -193,14 +147,19 @@ def initialize_database(
     """Open a database and create schema tables if they are missing.
 
     Returns an open connection with foreign keys and WAL enabled.
-    Safe to call repeatedly — already-initialized databases are left alone,
-    then additive migrations are applied.
+    Safe to call repeatedly — already-initialized databases are left alone.
+    Raises LegacySchemaError for a file built from the pre-CHS schema
+    (has a `convictions` table); delete it and re-run to rebuild.
     """
     connection = connect(db_path)
     if not is_initialized(connection):
+        if "convictions" in set(list_user_tables(connection)):
+            connection.close()
+            raise LegacySchemaError(
+                f"{db_path} uses the old schema (convictions table). It holds "
+                "only local test data: delete the file and re-run to rebuild."
+            )
         apply_schema(connection, schema_path=schema_path)
-    else:
-        migrate_schema(connection)
     return connection
 
 

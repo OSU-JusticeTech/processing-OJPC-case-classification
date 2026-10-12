@@ -103,7 +103,7 @@ def main(argv: list[str] | None = None) -> int:
         print("--- End ---")
 
     if result.convictions:
-        print("\nParsed convictions:")
+        print("\nParsed charges:")
         for conviction in result.convictions:
             print(
                 f"  count={conviction.count_number} "
@@ -113,10 +113,9 @@ def main(argv: list[str] | None = None) -> int:
 
     if ingest is not None:
         print("\nIngest:")
-        print(f"  source_id={ingest.source_id}")
         print(f"  snapshot_id={ingest.snapshot_id}")
         print(f"  case_id={ingest.case_id}")
-        print(f"  conviction_ids={list(ingest.conviction_ids)}")
+        print(f"  charge_ids={list(ingest.charge_ids)}")
         print(f"  {ingest.message}")
 
     print("\nDone.")

@@ -95,7 +95,7 @@ def test_b_1700608_fixture_parse_and_ingest(conn, client_id):
 
     ingest = ingest_case_search(conn, client_id=client_id, result=result)
     assert ingest.case_id is not None
-    assert len(ingest.conviction_ids) == 6
+    assert len(ingest.charge_ids) == 6
 
     case = conn.execute(
         "SELECT case_number, court, case_category FROM cases WHERE case_number = ?",
@@ -108,8 +108,8 @@ def test_b_1700608_fixture_parse_and_ingest(conn, client_id):
     rows = conn.execute(
         """
         SELECT count_number, raw_offense_text, raw_statute_code, degree,
-               disposition_raw, disposition_date
-        FROM convictions
+               disposition_raw, disposition_date, outcome
+        FROM charges
         WHERE case_id = ?
         ORDER BY count_number
         """,
@@ -121,6 +121,12 @@ def test_b_1700608_fixture_parse_and_ingest(conn, client_id):
     assert rows[0]["disposition_raw"] == "06/25/2018 - JUDGMENT ENTRY OF ACQUITTAL"
     assert rows[4]["disposition_date"] == "2018-07-03"
     assert rows[5]["disposition_raw"] == "06/19/2018 - MERGED WITH ANOTHER COUNT"
+    assert [r["outcome"] for r in rows] == ["acquitted"] * 4 + ["unknown"] * 2
+
+    judge = conn.execute(
+        "SELECT judge FROM cases WHERE id = ?", (ingest.case_id,)
+    ).fetchone()["judge"]
+    assert judge == "SYNTHETIC JUDGE"
 
 
 def test_b_2602699_a_fixture_parse_and_ingest(conn, client_id):
@@ -139,10 +145,17 @@ def test_b_2602699_a_fixture_parse_and_ingest(conn, client_id):
     ).fetchall()
     assert len(rows) == 1
     assert rows[0]["case_number"] == "B 2602699-A"
-    assert len(ingest.conviction_ids) == 2
+    assert len(ingest.charge_ids) == 2
+    outcomes = {
+        r["outcome"]
+        for r in conn.execute(
+            "SELECT outcome FROM charges WHERE case_id = ?", (ingest.case_id,)
+        )
+    }
+    assert outcomes == {"dismissed"}
 
 
-def test_civil_case_not_inserted_as_conviction(conn, client_id):
+def test_civil_case_not_inserted_as_charges(conn, client_id):
     result = _result_from_fixture(FIXTURES / "A_9707417_summary.html", "A 9707417")
     assert result.case_number == "A 9707417"
     assert result.case_category == "civil"
@@ -151,7 +164,7 @@ def test_civil_case_not_inserted_as_conviction(conn, client_id):
 
     ingest = ingest_case_search(conn, client_id=client_id, result=result)
     assert ingest.case_id is not None
-    assert ingest.conviction_ids == ()
+    assert ingest.charge_ids == ()
 
     case = conn.execute(
         "SELECT case_number, court, case_category FROM cases WHERE case_number = ?",
@@ -161,12 +174,12 @@ def test_civil_case_not_inserted_as_conviction(conn, client_id):
     assert case["case_category"] == "civil"
     assert (
         conn.execute(
-            "SELECT COUNT(*) AS n FROM convictions WHERE case_id = ?",
+            "SELECT COUNT(*) AS n FROM charges WHERE case_id = ?",
             (ingest.case_id,),
         ).fetchone()["n"]
         == 0
     )
-    # Evidence retained on the case via snapshot, not forced into convictions.
+    # Evidence retained on the case via snapshot, not forced into charges.
     assert case is not None
     snap = conn.execute(
         "SELECT id FROM snapshots WHERE id = (SELECT snapshot_id FROM cases WHERE id = ?)",
@@ -189,5 +202,5 @@ def test_three_formats_coexist_after_ingest(conn, client_id):
     ]
     assert numbers == ["A 9707417", "B 1700608", "B 2602699-A"]
     assert (
-        conn.execute("SELECT COUNT(*) AS n FROM convictions").fetchone()["n"] == 8
+        conn.execute("SELECT COUNT(*) AS n FROM charges").fetchone()["n"] == 8
     )  # 6 + 2 + 0 civil
