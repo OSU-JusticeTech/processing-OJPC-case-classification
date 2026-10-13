@@ -83,19 +83,31 @@ def require_sqlite_version(connection: sqlite3.Connection | None = None) -> None
         )
 
 
-def connect(db_path: Path | str = DEFAULT_DB_PATH) -> sqlite3.Connection:
+def connect(
+    db_path: Path | str = DEFAULT_DB_PATH,
+    *,
+    check_same_thread: bool = True,
+) -> sqlite3.Connection:
     """Open a connection with project PRAGMAs enabled.
 
     Creates the parent directory if needed. Does not create tables; call
     initialize_database() for a new file.
+
+    Set check_same_thread=False for long-lived connections shared across
+    worker threads (e.g. the FastAPI app). Prefer one connection per request
+    when practical.
     """
     require_sqlite_version()
     if str(db_path) == ":memory:":
-        connection = sqlite3.connect(":memory:")
+        connection = sqlite3.connect(
+            ":memory:", check_same_thread=check_same_thread
+        )
     else:
         path = Path(db_path)
         path.parent.mkdir(parents=True, exist_ok=True)
-        connection = sqlite3.connect(path)
+        connection = sqlite3.connect(
+            path, check_same_thread=check_same_thread
+        )
 
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
@@ -143,6 +155,7 @@ def initialize_database(
     db_path: Path | str = DEFAULT_DB_PATH,
     *,
     schema_path: Path | str = SCHEMA_PATH,
+    check_same_thread: bool = True,
 ) -> sqlite3.Connection:
     """Open a database and create schema tables if they are missing.
 
@@ -151,7 +164,7 @@ def initialize_database(
     Raises LegacySchemaError for a file built from the pre-CHS schema
     (has a `convictions` table); delete it and re-run to rebuild.
     """
-    connection = connect(db_path)
+    connection = connect(db_path, check_same_thread=check_same_thread)
     if not is_initialized(connection):
         if "convictions" in set(list_user_tables(connection)):
             connection.close()

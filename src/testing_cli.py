@@ -1,6 +1,7 @@
 """Temporary interactive CLI for testing Clerk search → DB → view.
 
-Not the final application UI. Reuses existing scraper + ingest code.
+Not the final application UI. Reuses processing_workflow (same path as the
+HTTP API / React Processing page).
 
 Usage (from repository root):
 
@@ -17,12 +18,16 @@ _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from db import DEFAULT_DB_PATH, initialize_database, search_and_store
+from db import DEFAULT_DB_PATH, search_and_store
 from db.ingest import IngestResult
+from processing_workflow import (
+    DEMO_CLIENT_NAME,
+    ensure_demo_client,
+    find_cases_by_number,
+    get_cases_from_db,
+    list_stored_cases,
+)
 from scraper.hamilton_clerk import CaseSearchResult
-
-
-DEMO_CLIENT_NAME = "CLI Test Client"
 
 
 def _hr(char: str = "=", width: int = 72) -> str:
@@ -47,43 +52,6 @@ def _print_table(headers: list[str], rows: list[list[str]]) -> None:
         return
     for row in str_rows:
         print(fmt(row))
-
-
-def ensure_demo_client(connection: sqlite3.Connection) -> int:
-    row = connection.execute(
-        "SELECT id FROM clients WHERE full_name = ? ORDER BY id LIMIT 1",
-        (DEMO_CLIENT_NAME,),
-    ).fetchone()
-    if row:
-        return int(row[0])
-    client_id = int(
-        connection.execute(
-            """
-            INSERT INTO clients (full_name)
-            VALUES (?)
-            RETURNING id
-            """,
-            (DEMO_CLIENT_NAME,),
-        ).fetchone()[0]
-    )
-    connection.commit()
-    return client_id
-
-
-def find_cases_by_number(
-    connection: sqlite3.Connection, case_number: str
-) -> list[sqlite3.Row]:
-    return list(
-        connection.execute(
-            """
-            SELECT id, client_id, court, case_number, judge, status, case_category, snapshot_id
-            FROM cases
-            WHERE case_number = ?
-            ORDER BY id
-            """,
-            (case_number,),
-        )
-    )
 
 
 def print_search_summary(result: CaseSearchResult, ingest: IngestResult) -> None:
@@ -139,7 +107,7 @@ def print_search_summary(result: CaseSearchResult, ingest: IngestResult) -> None
 
 
 def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None:
-    cases = find_cases_by_number(connection, case_number)
+    cases = get_cases_from_db(connection, case_number)
     if not cases:
         print(f"\nNo case found in the database for case number {case_number!r}.")
         return
@@ -158,39 +126,19 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
         print(f"Client id     : {case['client_id']}")
         print(f"Snapshot id   : {case['snapshot_id']}")
 
-        if case["snapshot_id"] is not None:
-            snap = connection.execute(
-                """
-                SELECT id, retrieved_at, url, content_sha256, parser_version
-                FROM snapshots WHERE id = ?
-                """,
-                (case["snapshot_id"],),
-            ).fetchone()
-            if snap:
-                print()
-                print("Latest linked snapshot")
-                print(_hr("-"))
-                print(f"Snapshot id   : {snap['id']}")
-                print(f"Retrieved at  : {snap['retrieved_at']}")
-                print(f"Parser        : {snap['parser_version']}")
-                print(f"URL           : {snap['url']}")
-                print(f"Content SHA   : {snap['content_sha256']}")
-
-        charges = list(
-            connection.execute(
-                """
-                SELECT count_number, raw_offense_text, raw_statute_code, degree,
-                       disposition_raw, disposition_date, outcome
-                FROM charges
-                WHERE case_id = ?
-                ORDER BY count_number NULLS LAST, id
-                """,
-                (case["id"],),
-            )
-        )
+        snap = case.get("snapshot")
+        if snap:
+            print()
+            print("Latest linked snapshot")
+            print(_hr("-"))
+            print(f"Snapshot id   : {snap['id']}")
+            print(f"Retrieved at  : {snap['retrieved_at']}")
+            print(f"Parser        : {snap['parser_version']}")
+            print(f"URL           : {snap['url']}")
+            print(f"Content SHA   : {snap['content_sha256']}")
 
         print()
-        if case["case_category"] == "civil":
+        if not case["charges_applicable"]:
             print("Charges / counts")
             print(_hr("-"))
             print("Civil case - no charge/count rows (by design).")
@@ -217,7 +165,7 @@ def print_case_from_db(connection: sqlite3.Connection, case_number: str) -> None
                         row["disposition_date"],
                         row["outcome"],
                     ]
-                    for row in charges
+                    for row in case["charges"]
                 ],
             )
 
@@ -265,16 +213,8 @@ def search_and_store_flow(connection: sqlite3.Connection, client_id: int) -> Non
     print_search_summary(result, ingest)
 
 
-def list_stored_cases(connection: sqlite3.Connection) -> None:
-    rows = list(
-        connection.execute(
-            """
-            SELECT case_number, court, case_category, status, id
-            FROM cases
-            ORDER BY case_number, id
-            """
-        )
-    )
+def print_case_list(connection: sqlite3.Connection) -> None:
+    rows = list_stored_cases(connection)
     print()
     print(_hr())
     print("CASES IN DATABASE")
@@ -311,6 +251,8 @@ def main(argv: list[str] | None = None) -> int:
     db_path = Path(args[0]) if args else DEFAULT_DB_PATH
 
     print(f"Database: {db_path}")
+    from db import initialize_database
+
     connection = initialize_database(db_path)
     try:
         client_id = ensure_demo_client(connection)
@@ -325,7 +267,7 @@ def main(argv: list[str] | None = None) -> int:
                 if case_number is not None:
                     print_case_from_db(connection, case_number)
             elif choice == "3":
-                list_stored_cases(connection)
+                print_case_list(connection)
             elif choice in {"4", "q", "quit", "exit"}:
                 print("Bye.")
                 return 0
