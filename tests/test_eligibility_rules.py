@@ -417,6 +417,79 @@ def test_waiting_period_not_elapsed_is_ineligible_with_a_date():
     assert any(r.code == "waiting_period_not_elapsed" for r in result.seal.reasons)
 
 
+@pytest.mark.parametrize(
+    "degree,fel,seal_months,expunge_months",
+    [("F5", 5, 12, 132), ("F4", 4, 12, 132), ("F3", 3, 36, 156)],
+)
+def test_felony_expungement_is_ten_years_after_the_sealing_date(
+    degree, fel, seal_months, expunge_months
+):
+    """R.C. 2953.32(B)(1)(b)(iii) derives it; it is not a flat period."""
+    discharge = date(2015, 1, 15)
+    result = evaluate(
+        inputs(
+            degree_raw=degree, felony_degree=fel, misdemeanor_degree=0,
+            felony_count=1, third_degree_felony_count=1 if degree == "F3" else 0,
+            total_conviction_count=1,
+            final_discharge_date=discharge, current_date=date(2016, 1, 1),
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == add_months_round_down(discharge, seal_months)
+    # The derived date and the flat configured period agree in the plain case.
+    assert result.expunge.earliest_date == add_months_round_down(
+        discharge, expunge_months
+    )
+
+
+def test_2921_43_record_pushes_felony_expungement_to_seventeen_years():
+    """The seven-year sealing rule carries into expungement via the +10 offset.
+
+    OJPC answer 9 says not to apply the seven-year rule *as* the expungement
+    period, and it is not applied that way: the expungement date is ten years
+    after whatever (B)(1)(a) sets the sealing date to, which here is seven
+    years.
+    """
+    discharge = date(2015, 1, 15)
+    result = evaluate(
+        inputs(
+            degree_raw="F5", felony_degree=5, misdemeanor_degree=0,
+            felony_count=1, third_degree_felony_count=0, total_conviction_count=1,
+            record_includes_2921_43=True,
+            final_discharge_date=discharge, current_date=date(2016, 1, 1),
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == add_months_round_down(discharge, 84)
+    assert result.expunge.earliest_date == add_months_round_down(discharge, 84 + 120)
+
+
+def test_registry_clock_carries_into_felony_expungement():
+    """Chapter 2950 has no expungement period of its own, but it moves sealing."""
+    result = evaluate(
+        inputs(
+            degree_raw="F5", felony_degree=5, misdemeanor_degree=0,
+            felony_count=1, third_degree_felony_count=0, total_conviction_count=1,
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2024, 5, 1),
+            final_discharge_date=date(2010, 1, 1), current_date=AS_OF,
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == date(2029, 5, 1)
+    assert result.expunge.earliest_date == date(2039, 5, 1)
+
+
+def test_misdemeanour_expungement_stays_a_flat_period():
+    """(B)(1)(b)(i) and (ii) are flat; only felonies derive from sealing."""
+    discharge = date(2015, 1, 15)
+    result = evaluate(
+        inputs(final_discharge_date=discharge, current_date=date(2015, 6, 1)),
+        PERIODS,
+    )
+    assert result.expunge.earliest_date == add_months_round_down(discharge, 12)
+
+
 def test_rc_2921_43_seven_year_rule_applies_to_sealing_only():
     """The spec is explicit that expungement gets no seven-year rule."""
     discharge = date(2020, 1, 1)
@@ -463,6 +536,26 @@ def test_missing_discharge_date_is_needs_review():
     result = evaluate(inputs(final_discharge_date=None), PERIODS)
     assert result.seal.outcome is Outcome.NEEDS_REVIEW
     assert any(r.code == "discharge_date_missing" for r in result.seal.reasons)
+
+
+def test_outstanding_fine_is_not_a_statutory_bar():
+    """R.C. 2953.32 never makes an unpaid fine an eligibility condition.
+
+    Its only fee reference is the application fee, and the grant conditions in
+    (D)(2) do not mention one. What an outstanding sentence obligation bears on
+    is whether final discharge has occurred, so this is review required, not a
+    bar -- and the earliest date is withheld, because a date computed from a
+    discharge that may not have happened would read as authoritative.
+    """
+    result = evaluate(
+        inputs(outstanding_fine_or_fee_that_is_penalty_for_conviction=True),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert result.seal.earliest_date is None
+    codes = {r.code for r in result.seal.reasons}
+    assert "discharge_not_established" in codes
+    assert "outstanding_penalty" not in codes
 
 
 def test_unknown_money_owed_is_needs_review():

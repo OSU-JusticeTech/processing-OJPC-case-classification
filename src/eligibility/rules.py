@@ -153,6 +153,23 @@ def _period(
     return None
 
 
+def _felony_expungement_offset(
+    periods: Iterable[WaitingPeriod], level: str
+) -> Optional[int]:
+    """The "ten years" in R.C. 2953.32(B)(1)(b)(iii), in months.
+
+    Derived from the configured pair rather than hardcoded, so the offset stays
+    a property of the ruleset: for F4/F5 that is 132 - 12 = 120 months, and for
+    F3 it is 156 - 36 = 120. If the statute changes either period, the offset
+    follows from the data instead of needing a code change.
+    """
+    seal = _period(periods, "seal", level)
+    expunge = _period(periods, "expunge", level)
+    if seal is None or expunge is None:
+        return None
+    return expunge.months - seal.months
+
+
 # ---------------------------------------------------------------------------
 # exclusions — R.C. 2953.32(A)(1)
 # ---------------------------------------------------------------------------
@@ -381,8 +398,49 @@ def _waiting_period_result(
             )
         ]
 
-    # The special R.C. 2921.43 seven-year rule applies to sealing only; the
-    # spec is explicit that expungement does not get it.
+    # R.C. 2953.32(B)(1)(b)(iii): felony expungement is not a flat period. It is
+    # "ten years after the time specified in division (B)(1)(a) ... at which the
+    # person may file an application for sealing with respect to that felony
+    # offense". So it is derived from this charge's sealing date, which carries
+    # forward the R.C. 2921.43 seven-year rule and the Chapter 2950 clock.
+    # OJPC's answer 9 says the same: "Felony: 10 years after the time when the
+    # person became eligible to apply for sealing of that felony."
+    #
+    # Misdemeanours are flat periods under (B)(1)(b)(i) and (ii) and do not go
+    # through this path.
+    if remedy == "expunge" and level in ("F3", "F4_F5"):
+        seal_elapsed, seal_earliest, seal_citation, seal_reasons = (
+            _waiting_period_result(inputs, periods, "seal")
+        )
+        if seal_earliest is None:
+            return seal_elapsed, None, seal_citation, seal_reasons
+        offset = _felony_expungement_offset(periods, level)
+        if offset is None:
+            return None, None, None, [
+                Reason(
+                    "expungement_offset_not_configured",
+                    "R.C. 2953.32(B)(1)(b)(iii)",
+                    f"The selected ruleset does not configure both a sealing "
+                    f"and an expungement period for level {level!r}, so the "
+                    f"ten-year felony offset cannot be derived.",
+                )
+            ]
+        earliest = add_months_round_down(seal_earliest, offset)
+        elapsed = inputs.current_date >= earliest
+        reasons: list[Reason] = []
+        if not elapsed:
+            reasons.append(
+                Reason(
+                    "waiting_period_not_elapsed",
+                    "R.C. 2953.32(B)(1)(b)(iii)",
+                    f"Felony expungement runs until {earliest.isoformat()}: "
+                    f"{offset} months after the sealing date of "
+                    f"{seal_earliest.isoformat()}.",
+                )
+            )
+        return elapsed, earliest, "R.C. 2953.32(B)(1)(b)(iii)", reasons
+
+    # The special R.C. 2921.43 seven-year rule applies to sealing.
     effective_level = level
     if remedy == "seal" and inputs.record_includes_2921_43:
         if _period(periods, "seal", "rc_2921_43") is not None:
@@ -492,13 +550,30 @@ def _evaluate_remedy(
     )
 
     blockers: list[Reason] = []
+
+    # An outstanding sentence-related financial obligation is NOT a statutory
+    # bar. R.C. 2953.32 never mentions fines, fees, costs or restitution as an
+    # eligibility condition -- its only fee reference is the application fee --
+    # and the grant conditions in (D)(2) do not include one. What it bears on is
+    # whether "final discharge" has occurred at all, and that term is undefined
+    # in both R.C. 2953.31 and 2953.32. OJPC's own questions 11 and 12, on
+    # where the fine/cost line sits and whether a case can be discharged with
+    # costs outstanding, are unanswered.
+    #
+    # So this is reported as final discharge being unestablished, which makes
+    # the waiting-period start date unreliable, rather than as a bar. The stored
+    # earliest date is withheld instead of being presented as authoritative.
+    discharge_unestablished = False
     if inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction is True:
-        blockers.append(
+        discharge_unestablished = True
+        unknown_exclusions.append(
             Reason(
-                "outstanding_penalty",
+                "discharge_not_established",
                 "R.C. 2953.32(B)(1)",
                 "A fine or fee that is part of the sentence is still "
-                "outstanding. Court costs are not part of a sentence.",
+                "outstanding, so final discharge may not have occurred and the "
+                "waiting period may not have started. Court costs are not part "
+                "of a sentence, but where the line falls is unsettled.",
             )
         )
     elif inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction is None:
@@ -506,7 +581,8 @@ def _evaluate_remedy(
             Reason(
                 "outstanding_penalty_unknown",
                 "R.C. 2953.32(B)(1)",
-                "Unknown whether a sentence-related fine or fee is outstanding.",
+                "Unknown whether a sentence-related fine or fee is outstanding, "
+                "so it is not established that final discharge has occurred.",
             )
         )
 
@@ -544,7 +620,9 @@ def _evaluate_remedy(
             remedy=remedy,
             outcome=Outcome.NEEDS_REVIEW,
             reasons=(wp_reasons if elapsed is None else []) + unknown_exclusions,
-            earliest_date=earliest,
+            # A date computed from a discharge that may not have happened would
+            # read as authoritative on screen. Withhold it.
+            earliest_date=None if discharge_unestablished else earliest,
             waiting_period_citation=wp_citation,
         )
 

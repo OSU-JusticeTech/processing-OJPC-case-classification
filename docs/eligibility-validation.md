@@ -99,7 +99,24 @@ Consequence today: any charge on a `needs_fact_check` statute is permanently
 Fixing this means adding a fact name to `rules_schema.sql`, so it is a schema
 change and needs Bojan's sign-off alongside the legal answer.
 
-### 4. Does outstanding restitution bar discharge?
+### 4. Fines, fees, costs and restitution — no statutory basis for a bar
+
+**R.C. 2953.32 never mentions fines, fees, costs or restitution as an
+eligibility condition.** Its only fee reference is the fifty-dollar
+application fee, and the grant conditions in division (D)(2) do not include
+one. What an outstanding sentence obligation bears on is whether "final
+discharge" has occurred at all — and that term is undefined in both
+R.C. 2953.31 and R.C. 2953.32.
+
+The engine therefore reports an outstanding sentence-related fine or fee as
+**final discharge not established** (review required), not as a statutory bar,
+and withholds the computed earliest date, since a date measured from a
+discharge that may not have happened would read as authoritative. Earlier
+behaviour was to report a bar citing (B)(1) and still print the date.
+
+OJPC's questions 11 and 12 are the same issue from their side and remain
+unanswered: where the fine/cost line sits, and whether a case can be
+discharged with court costs outstanding.
 
 Still open, and OJPC's questions 11 and 12 are the same issue from their side:
 where the line sits between a fine or fee that is a "penalty for the
@@ -107,11 +124,9 @@ conviction" and a court cost, and whether a case can be discharged with court
 costs outstanding. Both are unanswered in
 `OJPC_Questions_Partially Answered.docx`.
 
-`charges.restitution_owed` exists and the engine deliberately does **not** read
-it. The spec models only "a fine or fee that is a penalty for the conviction",
-and the OJPC handout notes court costs are not part of a sentence. Whether
-restitution sits on the sentence side is unresolved, so reading it would be
-inventing law. `src/eligibility/loader.py` says so at the SELECT.
+`charges.restitution_owed` exists and the engine deliberately does **not**
+read it, for the same reason: whether outstanding restitution sits on the
+sentence side is unresolved. `src/eligibility/loader.py` says so at the SELECT.
 
 ### 5. Third-degree felony counting — the engine deliberately does not decide
 
@@ -165,6 +180,45 @@ Carried over from `ohio_record_eligibility.catala_en` and still open:
   currently sets `is_substantially_similar_municipal_ordinance = False`, since
   the scraper cannot judge similarity.
 
+## Resolved against the statutory text
+
+**Felony expungement is derived, not flat.** R.C. 2953.32(B)(1)(b)(iii):
+"If the offense is a felony, at the expiration of ten years after the time
+specified in division (B)(1)(a) of this section at which the person may file an
+application for sealing with respect to that felony offense."
+
+So felony expungement is the charge's own sealing date plus ten years, which
+carries the R.C. 2921.43 seven-year rule and the Chapter 2950 clock forward
+into expungement. OJPC's answer 9 says the same thing — "Felony: 10 years after
+the time when the person became eligible to apply for sealing of that felony" —
+and their "do not apply the special 7-year rule" means do not use seven years
+*as* the expungement period, which this does not. There is no conflict; an
+earlier reading of their answer as mandating flat periods was wrong.
+
+| Case | Sealing | Expungement |
+|---|---|---|
+| F4/F5 plain | 1 year | 11 years |
+| F3 plain | 3 years | 13 years |
+| F5, record includes 2921.43 | 7 years | **17 years** |
+| F5, registry-subject | 5 years after requirements end | **15 years after** |
+
+Misdemeanours stay flat under (B)(1)(b)(i) and (ii). The ten-year offset is
+derived from the configured sealing/expungement pair rather than hardcoded, so
+it remains a property of the ruleset.
+
+**"Eligible offender" is no longer a separate gate.** R.C. 2953.32(B)(1) opens
+"an eligible offender may apply", but the term is not defined in R.C. 2953.31
+as amended effective 2023-10-03. The old conviction caps now live in
+R.C. 2953.32(A)(1)(h), which the engine implements. No missing gate.
+
+**Division (D) is the court's checklist, and most of it is correctly out of
+scope.** (D)(1)(a) prohibited-conviction and timing, and (D)(1)(b) pending
+proceedings, are modelled. (D)(1)(c) rehabilitation, (d) prosecutor objection,
+(e) and (g) victim objection and statement, and (f) the balancing against the
+government's needs are judicial and procedural determinations the engine should
+not attempt. (D)(1)(i) is the public-interest clumping decision, which the
+engine surfaces as the two-scenario output rather than resolving.
+
 ## Settled by OJPC's written answers
 
 These were open and are now closed, with the engine matching:
@@ -203,6 +257,48 @@ qualification.
 Question 14 is answerable from the text: (A)(3) opens "For purposes of division
 (A)(1)(h) of this section", so the grouping rule is confined to the
 third-degree felony limit. The engine applies it only there.
+
+## Two gaps that extraction cannot close
+
+**1. R.C. 2901.01(A)(9)(b), (c) and (d) are not enumerable.** Beyond the listed
+sections, "offense of violence" also reaches substantially equivalent municipal
+and out-of-state offences, *any* non-traffic offence "committed purposely or
+knowingly, and involving physical harm to persons or a risk of serious physical
+harm to persons", and attempt, conspiracy and complicity as to any of those.
+That is a standard applied to facts, not a list. The engine has no
+representation for it, so an attempt or complicity charge, or a municipal
+equivalent, will not be flagged as an offence of violence. This needs raising
+with Lindsey, not just the law students.
+
+**2. R.C. 2953.33 is a separate section with different rules.** It governs not
+guilty findings, dismissals, grand jury no bills and pardons — all of which the
+scraper collects and the `non_conviction_sheet` view already exposes. The
+engine currently returns "out of scope" for every one of them. Implementing it
+is a scope decision, not a small fix, because the rules genuinely differ:
+
+- Sealing after a not-guilty finding or dismissal may be applied for **at any
+  time**; there is no waiting period and no offence-based exclusion list.
+- A no bill requires **two years** from the grand jury report.
+- Expungement is restricted by (C)(1), which is close to 2953.32(A)(1) but not
+  the same: **R.C. 2919.25 and 2919.27 are fully excluded rather than
+  sealing-only**, 2919.25 carries no degree qualifier, and the third-degree
+  felony count in (C)(1)(g) is phrased in terms of *prior* convictions with
+  different thresholds.
+- A dismissal requires determining whether it was with or without prejudice,
+  and if without, whether the statute of limitations has expired.
+
+New facts would be needed: dismissal with/without prejudice, statute of
+limitations expiry, and the no-bill report date. `charges.outcome` already
+distinguishes `dismissed`, `acquitted` and `ignored`.
+
+## Which version of the law
+
+The downloaded PDFs are "current through File 102 of the 136th General
+Assembly". codes.ohio.gov currently shows R.C. 2953.32 effective **2025-09-30**
+and R.C. 2950.01 effective **2025-03-21**, and R.C. 2901.01 effective
+2023-10-03. The ruleset's `effective_from` is 2025-10-01. Confirm which text is
+operative before publishing, and whether eligibility is assessed under current
+law or the law at the time of conviction (OJPC question 18, unanswered).
 
 ## What the engine will never do
 
