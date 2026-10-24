@@ -2,10 +2,26 @@ import { useState } from 'react'
 import { recordFact } from '../../api/processing.js'
 import './EligibilityPanel.css'
 
+/**
+ * What the engine actually determined, stated as such.
+ *
+ * The stored values (likely_eligible / likely_ineligible / needs_review) are
+ * the evaluation_results.outcome enum and do not change. These are the labels
+ * an attorney reads. "Likely eligible" both hedged and overclaimed: the engine
+ * does not assess eligibility, it checks for a statutory bar and whether the
+ * waiting period has run. Saying that plainly is more accurate and leaves the
+ * determination where it belongs.
+ */
 const OUTCOME_LABEL = {
-  likely_eligible: 'Likely eligible',
-  likely_ineligible: 'Likely ineligible',
-  needs_review: 'Needs review',
+  likely_eligible: 'No statutory bar',
+  likely_ineligible: 'Statutory bar',
+  needs_review: 'Review required',
+}
+
+const SUMMARY_LABEL = {
+  likely_eligible: 'No statutory bar',
+  likely_ineligible: 'Statutory bar',
+  needs_review: 'Review required',
 }
 
 // Prompts for the facts a reviewer can resolve from this screen. Anything not
@@ -97,9 +113,7 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
 
   return (
     <div className="gaps">
-      <h4 className="gaps-title">
-        Needed to reach a determination ({gaps.length})
-      </h4>
+      <h4 className="gaps-title">Outstanding questions ({gaps.length})</h4>
       {error && (
         <p className="banner banner--error" role="alert">
           {error}
@@ -182,7 +196,7 @@ function ChargeCard({ entry, onResolved, disabled }) {
             {entry.degree ? ` · ${entry.degree}` : ''}
           </p>
           <p className="charge-meta">
-            Charge {entry.charge_id} · outcome {entry.outcome}
+            Charge {entry.charge_id} · Disposition: {entry.outcome}
           </p>
         </div>
       </div>
@@ -259,14 +273,25 @@ export default function EligibilityPanel({ payload, onRefresh, busy = false }) {
       )}
 
       <div className="summary-row">
-        <Stat label="Likely eligible" value={summary.likely_eligible} tone="ok" />
         <Stat
-          label="Likely ineligible"
+          label={SUMMARY_LABEL.likely_eligible}
+          value={summary.likely_eligible}
+          tone="ok"
+        />
+        <Stat
+          label={SUMMARY_LABEL.likely_ineligible}
           value={summary.likely_ineligible}
           tone="no"
         />
-        <Stat label="Needs review" value={summary.needs_review} tone="review" />
+        <Stat
+          label={SUMMARY_LABEL.needs_review}
+          value={summary.needs_review}
+          tone="review"
+        />
       </div>
+      <p className="hint summary-note">
+        Counted per remedy, so each charge contributes two determinations.
+      </p>
 
       <p className="hint">
         Ruleset {ruleset.version} ({ruleset.source_citation}) · engine{' '}

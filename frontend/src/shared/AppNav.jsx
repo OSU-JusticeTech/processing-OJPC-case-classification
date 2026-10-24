@@ -22,6 +22,9 @@ export default function AppNav() {
           <NavLink to="/processing" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Case Search
           </NavLink>
+          <NavLink to="/stored" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+            Stored
+          </NavLink>
           <NavLink to="/upload" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Upload Spreadsheet
           </NavLink>

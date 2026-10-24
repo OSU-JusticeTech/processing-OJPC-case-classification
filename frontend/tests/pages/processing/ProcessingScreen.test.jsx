@@ -1,205 +1,112 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import ProcessingScreen from '../../../src/pages/processing/ProcessingScreen.jsx'
 
+/** Renders the screen with a stand-in for /stored so the handoff is observable. */
 function renderScreen() {
   return render(
     <AuthProvider>
-      <MemoryRouter>
-        <ProcessingScreen />
+      <MemoryRouter initialEntries={['/processing']}>
+        <Routes>
+          <Route path="/processing" element={<ProcessingScreen />} />
+          <Route path="/stored" element={<div>stored page</div>} />
+        </Routes>
       </MemoryRouter>
     </AuthProvider>,
   )
 }
 
-function mockJson(data, { ok = true, status = 200 } = {}) {
-  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
-    const href = String(url)
-    if (href.includes('/api/processing/cases') && !href.includes('lookup') && !href.includes('search')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => ({ cases: data.list || [] }),
-      }
-    }
-    // Searching or viewing a criminal case also loads the assessment. Tests
-    // that care about it pass `eligibility`; the rest get an empty object,
-    // which the panel declines to render.
-    if (href.includes('/api/processing/eligibility')) {
-      return {
-        ok: true,
-        status: 200,
-        json: async () => data.eligibility || {},
-      }
-    }
-    if (!ok) {
-      return {
-        ok: false,
-        status,
-        json: async () => data,
-      }
-    }
-    return {
-      ok: true,
-      status: 200,
-      json: async () => data,
-    }
-  })
+function mockSearch(data, { ok = true, status = 200 } = {}) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async () => ({
+    ok,
+    status,
+    json: async () => data,
+  }))
+}
+
+const FOUND = {
+  created_case: true,
+  was_already_stored: false,
+  search: { case_number: 'SYN-1', status: 'found', case_category: 'criminal' },
+  stored_cases: [],
 }
 
 describe('ProcessingScreen', () => {
-  it('renders the search form and empty case list', async () => {
-    mockJson({ list: [] })
+  it('shows only the case number field and a search button', () => {
     renderScreen()
 
     expect(screen.getByRole('heading', { name: /case search/i })).toBeInTheDocument()
     expect(screen.getByLabelText(/case number/i)).toBeInTheDocument()
-    await waitFor(() => {
-      expect(screen.getByText(/no cases stored yet/i)).toBeInTheDocument()
-    })
+
+    const buttons = screen.getAllByRole('button')
+    const labels = buttons.map((button) => button.textContent)
+    // Sign out belongs to the nav; Search is the only page control.
+    expect(labels).toContain('Search')
+    expect(labels).not.toContain('View Stored')
+    expect(labels).not.toContain('Search another case')
+  })
+
+  it('does not list stored cases on this page', () => {
+    renderScreen()
+    expect(screen.queryByText(/cases in database/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/sealing & expungement/i)).not.toBeInTheDocument()
   })
 
   it('requires a case number before searching', async () => {
-    mockJson({ list: [] })
     renderScreen()
-
-    await userEvent.click(screen.getByRole('button', { name: /search clerk/i }))
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
     expect(screen.getByRole('alert')).toHaveTextContent(/enter a case number/i)
   })
 
-  it('shows stored case details after a successful search', async () => {
-    const payload = {
-      created_case: true,
-      was_already_stored: false,
-      search: {
-        case_number: 'SYN-1',
-        status: 'found',
-        court: 'Common Pleas Criminal',
-        case_category: 'criminal',
-        case_status: 'closed',
-        message: null,
-        fields: [{ label: 'Judge', value: 'SYNTHETIC' }],
-        convictions: [
-          {
-            count_number: 1,
-            raw_offense_text: 'THEFT M1',
-            raw_statute_code: null,
-            degree: 'M1',
-            disposition_raw: 'DISMISSED',
-          },
-        ],
-        charges_applicable: true,
-        ingest: {
-          snapshot_id: 1,
-          case_id: 1,
-          created_case: true,
-          message: 'Case and charges stored.',
-          charge_ids: [1],
-        },
-      },
-      stored_cases: [
-        {
-          id: 1,
-          client_id: 1,
-          case_number: 'SYN-1',
-          court: 'Common Pleas Criminal',
-          judge: 'SYNTHETIC',
-          status: 'closed',
-          case_category: 'criminal',
-          snapshot_id: 1,
-          snapshot: {
-            id: 1,
-            retrieved_at: '2025-10-01T12:00:00+00:00',
-            url: 'https://example.test',
-            content_sha256: 'abc',
-            parser_version: '2',
-            source: 'Hamilton County Clerk',
-          },
-          charges: [
-            {
-              count_number: 1,
-              raw_offense_text: 'THEFT M1',
-              raw_statute_code: null,
-              degree: 'M1',
-              disposition_raw: 'DISMISSED',
-              disposition_date: '2020-01-15',
-              outcome: 'dismissed',
-            },
-          ],
-          charges_applicable: true,
-        },
-      ],
-    }
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
-      const href = String(url)
-      if (options.method === 'POST' && href.includes('/search')) {
-        return { ok: true, status: 200, json: async () => payload }
-      }
-      return { ok: true, status: 200, json: async () => ({ cases: [{ id: 1, case_number: 'SYN-1', court: 'Common Pleas Criminal', case_category: 'criminal', status: 'closed', judge: 'SYNTHETIC' }] }) }
-    })
-
+  it('hands off to the stored page on a successful search', async () => {
+    mockSearch(FOUND)
     renderScreen()
-    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
-    await userEvent.click(screen.getByRole('button', { name: /search clerk/i }))
 
-    expect(await screen.findByText(/was retrieved and stored/i)).toBeInTheDocument()
-    expect(screen.getAllByText('THEFT M1').length).toBeGreaterThan(0)
-    expect(screen.getByText('dismissed')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => {
+      expect(screen.getByText('stored page')).toBeInTheDocument()
+    })
   })
 
-  it('shows a civil notice instead of charges', async () => {
-    const payload = {
-      created_case: true,
-      was_already_stored: false,
-      search: {
-        case_number: 'SYN-CIV',
-        status: 'found',
-        court: 'Common Pleas Civil',
-        case_category: 'civil',
-        case_status: 'closed',
-        message: null,
-        fields: [],
-        convictions: [],
-        charges_applicable: false,
-        ingest: {
-          snapshot_id: 2,
-          case_id: 2,
-          created_case: true,
-          message: 'Civil case stored.',
-          charge_ids: [],
-        },
-      },
-      stored_cases: [
-        {
-          id: 2,
-          client_id: 1,
-          case_number: 'SYN-CIV',
-          court: 'Common Pleas Civil',
-          judge: null,
-          status: 'closed',
-          case_category: 'civil',
-          snapshot_id: 2,
-          snapshot: null,
-          charges: [],
-          charges_applicable: false,
-        },
-      ],
-    }
-
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
-      if (options.method === 'POST') {
-        return { ok: true, status: 200, json: async () => payload }
-      }
-      return { ok: true, status: 200, json: async () => ({ cases: [] }) }
-    })
-
+  it('stays put and reports a case the Clerk does not have', async () => {
+    mockSearch({ search: { case_number: 'SYN-9', status: 'not_found' } })
     renderScreen()
-    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-CIV')
-    await userEvent.click(screen.getByRole('button', { name: /search clerk/i }))
 
-    expect(await screen.findAllByText(/civil case/i)).not.toHaveLength(0)
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-9')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/no case found/i)
+    })
+    expect(screen.queryByText('stored page')).not.toBeInTheDocument()
+  })
+
+  it('surfaces a server error without navigating', async () => {
+    mockSearch({ detail: 'Search or store failed: timeout' }, { ok: false, status: 502 })
+    renderScreen()
+
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-2')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/timeout/i)
+    })
+    expect(screen.queryByText('stored page')).not.toBeInTheDocument()
+  })
+
+  it('trims surrounding whitespace before searching', async () => {
+    const fetchSpy = mockSearch(FOUND)
+    renderScreen()
+
+    await userEvent.type(screen.getByLabelText(/case number/i), '  SYN-1  ')
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body.case_number).toBe('SYN-1')
   })
 })

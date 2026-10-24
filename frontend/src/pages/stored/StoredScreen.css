@@ -1,0 +1,50 @@
+/*
+ * Stored cases list. Only the rules this page adds live here; all shared page
+ * chrome comes from ProcessingScreen.css so the theming stays identical.
+ * Colors must come from styles/colors.css - never hardcode hex values.
+ */
+
+.stored-scroll {
+  margin-top: 16px;
+  max-height: 28rem;
+  overflow-y: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+/* The table already has its own bottom borders; the container supplies the
+   outer frame, so the last row must not double up. */
+.stored-scroll .case-table tr:last-child td {
+  border-bottom: none;
+}
+
+.stored-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.stored-row.is-selected td {
+  background: var(--color-navy-bg);
+}
+
+.stored-row:hover td {
+  background: var(--color-surface-selected);
+}
+
+.stored-row.is-selected:hover td {
+  background: var(--color-navy-bg);
+}
+
+.stored-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+/* .card-title carries a bottom margin for the stacked case; inside the flex
+   header that margin would push the Close button out of alignment. */
+.stored-detail-head .card-title {
+  margin-bottom: 0;
+}

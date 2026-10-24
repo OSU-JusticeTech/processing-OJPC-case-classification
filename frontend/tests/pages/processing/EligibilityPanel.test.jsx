@@ -78,7 +78,7 @@ describe('EligibilityPanel', () => {
     render(<EligibilityPanel payload={payload()} />)
     expect(screen.getByText('Sealing')).toBeInTheDocument()
     expect(screen.getByText('Expungement')).toBeInTheDocument()
-    expect(screen.getAllByText('Likely eligible').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThan(0)
     expect(screen.getAllByText('R.C. 2953.32').length).toBeGreaterThan(0)
   })
 
@@ -219,7 +219,7 @@ describe('EligibilityPanel', () => {
       />,
     )
 
-    expect(screen.getByText(/needed to reach a determination \(1\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/outstanding questions \(1\)/i)).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'No' }))
 
     await waitFor(() => expect(onRefresh).toHaveBeenCalledWith(refreshed))
