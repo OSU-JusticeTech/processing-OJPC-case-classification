@@ -1,0 +1,752 @@
+"""Unit tests for the eligibility engine.
+
+Synthetic records only — no real client identifiers. These are unit tests of
+the rules, not the golden suite: the golden suite pairs fixed case records with
+attorney-confirmed outcomes and lives under tests/golden/.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from db.connection import apply_schema, connect  # noqa: E402
+from eligibility import (  # noqa: E402
+    EligibilityInputs,
+    Outcome,
+    ensure_rules_ready,
+    evaluate,
+    evaluate_client,
+)
+from eligibility.loader import split_statute_code  # noqa: E402
+from eligibility.rules import WaitingPeriod, add_months_round_down, and3, or3  # noqa: E402
+from eligibility.seed import map_charges_to_offenses  # noqa: E402
+
+AS_OF = date(2026, 10, 23)
+
+PERIODS = [
+    WaitingPeriod("seal", "MM", 6, "discharge", "R.C. 2953.32(B)(1)(a)"),
+    WaitingPeriod("seal", "M", 12, "discharge", "R.C. 2953.32(B)(1)(a)"),
+    WaitingPeriod("seal", "F4_F5", 12, "discharge", "R.C. 2953.32(B)(1)(a)"),
+    WaitingPeriod("seal", "F3", 36, "discharge", "R.C. 2953.32(B)(1)(a)"),
+    WaitingPeriod("seal", "registry", 60, "registry_end", "Ch. 2950"),
+    WaitingPeriod("seal", "rc_2921_43", 84, "discharge", "R.C. 2953.32(B)(1)(a)"),
+    WaitingPeriod("expunge", "MM", 6, "discharge", "R.C. 2953.32(B)(1)(b)"),
+    WaitingPeriod("expunge", "M", 12, "discharge", "R.C. 2953.32(B)(1)(b)"),
+    WaitingPeriod("expunge", "F4_F5", 132, "discharge", "R.C. 2953.32(B)(1)(b)"),
+    WaitingPeriod("expunge", "F3", 156, "discharge", "R.C. 2953.32(B)(1)(b)"),
+    WaitingPeriod("expunge", "registry", 60, "registry_end", "Ch. 2950"),
+]
+
+
+def inputs(**overrides) -> EligibilityInputs:
+    """A fully-known, unflagged M1 conviction. Override one fact per test."""
+    base = dict(
+        charge_id=1,
+        statute_chapter="2913",
+        statute_section="02",
+        felony_degree=0,
+        misdemeanor_degree=1,
+        degree_raw="M1",
+        is_felony_offense_of_violence=False,
+        is_sexually_oriented_offense_under_rc_2950_01=False,
+        is_substantially_similar_municipal_ordinance=False,
+        applicant_subject_to_chapter_2950_requirements=False,
+        victim_under_13_in_offense_circumstances=False,
+        outstanding_fine_or_fee_that_is_penalty_for_conviction=False,
+        has_pending_criminal_charges=False,
+        final_discharge_date=date(2015, 1, 15),
+        current_date=AS_OF,
+        has_two_or_more_felonies_any_degree_after_counting_rules=False,
+        outcome="convicted",
+        offense_mapped=True,
+    )
+    base.update(overrides)
+    return EligibilityInputs(**base)
+
+
+# ---------------------------------------------------------------------------
+# three-valued logic
+# ---------------------------------------------------------------------------
+
+
+def test_or3_true_beats_unknown():
+    assert or3(True, None) is True
+    assert or3(None, False) is None
+    assert or3(False, False) is False
+
+
+def test_and3_false_beats_unknown():
+    assert and3(False, None) is False
+    assert and3(None, True) is None
+    assert and3(True, True) is True
+
+
+# ---------------------------------------------------------------------------
+# date arithmetic — mirrors Catala Date.add_round_down
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "start,months,expected",
+    [
+        (date(2024, 1, 31), 1, date(2024, 2, 29)),  # leap year, rounds down
+        (date(2023, 1, 31), 1, date(2023, 2, 28)),
+        (date(2020, 1, 15), 6, date(2020, 7, 15)),
+        (date(2015, 1, 15), 12, date(2016, 1, 15)),
+        (date(2015, 1, 15), 132, date(2026, 1, 15)),  # 11 years
+        (date(2015, 1, 15), 156, date(2028, 1, 15)),  # 13 years
+        (date(2024, 8, 31), 6, date(2025, 2, 28)),
+        (date(2024, 12, 31), 12, date(2025, 12, 31)),
+    ],
+)
+def test_add_months_round_down(start, months, expected):
+    assert add_months_round_down(start, months) == expected
+
+
+# ---------------------------------------------------------------------------
+# statute parsing
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "raw,expected",
+    [
+        ("2911-01A1", ("2911", "01", "A1")),
+        ("2913-02", ("2913", "02", "")),
+        ("2903-211A3", ("2903", "211", "A3")),
+        ("2919.25", ("2919", "25", "")),
+        ("  2921-41  ", ("2921", "41", "")),
+        ("", (None, None, "")),
+        (None, (None, None, "")),
+        ("garbage", (None, None, "")),
+    ],
+)
+def test_split_statute_code(raw, expected):
+    assert split_statute_code(raw) == expected
+
+
+def test_section_keeps_leading_zero():
+    """offenses.section is TEXT so '2911.10' does not become '2911.1'."""
+    _, section, _ = split_statute_code("2911-10")
+    assert section == "10"
+
+
+# ---------------------------------------------------------------------------
+# exclusions — R.C. 2953.32(A)(1)
+# ---------------------------------------------------------------------------
+
+
+def test_clean_misdemeanor_is_eligible_for_both():
+    result = evaluate(inputs(), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert result.expunge.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+@pytest.mark.parametrize("degree,felony", [("F1", 1), ("F2", 2)])
+def test_f1_f2_excluded(degree, felony):
+    result = evaluate(inputs(degree_raw=degree, felony_degree=felony, misdemeanor_degree=0), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(r.code == "felony_degree_excluded" for r in result.seal.reasons)
+
+
+@pytest.mark.parametrize("chapter", ["4506", "4507", "4510", "4511", "4549"])
+def test_excluded_traffic_chapters(chapter):
+    result = evaluate(inputs(statute_chapter=chapter), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(r.code == "traffic_excluded" for r in result.seal.reasons)
+
+
+def test_chapter_4513_is_not_excluded():
+    """The statute names five chapters, not all of Title 45."""
+    result = evaluate(inputs(statute_chapter="4513"), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+def test_theft_in_office_excluded():
+    result = evaluate(inputs(is_theft_in_office_statute=True), PERIODS)
+    assert any(r.code == "theft_in_office" for r in result.seal.reasons)
+
+
+def test_felony_offense_of_violence_excluded():
+    result = evaluate(
+        inputs(
+            degree_raw="F4",
+            felony_degree=4,
+            misdemeanor_degree=0,
+            is_felony_offense_of_violence=True,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(r.code == "violence_excluded" for r in result.seal.reasons)
+
+
+def test_sexually_oriented_offense_excluded_only_while_registrable():
+    """R.C. 2953.32(A)(1)(c): the registry branch governs, not the violence branch."""
+    registrable = evaluate(
+        inputs(
+            degree_raw="F4",
+            felony_degree=4,
+            misdemeanor_degree=0,
+            is_felony_offense_of_violence=True,
+            is_sexually_oriented_offense_under_rc_2950_01=True,
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2020, 1, 1),
+        ),
+        PERIODS,
+    )
+    assert registrable.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(
+        r.code == "registry_sex_offense_excluded" for r in registrable.seal.reasons
+    )
+
+
+def test_under_13_excluded_but_not_for_nonsupport():
+    excluded = evaluate(inputs(victim_under_13_in_offense_circumstances=True), PERIODS)
+    assert any(r.code == "under_13_excluded" for r in excluded.seal.reasons)
+
+    # R.C. 2953.32(A)(1)(d) carves out R.C. 2919.21 non-support.
+    nonsupport = evaluate(
+        inputs(
+            statute_chapter="2919",
+            statute_section="21",
+            is_nonsupport_statute=True,
+            victim_under_13_in_offense_circumstances=True,
+        ),
+        PERIODS,
+    )
+    assert nonsupport.seal.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+@pytest.mark.parametrize("degree,misdemeanor", [("M1", 1), ("M2", 2)])
+def test_domestic_violence_m1_m2_excluded(degree, misdemeanor):
+    result = evaluate(
+        inputs(
+            degree_raw=degree,
+            misdemeanor_degree=misdemeanor,
+            is_domestic_violence_statute=True,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(
+        r.code == "domestic_violence_degree_excluded" for r in result.seal.reasons
+    )
+
+
+@pytest.mark.parametrize("degree,misdemeanor", [("M3", 3), ("M4", 4)])
+def test_domestic_violence_m3_m4_is_sealing_only(degree, misdemeanor):
+    """R.C. 2953.32(A)(2)(a): sealable, not expungeable."""
+    result = evaluate(
+        inputs(
+            degree_raw=degree,
+            misdemeanor_degree=misdemeanor,
+            is_domestic_violence_statute=True,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert result.expunge.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(r.code == "sealing_only_category" for r in result.expunge.reasons)
+
+
+def test_protection_order_violation_is_sealing_only():
+    """R.C. 2953.32(A)(2)(b)."""
+    result = evaluate(inputs(is_protection_order_statute=True), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert result.expunge.outcome is Outcome.LIKELY_INELIGIBLE
+
+
+def test_f3_excluded_only_once_two_or_more_felonies():
+    """R.C. 2953.32(A)(1)(i). The threshold is two, not three."""
+    single = evaluate(
+        inputs(
+            degree_raw="F3",
+            felony_degree=3,
+            misdemeanor_degree=0,
+            has_two_or_more_felonies_any_degree_after_counting_rules=False,
+        ),
+        PERIODS,
+    )
+    assert single.seal.outcome is Outcome.LIKELY_ELIGIBLE
+
+    multiple = evaluate(
+        inputs(
+            degree_raw="F3",
+            felony_degree=3,
+            misdemeanor_degree=0,
+            has_two_or_more_felonies_any_degree_after_counting_rules=True,
+        ),
+        PERIODS,
+    )
+    assert multiple.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(
+        r.code == "third_degree_felony_count_excluded" for r in multiple.seal.reasons
+    )
+
+
+# ---------------------------------------------------------------------------
+# waiting periods — R.C. 2953.32(B)(1)
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "degree,fel,mis,seal_months,expunge_months",
+    [
+        ("MM", 0, 5, 6, 6),
+        ("M1", 0, 1, 12, 12),
+        ("F5", 5, 0, 12, 132),
+        ("F4", 4, 0, 12, 132),
+        ("F3", 3, 0, 36, 156),
+    ],
+)
+def test_waiting_period_earliest_dates(degree, fel, mis, seal_months, expunge_months):
+    discharge = date(2020, 3, 10)
+    result = evaluate(
+        inputs(
+            degree_raw=degree,
+            felony_degree=fel,
+            misdemeanor_degree=mis,
+            final_discharge_date=discharge,
+            current_date=date(2019, 1, 1),  # before every clock, so both are pending
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == add_months_round_down(discharge, seal_months)
+    assert result.expunge.earliest_date == add_months_round_down(
+        discharge, expunge_months
+    )
+
+
+def test_waiting_period_not_elapsed_is_ineligible_with_a_date():
+    result = evaluate(
+        inputs(final_discharge_date=date(2026, 6, 1), current_date=AS_OF), PERIODS
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert result.seal.earliest_date == date(2027, 6, 1)
+    assert any(r.code == "waiting_period_not_elapsed" for r in result.seal.reasons)
+
+
+def test_rc_2921_43_seven_year_rule_applies_to_sealing_only():
+    """The spec is explicit that expungement gets no seven-year rule."""
+    discharge = date(2020, 1, 1)
+    result = evaluate(
+        inputs(
+            final_discharge_date=discharge,
+            record_includes_2921_43=True,
+            current_date=date(2021, 1, 1),
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == add_months_round_down(discharge, 84)
+    assert result.expunge.earliest_date == add_months_round_down(discharge, 12)
+
+
+def test_registry_clock_is_measured_from_registration_end():
+    result = evaluate(
+        inputs(
+            is_sexually_oriented_offense_under_rc_2950_01=False,
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2024, 5, 1),
+            final_discharge_date=date(2010, 1, 1),
+            current_date=AS_OF,
+        ),
+        PERIODS,
+    )
+    # The later of the two clocks governs.
+    assert result.seal.earliest_date == date(2029, 5, 1)
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+
+
+# ---------------------------------------------------------------------------
+# unknown facts must never read as a legal conclusion
+# ---------------------------------------------------------------------------
+
+
+def test_unknown_degree_is_needs_review_not_ineligible():
+    result = evaluate(inputs(degree_raw=None, felony_degree=None, misdemeanor_degree=None), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert result.expunge.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_missing_discharge_date_is_needs_review():
+    result = evaluate(inputs(final_discharge_date=None), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert any(r.code == "discharge_date_missing" for r in result.seal.reasons)
+
+
+def test_unknown_money_owed_is_needs_review():
+    result = evaluate(
+        inputs(outstanding_fine_or_fee_that_is_penalty_for_conviction=None), PERIODS
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_unknown_pending_charges_is_needs_review():
+    result = evaluate(inputs(has_pending_criminal_charges=None), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_registrable_without_end_date_is_needs_review():
+    result = evaluate(
+        inputs(
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=None,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert any(r.code == "registry_end_date_missing" for r in result.seal.reasons)
+
+
+def test_definite_exclusion_outranks_unknown_facts():
+    """An F1 is excluded whether or not the other facts are known."""
+    result = evaluate(
+        inputs(
+            degree_raw="F1",
+            felony_degree=1,
+            misdemeanor_degree=0,
+            has_pending_criminal_charges=None,
+            victim_under_13_in_offense_circumstances=None,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+
+
+def test_non_conviction_is_out_of_scope():
+    for outcome in ("dismissed", "acquitted", "ignored", "unknown"):
+        result = evaluate(inputs(outcome=outcome), PERIODS)
+        assert result.seal.outcome is Outcome.NEEDS_REVIEW
+        assert any(r.code == "not_a_conviction" for r in result.seal.reasons)
+
+
+def test_missing_lists_the_unresolved_fields():
+    gaps = {m.field for m in inputs(final_discharge_date=None, degree_raw=None).missing()}
+    assert "final_discharge_date" in gaps
+    assert "degree" in gaps
+
+
+def test_every_outcome_carries_a_citation():
+    """CLAUDE.md: the system must explain its reasoning, not emit a verdict."""
+    for case in (
+        inputs(),
+        inputs(degree_raw="F1", felony_degree=1, misdemeanor_degree=0),
+        inputs(final_discharge_date=None),
+        inputs(statute_chapter="4511"),
+    ):
+        result = evaluate(case, PERIODS)
+        for remedy in (result.seal, result.expunge):
+            assert remedy.reasons, f"{remedy.outcome} had no reasons"
+            for reason in remedy.reasons:
+                assert reason.citation, f"{reason.code} had no citation"
+
+
+# ---------------------------------------------------------------------------
+# database integration
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def db() -> sqlite3.Connection:
+    connection = connect(":memory:")
+    apply_schema(connection)
+    ensure_rules_ready(connection)
+    yield connection
+    connection.close()
+
+
+def _client(connection: sqlite3.Connection, name: str = "Synthetic Client") -> int:
+    return int(
+        connection.execute(
+            "INSERT INTO clients (full_name) VALUES (?) RETURNING id", (name,)
+        ).fetchone()[0]
+    )
+
+
+def _charge(
+    connection: sqlite3.Connection,
+    client_id: int,
+    *,
+    case_number: str,
+    statute: str,
+    degree: str,
+    discharge: str | None,
+    money_owed: int | None = 0,
+    outcome: str = "convicted",
+) -> int:
+    case_id = int(
+        connection.execute(
+            """
+            INSERT INTO cases (client_id, court, case_number, status, case_category)
+            VALUES (?, 'Hamilton County', ?, 'closed', 'criminal') RETURNING id
+            """,
+            (client_id, case_number),
+        ).fetchone()[0]
+    )
+    return int(
+        connection.execute(
+            """
+            INSERT INTO charges
+                (case_id, raw_offense_text, raw_statute_code, degree, outcome,
+                 final_discharge_date, money_owed)
+            VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id
+            """,
+            (case_id, statute, statute, degree, outcome, discharge, money_owed),
+        ).fetchone()[0]
+    )
+
+
+def _fact(
+    connection: sqlite3.Connection,
+    client_id: int,
+    name: str,
+    value: str,
+    charge_id: int | None = None,
+    status: str = "staff_confirmed",
+) -> None:
+    connection.execute(
+        """
+        INSERT INTO facts
+            (client_id, charge_id, fact_name, value, status, recorded_by)
+        VALUES (?, ?, ?, ?, ?, 'test')
+        """,
+        (client_id, charge_id, name, value, status),
+    )
+
+
+def _resolve(connection: sqlite3.Connection, client_id: int, charge_ids) -> None:
+    """Supply the human facts the engine cannot scrape."""
+    _fact(connection, client_id, "pending_charges_elsewhere", "false")
+    for charge_id in charge_ids:
+        _fact(connection, client_id, "victim_under_13", "false", charge_id)
+        _fact(connection, client_id, "registry_subject", "false", charge_id)
+    connection.commit()
+    map_charges_to_offenses(connection)
+
+
+def test_seed_is_idempotent(db):
+    from eligibility.seed import seed_ruleset
+
+    first = seed_ruleset(db)
+    second = seed_ruleset(db)
+    assert first == second
+    assert db.execute("SELECT COUNT(*) FROM rulesets").fetchone()[0] == 1
+
+
+def test_seeded_ruleset_is_not_published(db):
+    """An unreviewed ruleset must not satisfy the published gate."""
+    from eligibility import RulesetUnavailable, select_ruleset
+
+    with pytest.raises(RulesetUnavailable):
+        select_ruleset(db, as_of_date=AS_OF.isoformat(), require_published=True)
+
+    ruleset = select_ruleset(
+        db, as_of_date=AS_OF.isoformat(), require_published=False
+    )
+    assert ruleset["status"] == "in_review"
+    assert ruleset["approved_by"] is None
+
+
+def test_unmapped_statute_is_needs_review_not_eligible(db):
+    """A statute absent from the ruleset is never assumed unflagged."""
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="B-900",
+        statute="9999-99",
+        degree="M1",
+        discharge="2010-01-01",
+    )
+    _resolve(db, client_id, [charge_id])
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    entry = payload["charges"][0]
+    assert entry["default"]["seal"]["outcome"] == Outcome.NEEDS_REVIEW.value
+    assert "charge_offenses" in {m["field"] for m in entry["missing_facts"]}
+
+
+def test_end_to_end_mixed_record(db):
+    client_id = _client(db)
+    theft = _charge(
+        db, client_id, case_number="B-001", statute="2913-02",
+        degree="M1", discharge="2015-01-15",
+    )
+    ovi = _charge(
+        db, client_id, case_number="B-002", statute="4511-19",
+        degree="M1", discharge="2016-03-01",
+    )
+    dv = _charge(
+        db, client_id, case_number="B-003", statute="2919-25",
+        degree="M4", discharge="2018-06-30",
+    )
+    _resolve(db, client_id, [theft, ovi, dv])
+
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
+
+    assert by_id[theft]["default"]["seal"]["outcome"] == Outcome.LIKELY_ELIGIBLE.value
+    assert by_id[theft]["default"]["expunge"]["outcome"] == Outcome.LIKELY_ELIGIBLE.value
+
+    assert by_id[ovi]["default"]["seal"]["outcome"] == Outcome.LIKELY_INELIGIBLE.value
+    assert any(
+        r["code"] == "traffic_excluded"
+        for r in by_id[ovi]["default"]["seal"]["reasons"]
+    )
+
+    # The seeded domestic_violence flag has to make DV M4 sealing-only.
+    assert by_id[dv]["default"]["seal"]["outcome"] == Outcome.LIKELY_ELIGIBLE.value
+    assert by_id[dv]["default"]["expunge"]["outcome"] == Outcome.LIKELY_INELIGIBLE.value
+    assert any(
+        r["code"] == "sealing_only_category"
+        for r in by_id[dv]["default"]["expunge"]["reasons"]
+    )
+
+    assert payload["legal_validation_pending"] is True
+
+
+def test_evaluation_is_persisted_for_audit(db):
+    client_id = _client(db)
+    charge_id = _charge(
+        db, client_id, case_number="B-010", statute="2913-02",
+        degree="M1", discharge="2015-01-15",
+    )
+    _resolve(db, client_id, [charge_id])
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False,
+        run_by="pytest",
+    )
+
+    row = db.execute(
+        """
+        SELECT engine_version, as_of_date, input_sha256, run_by
+        FROM evaluations WHERE id = ?
+        """,
+        (payload["evaluation_id"],),
+    ).fetchone()
+    assert row["as_of_date"] == AS_OF.isoformat()
+    assert row["input_sha256"] == payload["input_sha256"]
+    assert row["run_by"] == "pytest"
+
+    remedies = {
+        r["remedy"]
+        for r in db.execute(
+            "SELECT remedy FROM evaluation_results WHERE evaluation_id = ?",
+            (payload["evaluation_id"],),
+        )
+    }
+    assert remedies == {"seal", "expunge"}
+
+
+def test_same_inputs_hash_identically(db):
+    client_id = _client(db)
+    charge_id = _charge(
+        db, client_id, case_number="B-011", statute="2913-02",
+        degree="M1", discharge="2015-01-15",
+    )
+    _resolve(db, client_id, [charge_id])
+    first = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    second = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    assert first["input_sha256"] == second["input_sha256"]
+
+
+def test_f3_count_uses_two_not_three(db):
+    """Two felonies on the record exclude an F3 (the original code used 3)."""
+    client_id = _client(db)
+    f3 = _charge(
+        db, client_id, case_number="B-020", statute="2913-02",
+        degree="F3", discharge="2010-01-01",
+    )
+    f5 = _charge(
+        db, client_id, case_number="B-021", statute="2913-31",
+        degree="F5", discharge="2010-01-01",
+    )
+    _resolve(db, client_id, [f3, f5])
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
+    assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.LIKELY_INELIGIBLE.value
+    assert any(
+        r["code"] == "third_degree_felony_count_excluded"
+        for r in by_id[f3]["default"]["seal"]["reasons"]
+    )
+
+
+def test_discretionary_clump_reports_both_scenarios(db):
+    """R.C. 2953.32(A)(1)(i): the court may decline same-proceeding grouping."""
+    client_id = _client(db)
+    f3 = _charge(
+        db, client_id, case_number="B-030", statute="2913-02",
+        degree="F3", discharge="2010-01-01",
+    )
+    f5 = _charge(
+        db, client_id, case_number="B-031", statute="2913-31",
+        degree="F5", discharge="2010-01-01",
+    )
+    _resolve(db, client_id, [f3, f5])
+
+    group_id = int(
+        db.execute(
+            """
+            INSERT INTO clump_groups (client_id, basis, created_by)
+            VALUES (?, 'same_proceeding_3_months', 'test') RETURNING id
+            """,
+            (client_id,),
+        ).fetchone()[0]
+    )
+    for charge_id in (f3, f5):
+        db.execute(
+            "INSERT INTO clump_members (clump_group_id, charge_id) VALUES (?, ?)",
+            (group_id, charge_id),
+        )
+    db.commit()
+
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    entry = next(e for e in payload["charges"] if e["charge_id"] == f3)
+    assert "scenarios" in entry
+    # Grouped: one felony, so the F3 survives. Not grouped: two, so it does not.
+    assert entry["scenarios"]["clumped"]["seal"]["outcome"] == Outcome.LIKELY_ELIGIBLE.value
+    assert (
+        entry["scenarios"]["not_clumped"]["seal"]["outcome"]
+        == Outcome.LIKELY_INELIGIBLE.value
+    )
+
+
+def test_unknown_degree_anywhere_blocks_the_felony_count(db):
+    """A count built on unknown degrees is not a count."""
+    client_id = _client(db)
+    f3 = _charge(
+        db, client_id, case_number="B-040", statute="2913-02",
+        degree="F3", discharge="2010-01-01",
+    )
+    mystery = _charge(
+        db, client_id, case_number="B-041", statute="2913-31",
+        degree="unknown", discharge="2010-01-01",
+    )
+    _resolve(db, client_id, [f3, mystery])
+    payload = evaluate_client(
+        db, client_id=client_id, as_of_date=AS_OF, require_published=False
+    )
+    by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
+    assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.NEEDS_REVIEW.value
+    assert "felony_count" in {m["field"] for m in by_id[f3]["missing_facts"]}

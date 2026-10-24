@@ -1,0 +1,530 @@
+"""Ohio sealing / expungement rules for one conviction.
+
+A 1:1 Python mirror of `scope OhioRecordEligibility` in
+src/Decision_Logic/ohio_record_eligibility.catala_en, which is the normative
+legal spec. Every predicate below keeps the spec's name so the two can be read
+side by side, and so a differential test can pin them together once the Catala
+toolchain is available.
+
+Three properties this module is built around:
+
+1. Unknown is a third answer. Nothing here turns an unknown fact into False.
+   An input that cannot be resolved yields NEEDS_REVIEW, never INELIGIBLE.
+2. Waiting periods are data, not code. They come from the `waiting_periods`
+   rows of the selected ruleset, so a statutory change is a data edit whose
+   diff is the audit trail.
+3. Every outcome carries cited reasons. The attorney makes the determination;
+   this module has to show its work. See CLAUDE.md: the system advises.
+"""
+
+from __future__ import annotations
+
+import calendar
+from dataclasses import dataclass, field
+from datetime import date
+from enum import Enum
+from typing import Any, Iterable, Optional
+
+from .inputs import EligibilityInputs
+
+# ---------------------------------------------------------------------------
+# three-valued logic: None means "unknown", and it is contagious except where
+# a known value already settles the question.
+# ---------------------------------------------------------------------------
+
+
+def or3(*values: Optional[bool]) -> Optional[bool]:
+    """True if any is True; None if undecided; False only if all are False."""
+    if any(v is True for v in values):
+        return True
+    if any(v is None for v in values):
+        return None
+    return False
+
+
+def and3(*values: Optional[bool]) -> Optional[bool]:
+    if any(v is False for v in values):
+        return False
+    if any(v is None for v in values):
+        return None
+    return True
+
+
+def not3(value: Optional[bool]) -> Optional[bool]:
+    return None if value is None else not value
+
+
+class Outcome(str, Enum):
+    """Matches evaluation_results.outcome in rules_schema.sql."""
+
+    LIKELY_ELIGIBLE = "likely_eligible"
+    LIKELY_INELIGIBLE = "likely_ineligible"
+    NEEDS_REVIEW = "needs_review"
+
+
+@dataclass(frozen=True)
+class Reason:
+    """One rule that fired, with the statute it came from."""
+
+    code: str
+    citation: str
+    text: str
+    decisive: bool = True
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "citation": self.citation,
+            "text": self.text,
+            "decisive": self.decisive,
+        }
+
+
+@dataclass
+class RemedyResult:
+    remedy: str
+    outcome: Outcome
+    reasons: list[Reason] = field(default_factory=list)
+    earliest_date: Optional[date] = None
+    waiting_period_citation: Optional[str] = None
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "remedy": self.remedy,
+            "outcome": self.outcome.value,
+            "reasons": [r.as_dict() for r in self.reasons],
+            "earliest_date": self.earliest_date.isoformat() if self.earliest_date else None,
+            "waiting_period_citation": self.waiting_period_citation,
+        }
+
+
+@dataclass
+class Determination:
+    charge_id: int
+    seal: RemedyResult
+    expunge: RemedyResult
+    scenario: str = "default"
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "charge_id": self.charge_id,
+            "scenario": self.scenario,
+            "seal": self.seal.as_dict(),
+            "expunge": self.expunge.as_dict(),
+        }
+
+
+# ---------------------------------------------------------------------------
+# date arithmetic: mirrors Catala's Date.add_round_down
+# ---------------------------------------------------------------------------
+
+
+def add_months_round_down(start: date, months: int) -> date:
+    """Add whole months, clamping to the last valid day of the target month.
+
+    Catala's `Date.add_round_down` resolves an impossible day downward, so
+    2024-01-31 + 1 month is 2024-02-29, not 2024-03-02. Python's stdlib has no
+    month arithmetic, so this is spelled out.
+    """
+    total = (start.year * 12 + (start.month - 1)) + months
+    year, month = divmod(total, 12)
+    month += 1
+    last_day = calendar.monthrange(year, month)[1]
+    return date(year, month, min(start.day, last_day))
+
+
+@dataclass(frozen=True)
+class WaitingPeriod:
+    """One `waiting_periods` row."""
+
+    remedy: str
+    level: str
+    months: int
+    measured_from: str = "discharge"
+    citation: Optional[str] = None
+
+
+def _period(
+    periods: Iterable[WaitingPeriod], remedy: str, level: str
+) -> Optional[WaitingPeriod]:
+    for period in periods:
+        if period.remedy == remedy and period.level == level:
+            return period
+    return None
+
+
+# ---------------------------------------------------------------------------
+# exclusions — R.C. 2953.32(A)(1)
+# ---------------------------------------------------------------------------
+
+
+def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], str, str]]:
+    """(code, fired, citation, text) for each modeled exclusion.
+
+    `fired` is tri-state: None means the facts do not settle it.
+    """
+    f_degree = inputs.felony_degree
+    m_degree = inputs.misdemeanor_degree
+
+    felony_degree_excluded = None if f_degree is None else f_degree in (1, 2)
+
+    domestic_violence_degree_excluded = (
+        None
+        if m_degree is None
+        else (inputs.is_domestic_violence_statute and m_degree not in (3, 4))
+    )
+
+    third_degree_felony_count_excluded = (
+        False
+        if f_degree != 3
+        else inputs.has_two_or_more_felonies_any_degree_after_counting_rules
+    )
+
+    # (A)(1)(c) as modeled by the spec: a felony offence of violence is excluded
+    # unless it is sexually oriented, in which case the registry branch governs.
+    violence_excluded = and3(
+        inputs.is_felony_offense_of_violence,
+        not3(inputs.is_sexually_oriented_offense_under_rc_2950_01),
+    )
+
+    registry_sex_offense_excluded = and3(
+        inputs.is_sexually_oriented_offense_under_rc_2950_01,
+        inputs.applicant_subject_to_chapter_2950_requirements,
+    )
+
+    under_13_excluded = (
+        False
+        if inputs.is_nonsupport_statute
+        else inputs.victim_under_13_in_offense_circumstances
+    )
+
+    traffic_excluded = or3(
+        inputs.excluded_traffic_chapter,
+        inputs.is_substantially_similar_municipal_ordinance,
+    )
+
+    return [
+        (
+            "felony_degree_excluded",
+            felony_degree_excluded,
+            "R.C. 2953.32(A)(1)(b)",
+            "First- and second-degree felonies cannot be sealed or expunged.",
+        ),
+        (
+            "third_degree_felony_count_excluded",
+            third_degree_felony_count_excluded,
+            "R.C. 2953.32(A)(1)(i)",
+            "A third-degree felony is excluded once the record carries two or "
+            "more felonies after the clumping rule is applied.",
+        ),
+        (
+            "traffic_excluded",
+            traffic_excluded,
+            "R.C. 2953.32(A)(1)(a)",
+            "Convictions under Chapters 4506, 4507, 4510, 4511 and 4549, and "
+            "substantially similar municipal ordinances, are excluded.",
+        ),
+        (
+            "theft_in_office",
+            inputs.is_theft_in_office_statute,
+            "R.C. 2953.32(A)(1)(e)",
+            "Theft in office under R.C. 2921.41 is excluded.",
+        ),
+        (
+            "violence_excluded",
+            violence_excluded,
+            "R.C. 2953.32(A)(1)(c); R.C. 2901.01",
+            "A felony offence of violence is excluded.",
+        ),
+        (
+            "registry_sex_offense_excluded",
+            registry_sex_offense_excluded,
+            "R.C. 2953.32(A)(1)(c); R.C. 2950.01",
+            "A sexually oriented offence is excluded while the applicant is "
+            "subject to Chapter 2950 registration requirements.",
+        ),
+        (
+            "under_13_excluded",
+            under_13_excluded,
+            "R.C. 2953.32(A)(1)(d)",
+            "Offences whose circumstances involved a victim under 13 are "
+            "excluded, except non-support under R.C. 2919.21.",
+        ),
+        (
+            "domestic_violence_degree_excluded",
+            domestic_violence_degree_excluded,
+            "R.C. 2953.32(A)(1)(g)",
+            "Domestic violence under R.C. 2919.25 is excluded above a "
+            "third- or fourth-degree misdemeanor.",
+        ),
+    ]
+
+
+def _sealing_only_exception(inputs: EligibilityInputs) -> Optional[bool]:
+    """R.C. 2953.32(A)(2): sealable but not expungeable."""
+    m_degree = inputs.misdemeanor_degree
+    dv_m3_m4 = (
+        None
+        if m_degree is None
+        else (inputs.is_domestic_violence_statute and m_degree in (3, 4))
+    )
+    return or3(dv_m3_m4, inputs.is_protection_order_statute)
+
+
+# ---------------------------------------------------------------------------
+# waiting periods — R.C. 2953.32(B)(1)
+# ---------------------------------------------------------------------------
+
+
+def _waiting_period_result(
+    inputs: EligibilityInputs,
+    periods: Iterable[WaitingPeriod],
+    remedy: str,
+) -> tuple[Optional[bool], Optional[date], Optional[str], list[Reason]]:
+    """Return (elapsed, earliest_date, citation, reasons).
+
+    `elapsed` is None when the period cannot be computed — an unmapped degree
+    or a missing discharge date is a data gap, not a finding of ineligibility.
+    """
+    reasons: list[Reason] = []
+    level = inputs.waiting_period_level
+    if level is None:
+        return None, None, None, [
+            Reason(
+                "waiting_period_indeterminate",
+                "R.C. 2953.32(B)(1)",
+                "Offence degree is unknown, so no waiting period applies yet.",
+            )
+        ]
+    if inputs.final_discharge_date is None:
+        return None, None, None, [
+            Reason(
+                "discharge_date_missing",
+                "R.C. 2953.32(B)(1)",
+                "Final discharge date is unknown, so the waiting period clock "
+                "has no start.",
+            )
+        ]
+
+    # The special R.C. 2921.43 seven-year rule applies to sealing only; the
+    # spec is explicit that expungement does not get it.
+    effective_level = level
+    if remedy == "seal" and inputs.record_includes_2921_43:
+        if _period(periods, "seal", "rc_2921_43") is not None:
+            effective_level = "rc_2921_43"
+
+    period = _period(periods, remedy, effective_level)
+    if period is None:
+        return None, None, None, [
+            Reason(
+                "waiting_period_not_configured",
+                "R.C. 2953.32(B)(1)",
+                f"The selected ruleset has no {remedy} waiting period for "
+                f"level {effective_level!r}.",
+            )
+        ]
+
+    candidates: list[date] = [
+        add_months_round_down(inputs.final_discharge_date, period.months)
+    ]
+    citations = [period.citation or "R.C. 2953.32(B)(1)"]
+
+    # Chapter 2950 adds a second clock measured from the end of registration.
+    if inputs.applicant_subject_to_chapter_2950_requirements:
+        registry = _period(periods, remedy, "registry")
+        if registry is not None:
+            if inputs.registry_requirements_end_date is None:
+                return None, None, None, [
+                    Reason(
+                        "registry_end_date_missing",
+                        registry.citation or "R.C. 2953.32(B)(1)",
+                        "Applicant is subject to Chapter 2950 requirements but "
+                        "the date they end is unknown, so the 5-year registry "
+                        "clock cannot be computed.",
+                    )
+                ]
+            candidates.append(
+                add_months_round_down(
+                    inputs.registry_requirements_end_date, registry.months
+                )
+            )
+            citations.append(registry.citation or "R.C. 2953.32(B)(1)")
+
+    earliest = max(candidates)
+    elapsed = inputs.current_date >= earliest
+    if not elapsed:
+        reasons.append(
+            Reason(
+                "waiting_period_not_elapsed",
+                "; ".join(dict.fromkeys(citations)),
+                f"The waiting period runs until {earliest.isoformat()}.",
+            )
+        )
+    return elapsed, earliest, "; ".join(dict.fromkeys(citations)), reasons
+
+
+# ---------------------------------------------------------------------------
+# top level
+# ---------------------------------------------------------------------------
+
+
+def _evaluate_remedy(
+    inputs: EligibilityInputs,
+    periods: Iterable[WaitingPeriod],
+    remedy: str,
+) -> RemedyResult:
+    reasons: list[Reason] = []
+    unknown_exclusions: list[Reason] = []
+
+    for code, fired, citation, text in _exclusions(inputs):
+        if fired is True:
+            reasons.append(Reason(code, citation, text))
+        elif fired is None:
+            unknown_exclusions.append(
+                Reason(
+                    f"{code}_unknown",
+                    citation,
+                    f"Cannot determine whether this applies: {text}",
+                )
+            )
+
+    if remedy == "expunge":
+        sealing_only = _sealing_only_exception(inputs)
+        if sealing_only is True:
+            reasons.append(
+                Reason(
+                    "sealing_only_category",
+                    "R.C. 2953.32(A)(2)",
+                    "This offence may be sealed but not expunged.",
+                )
+            )
+        elif sealing_only is None:
+            unknown_exclusions.append(
+                Reason(
+                    "sealing_only_category_unknown",
+                    "R.C. 2953.32(A)(2)",
+                    "Cannot determine whether this is a sealing-only category.",
+                )
+            )
+
+    # A definite exclusion settles the question even if other facts are unknown.
+    if reasons:
+        return RemedyResult(remedy=remedy, outcome=Outcome.LIKELY_INELIGIBLE, reasons=reasons)
+
+    elapsed, earliest, wp_citation, wp_reasons = _waiting_period_result(
+        inputs, periods, remedy
+    )
+
+    blockers: list[Reason] = []
+    if inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction is True:
+        blockers.append(
+            Reason(
+                "outstanding_penalty",
+                "R.C. 2953.32(B)(1)",
+                "A fine or fee that is part of the sentence is still "
+                "outstanding. Court costs are not part of a sentence.",
+            )
+        )
+    elif inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction is None:
+        unknown_exclusions.append(
+            Reason(
+                "outstanding_penalty_unknown",
+                "R.C. 2953.32(B)(1)",
+                "Unknown whether a sentence-related fine or fee is outstanding.",
+            )
+        )
+
+    if inputs.has_pending_criminal_charges is True:
+        blockers.append(
+            Reason(
+                "pending_charges",
+                "R.C. 2953.32",
+                "The applicant has pending criminal charges.",
+            )
+        )
+    elif inputs.has_pending_criminal_charges is None:
+        unknown_exclusions.append(
+            Reason(
+                "pending_charges_unknown",
+                "R.C. 2953.32",
+                "Unknown whether the applicant has pending criminal charges.",
+            )
+        )
+
+    if elapsed is False:
+        blockers.extend(wp_reasons)
+
+    if blockers:
+        return RemedyResult(
+            remedy=remedy,
+            outcome=Outcome.LIKELY_INELIGIBLE,
+            reasons=blockers,
+            earliest_date=earliest,
+            waiting_period_citation=wp_citation,
+        )
+
+    if elapsed is None or unknown_exclusions:
+        return RemedyResult(
+            remedy=remedy,
+            outcome=Outcome.NEEDS_REVIEW,
+            reasons=(wp_reasons if elapsed is None else []) + unknown_exclusions,
+            earliest_date=earliest,
+            waiting_period_citation=wp_citation,
+        )
+
+    advisory = [
+        Reason(
+            "no_modeled_bar",
+            "R.C. 2953.32",
+            "No modeled statutory bar was identified and the waiting period "
+            "has elapsed. Rehabilitation and the balance against the State's "
+            "interest remain for the court; the attorney makes the final "
+            "determination.",
+            decisive=False,
+        )
+    ]
+    return RemedyResult(
+        remedy=remedy,
+        outcome=Outcome.LIKELY_ELIGIBLE,
+        reasons=advisory,
+        earliest_date=earliest,
+        waiting_period_citation=wp_citation,
+    )
+
+
+def evaluate(
+    inputs: EligibilityInputs,
+    periods: Iterable[WaitingPeriod],
+    *,
+    scenario: str = "default",
+) -> Determination:
+    """Evaluate one conviction for both remedies.
+
+    Callers must not pre-filter on completeness: an incomplete record is
+    reported as NEEDS_REVIEW with the unresolved facts named, which is the
+    answer the sponsor asked for ("even if incomplete, even if it needs
+    human input").
+    """
+    periods = list(periods)
+
+    if not inputs.is_conviction:
+        reason = Reason(
+            "not_a_conviction",
+            "R.C. 2953.32; cf. R.C. 2953.33",
+            f"Charge outcome is {inputs.outcome!r}. R.C. 2953.32 governs "
+            "convictions; sealing a dismissal or acquittal runs under a "
+            "different section and is out of scope for this determination.",
+        )
+        return Determination(
+            charge_id=inputs.charge_id,
+            seal=RemedyResult("seal", Outcome.NEEDS_REVIEW, [reason]),
+            expunge=RemedyResult("expunge", Outcome.NEEDS_REVIEW, [reason]),
+            scenario=scenario,
+        )
+
+    return Determination(
+        charge_id=inputs.charge_id,
+        seal=_evaluate_remedy(inputs, periods, "seal"),
+        expunge=_evaluate_remedy(inputs, periods, "expunge"),
+        scenario=scenario,
+    )
