@@ -1,0 +1,303 @@
+import { useState } from 'react'
+import { recordFact } from '../../api/processing.js'
+import './EligibilityPanel.css'
+
+const OUTCOME_LABEL = {
+  likely_eligible: 'Likely eligible',
+  likely_ineligible: 'Likely ineligible',
+  needs_review: 'Needs review',
+}
+
+// Prompts for the facts a reviewer can resolve from this screen. Anything not
+// listed here is a data-collection or statute-mapping task, not a yes/no.
+const FACT_PROMPTS = {
+  victim_under_13: {
+    question: 'Did the offence circumstances involve a victim under 13?',
+    scope: 'charge',
+  },
+  registry_subject: {
+    question: 'Is the applicant subject to Chapter 2950 registration?',
+    scope: 'charge',
+  },
+  pending_charges_elsewhere: {
+    question: 'Does the applicant have pending criminal charges?',
+    scope: 'client',
+  },
+  registry_end_date: {
+    question: 'When do the Chapter 2950 requirements end?',
+    scope: 'charge',
+    type: 'date',
+  },
+}
+
+function Outcome({ result }) {
+  const label = OUTCOME_LABEL[result.outcome] || result.outcome
+  return (
+    <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
+      {label}
+    </span>
+  )
+}
+
+function Reasons({ result }) {
+  if (!result.reasons?.length) return null
+  return (
+    <ul className="reason-list">
+      {result.reasons.map((reason) => (
+        <li key={reason.code} className="reason">
+          <span className="reason-text">{reason.text}</span>
+          <span className="reason-citation">{reason.citation}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function RemedyBlock({ title, result }) {
+  return (
+    <div className="remedy">
+      <div className="remedy-head">
+        <h4 className="remedy-title">{title}</h4>
+        <Outcome result={result} />
+      </div>
+      {result.earliest_date && (
+        <p className="remedy-date">
+          Earliest date: <strong>{result.earliest_date}</strong>
+        </p>
+      )}
+      <Reasons result={result} />
+    </div>
+  )
+}
+
+function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
+  const [busyField, setBusyField] = useState(null)
+  const [error, setError] = useState(null)
+  const [dateDrafts, setDateDrafts] = useState({})
+
+  async function submit(factName, value) {
+    const prompt = FACT_PROMPTS[factName]
+    setBusyField(factName)
+    setError(null)
+    try {
+      const payload = await recordFact({
+        factName,
+        value,
+        chargeId: prompt.scope === 'client' ? null : chargeId,
+      })
+      onResolved(payload)
+    } catch (err) {
+      setError(err.message || 'Could not record that answer.')
+    } finally {
+      setBusyField(null)
+    }
+  }
+
+  if (!gaps?.length) return null
+
+  return (
+    <div className="gaps">
+      <h4 className="gaps-title">
+        Needed to reach a determination ({gaps.length})
+      </h4>
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+      <ul className="gap-list">
+        {gaps.map((gap) => {
+          const prompt = FACT_PROMPTS[gap.field]
+          const busy = busyField === gap.field
+          return (
+            <li key={gap.field} className="gap">
+              <div className="gap-copy">
+                <p className="gap-prompt">{prompt?.question || gap.prompt}</p>
+                {!prompt && <p className="gap-detail">{gap.prompt}</p>}
+                {gap.citation && (
+                  <span className="reason-citation">{gap.citation}</span>
+                )}
+              </div>
+              {prompt?.type === 'date' ? (
+                <div className="gap-actions">
+                  <input
+                    type="date"
+                    aria-label={prompt.question}
+                    value={dateDrafts[gap.field] || ''}
+                    disabled={disabled || busy}
+                    onChange={(e) =>
+                      setDateDrafts((prev) => ({
+                        ...prev,
+                        [gap.field]: e.target.value,
+                      }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy || !dateDrafts[gap.field]}
+                    onClick={() => submit(gap.field, dateDrafts[gap.field])}
+                  >
+                    Save
+                  </button>
+                </div>
+              ) : prompt ? (
+                <div className="gap-actions">
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy}
+                    onClick={() => submit(gap.field, 'true')}
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy}
+                    onClick={() => submit(gap.field, 'false')}
+                  >
+                    No
+                  </button>
+                </div>
+              ) : (
+                <span className="gap-note">Data task</span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function ChargeCard({ entry, onResolved, disabled }) {
+  const scenarios = entry.scenarios
+  return (
+    <div className="charge-card">
+      <div className="charge-head">
+        <div>
+          <p className="charge-statute">
+            R.C. {entry.statute || '—'}
+            {entry.degree ? ` · ${entry.degree}` : ''}
+          </p>
+          <p className="charge-meta">
+            Charge {entry.charge_id} · outcome {entry.outcome}
+          </p>
+        </div>
+      </div>
+
+      {scenarios ? (
+        <>
+          <p className="scenario-note">{entry.scenario_note}</p>
+          <div className="scenario-grid">
+            <div className="scenario">
+              <h4 className="scenario-title">If grouped as one conviction</h4>
+              <RemedyBlock title="Sealing" result={scenarios.clumped.seal} />
+              <RemedyBlock
+                title="Expungement"
+                result={scenarios.clumped.expunge}
+              />
+            </div>
+            <div className="scenario">
+              <h4 className="scenario-title">If counted separately</h4>
+              <RemedyBlock title="Sealing" result={scenarios.not_clumped.seal} />
+              <RemedyBlock
+                title="Expungement"
+                result={scenarios.not_clumped.expunge}
+              />
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="remedy-grid">
+          <RemedyBlock title="Sealing" result={entry.default.seal} />
+          <RemedyBlock title="Expungement" result={entry.default.expunge} />
+        </div>
+      )}
+
+      <MissingFacts
+        chargeId={entry.charge_id}
+        gaps={entry.missing_facts}
+        onResolved={onResolved}
+        disabled={disabled}
+      />
+    </div>
+  )
+}
+
+export default function EligibilityPanel({ payload, onRefresh, busy = false }) {
+  // Render only a well-formed assessment. A partial or unexpected payload must
+  // not take the case view down with it — the case details are useful on their
+  // own, and a broken assessment is not worth losing them for.
+  if (
+    !payload ||
+    !payload.summary ||
+    !payload.ruleset ||
+    !Array.isArray(payload.charges)
+  ) {
+    return null
+  }
+
+  const { summary, ruleset, charges } = payload
+
+  return (
+    <section className="card">
+      <h2 className="card-title">Sealing &amp; Expungement Assessment</h2>
+
+      <p className="banner banner--warning" role="note">
+        {payload.advisory}
+      </p>
+
+      {payload.legal_validation_pending && (
+        <p className="banner banner--warning" role="alert">
+          Ruleset <strong>{ruleset.version}</strong> is{' '}
+          <strong>{ruleset.status}</strong> and has no recorded attorney
+          approval. Outcomes below are provisional and must not be relied on
+          until the ruleset is reviewed and published.
+        </p>
+      )}
+
+      <div className="summary-row">
+        <Stat label="Likely eligible" value={summary.likely_eligible} tone="ok" />
+        <Stat
+          label="Likely ineligible"
+          value={summary.likely_ineligible}
+          tone="no"
+        />
+        <Stat label="Needs review" value={summary.needs_review} tone="review" />
+      </div>
+
+      <p className="hint">
+        Ruleset {ruleset.version} ({ruleset.source_citation}) · engine{' '}
+        {payload.engine_version} · as of {payload.as_of_date} · inputs{' '}
+        <code>{payload.input_sha256?.slice(0, 12)}</code>
+        {payload.evaluation_id ? ` · evaluation #${payload.evaluation_id}` : ''}
+      </p>
+
+      {charges.length === 0 ? (
+        <p className="hint empty-state">
+          No charges stored for this client yet.
+        </p>
+      ) : (
+        charges.map((entry) => (
+          <ChargeCard
+            key={entry.charge_id}
+            entry={entry}
+            onResolved={onRefresh}
+            disabled={busy}
+          />
+        ))
+      )}
+    </section>
+  )
+}
+
+function Stat({ label, value, tone }) {
+  return (
+    <div className={`stat stat--${tone}`}>
+      <p className="stat-value">{value}</p>
+      <p className="stat-label">{label}</p>
+    </div>
+  )
+}

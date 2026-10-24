@@ -24,6 +24,16 @@ function mockJson(data, { ok = true, status = 200 } = {}) {
         json: async () => ({ cases: data.list || [] }),
       }
     }
+    // Searching or viewing a criminal case also loads the assessment. Tests
+    // that care about it pass `eligibility`; the rest get an empty object,
+    // which the panel declines to render.
+    if (href.includes('/api/processing/eligibility')) {
+      return {
+        ok: true,
+        status: 200,
+        json: async () => data.eligibility || {},
+      }
+    }
     if (!ok) {
       return {
         ok: false,

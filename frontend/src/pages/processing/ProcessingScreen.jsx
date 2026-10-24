@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react'
 import {
+  fetchEligibility,
   listStoredCases,
   lookupStoredCase,
   searchAndStoreCase,
 } from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
+import EligibilityPanel from './EligibilityPanel.jsx'
 import './ProcessingScreen.css'
 
 function display(value) {
@@ -20,6 +22,7 @@ export default function ProcessingScreen() {
   const [searchPayload, setSearchPayload] = useState(null)
   const [storedCases, setStoredCases] = useState([])
   const [caseList, setCaseList] = useState([])
+  const [eligibility, setEligibility] = useState(null)
 
   async function refreshCaseList() {
     try {
@@ -39,6 +42,26 @@ export default function ProcessingScreen() {
     setNotice(null)
     setSearchPayload(null)
     setStoredCases([])
+    setEligibility(null)
+  }
+
+  /**
+   * Load the assessment for a stored case. Failures are reported as a notice
+   * rather than an error: a case can be stored and viewable while its
+   * eligibility is still unavailable, and losing the case view to an
+   * assessment problem would be the wrong trade.
+   */
+  async function loadEligibility(number) {
+    try {
+      setEligibility(await fetchEligibility(number))
+    } catch (err) {
+      setEligibility(null)
+      setNotice(
+        `Case loaded, but the eligibility assessment is unavailable: ${
+          err.message || 'unknown error'
+        }`,
+      )
+    }
   }
 
   async function handleSearch(e) {
@@ -73,6 +96,9 @@ export default function ProcessingScreen() {
         setNotice(result.search?.ingest?.message || 'Search completed.')
       }
       await refreshCaseList()
+      if (result.search?.case_category !== 'civil') {
+        await loadEligibility(trimmed)
+      }
     } catch (err) {
       setError(err.message || 'Search failed. Please try again.')
     } finally {
@@ -94,6 +120,12 @@ export default function ProcessingScreen() {
       const result = await lookupStoredCase(trimmed)
       setStoredCases(result.stored_cases || [])
       setNotice(`Loaded ${trimmed} from the database.`)
+      const anyCriminal = (result.stored_cases || []).some(
+        (record) => record.case_category !== 'civil',
+      )
+      if (anyCriminal) {
+        await loadEligibility(trimmed)
+      }
     } catch (err) {
       setError(err.message || 'Could not load that case from the database.')
     } finally {
@@ -263,6 +295,12 @@ export default function ProcessingScreen() {
             />
           </section>
         ))}
+
+        <EligibilityPanel
+          payload={eligibility}
+          busy={busy}
+          onRefresh={setEligibility}
+        />
 
         <section className="card">
           <h2 className="card-title">Cases in Database</h2>
