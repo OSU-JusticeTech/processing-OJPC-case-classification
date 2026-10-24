@@ -505,6 +505,57 @@ def test_rc_2921_43_seven_year_rule_applies_to_sealing_only():
     assert result.expunge.earliest_date == add_months_round_down(discharge, 12)
 
 
+def test_registry_period_replaces_the_ordinary_one_even_when_earlier():
+    """(B)(1)(a)(i) and (ii) open "Except as otherwise provided in ... (iv)".
+
+    So the registry period displaces the ordinary one rather than running
+    alongside it. Taking the later of the two would tell an applicant to wait
+    when the statute has already made them eligible.
+    """
+    result = evaluate(
+        inputs(
+            final_discharge_date=date(2024, 1, 1),
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2015, 1, 1),
+            current_date=date(2026, 10, 23),
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == date(2020, 1, 1)
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+def test_minor_misdemeanour_keeps_six_months_despite_registry():
+    """(B)(1)(a)(v) carries no "except as provided in (iv)" carve-out."""
+    discharge = date(2024, 1, 1)
+    result = evaluate(
+        inputs(
+            degree_raw="MM", misdemeanor_degree=5,
+            final_discharge_date=discharge,
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2030, 1, 1),
+            current_date=date(2026, 10, 23),
+        ),
+        PERIODS,
+    )
+    assert result.seal.earliest_date == add_months_round_down(discharge, 6)
+
+
+def test_competing_2921_43_and_registry_periods_are_unresolved():
+    """Nothing in the section says which of (iii) and (iv) governs."""
+    result = evaluate(
+        inputs(
+            applicant_subject_to_chapter_2950_requirements=True,
+            registry_requirements_end_date=date(2015, 1, 1),
+            record_includes_2921_43=True,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert result.seal.earliest_date is None
+    assert any(r.code == "competing_waiting_periods" for r in result.seal.reasons)
+
+
 def test_registry_clock_is_measured_from_registration_end():
     result = evaluate(
         inputs(

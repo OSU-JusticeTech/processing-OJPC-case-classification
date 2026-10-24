@@ -1,10 +1,10 @@
 {
   "version": "2025-10",
-  "effective_from": "2025-10-01",
+  "effective_from": "2025-09-30",
   "effective_to": null,
-  "source_citation": "R.C. 2953.32, 2953.33, 2953.34, 2901.01(A)(9), 2950.01(A)",
+  "source_citation": "R.C. 2953.32 (eff. 2025-09-30, HB 96 of the 136th GA), 2953.33, 2953.34, 2901.01(A)(9) (eff. 2023-10-03), 2950.01(A) (eff. 2025-03-21)",
   "status": "in_review",
-  "notes": "Offence-of-violence flags extracted from R.C. 2901.01(A)(9)(a) (codes.ohio.gov, effective 2023-10-03, HB 33 of the 135th General Assembly). Sexually-oriented flags extracted from R.C. 2950.01(A) (codes.ohio.gov, effective 2025-03-21), including its subsection-level scope and the conditions that make a classification depend on case facts. Waiting periods and exclusions from ORC Ann. 2953.32 (current through File 102 of the 136th General Assembly) and OJPC's written answers in OJPC_Questions_Partially Answered.docx. The OJPC client handout is NOT a basis for any classification here. Offences with an empty `flags` object are a positive statement that the statute carries no R.C. 2953.32(A)(1) exclusion; a statute absent from this list is reported as needs_review rather than assumed unflagged. Extraction from primary sources still requires attorney sign-off: promote to status='published' only after review.",
+  "notes": "Built against the current statutory text on codes.ohio.gov: R.C. 2953.32 effective 2025-09-30 (HB 96, 136th General Assembly), R.C. 2901.01(A)(9) effective 2023-10-03 (HB 33, 135th), R.C. 2950.01(A) effective 2025-03-21. The subdivision lettering and every waiting period in the current R.C. 2953.32 match the downloaded PDFs, so nothing here depends on which of the two texts is used. Offence-of-violence flags are the R.C. 2901.01(A)(9)(a) enumeration. Sexually-oriented flags are the R.C. 2950.01(A) enumeration at its own subsection scope, with needs_fact_check set from that section's own conditions. Offences with an empty `flags` object are verified against every statute-identity exclusion in R.C. 2953.32 - the (A)(9)(a) and 2950.01(A) enumerations, the named sections 2921.41, 2919.25, 2919.27 and 2921.43, and the (A)(1)(a) chapters - and are caught by none. A statute absent from this list is reported as needs_review rather than assumed unflagged. REMAINING LEGAL QUESTION, cross-cutting rather than per-statute: R.C. 2901.01(A)(9)(c) also makes an offence of violence out of any non-traffic offence under a law of this state 'committed purposely or knowingly, and involving physical harm to persons or a risk of serious physical harm to persons', and (A)(9)(b) and (d) reach equivalent municipal and out-of-state offences and attempt, conspiracy and complicity. Those turn on case facts and are not enumerable, so no flag here can represent them. The OJPC client handout is not a basis for any classification. Not attorney-approved: promote to status='published' only after review.",
   "offenses": [
     {
       "section": "2903.01",
@@ -559,17 +559,13 @@
       "section": "2909.06",
       "subsection": "",
       "name": "Criminal damaging or endangering",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2909.07",
       "subsection": "",
       "name": "Criminal mischief",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2909.24",
@@ -652,73 +648,55 @@
       "section": "2911.21",
       "subsection": "",
       "name": "Criminal trespass",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.02",
       "subsection": "",
       "name": "Theft",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.03",
       "subsection": "",
       "name": "Unauthorized use of a vehicle",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.11",
       "subsection": "",
       "name": "Passing bad checks",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.21",
       "subsection": "",
       "name": "Misuse of credit cards",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.31",
       "subsection": "",
       "name": "Forgery",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.43",
       "subsection": "",
       "name": "Securing writings by deception",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.47",
       "subsection": "",
       "name": "Insurance fraud",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2913.51",
       "subsection": "",
       "name": "Receiving stolen property",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2917.01",
@@ -757,9 +735,7 @@
       "section": "2917.11",
       "subsection": "",
       "name": "Disorderly conduct",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2917.31",
@@ -787,9 +763,7 @@
       "section": "2919.21",
       "subsection": "",
       "name": "Nonsupport of dependents",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2919.22",
@@ -898,17 +872,13 @@
       "section": "2921.13",
       "subsection": "",
       "name": "Falsification",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2921.31",
       "subsection": "",
       "name": "Obstructing official business",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2921.34",
@@ -958,49 +928,42 @@
       "section": "2925.03",
       "subsection": "",
       "name": "Trafficking in drugs",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2925.11",
       "subsection": "",
       "name": "Possession of controlled substances",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2925.14",
       "subsection": "",
       "name": "Illegal use or possession of drug paraphernalia",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2925.23",
       "subsection": "",
       "name": "Illegal processing of drug documents",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "2927.02",
       "subsection": "",
       "name": "Illegal distribution of cigarettes",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {}
     },
     {
       "section": "4511.19",
       "subsection": "",
       "name": "Operating a vehicle under the influence",
-      "flags": {},
-      "needs_legal_validation": true,
-      "validation_note": "Listed as carrying no R.C. 2953.32(A)(1) exclusion flag. Confirm against R.C. 2901.01(A)(9) and R.C. 2950.01 before this ruleset is published."
+      "flags": {
+        "traffic": {
+          "needs_fact_check": 0,
+          "note": "Chapter 4511 is named in R.C. 2953.32(A)(1)(a). The engine also derives the chapter-level exclusion independently of this flag."
+        }
+      }
     }
   ],
   "waiting_periods": [

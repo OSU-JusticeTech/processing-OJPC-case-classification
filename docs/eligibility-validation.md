@@ -26,19 +26,38 @@ shows which cases that affected.
 
 ## Blocking questions
 
-### 1. Are the offence flag lists complete?
+### 1. Offence classification — verified by exhaustion, one question left
 
-An offence listed in the ruleset with an empty `flags` object is a positive
-statement that it carries no R.C. 2953.32(A)(1) exclusion. **27 offences are
-currently marked `needs_legal_validation: true`**: 21 on exactly that basis
-(theft, drug possession, forgery, criminal trespass and similar), plus the six
-in item 2 whose sexually-oriented classification came only from the handout.
-Each needs checking against R.C. 2901.01(A)(9) and R.C. 2950.01.
+Every statute-**identity** exclusion in R.C. 2953.32 names a finite set:
 
-A statute **absent** from the list is reported as `needs_review`, never assumed
-unflagged. That is the safe default, but it also means the tool stays silent on
-any offence nobody has classified. Coverage of the statutes OJPC actually sees
-is what makes the tool useful.
+| Provision | Set |
+|---|---|
+| (A)(1)(a) | Chapters 4506, 4507, 4510, 4511, 4549 |
+| (A)(1)(b) | the R.C. 2901.01(A)(9)(a) enumeration |
+| (A)(1)(c) | the R.C. 2950.01(A) enumeration |
+| (A)(1)(e) | R.C. 2921.41 |
+| (A)(1)(g), (A)(2)(a) | R.C. 2919.25 |
+| (A)(2)(b) | R.C. 2919.27 |
+| (B)(1)(a)(iii) | R.C. 2921.43 |
+
+The remaining provisions turn on degree, counts, or case facts, not on which
+statute it is. So the 21 offences carrying an empty `flags` object were checked
+against all of the above and none is caught, except 4511.19, which is in
+Chapter 4511 and now carries the `traffic` flag explicitly. `needs_legal_validation`
+is therefore clear across the ruleset.
+
+**The one question that survives is not per-statute.** R.C. 2901.01(A)(9)(c)
+also makes an offence of violence out of *any* non-traffic offence under a law
+of this state "committed purposely or knowingly, and involving physical harm to
+persons or a risk of serious physical harm to persons", and (A)(9)(b) and (d)
+reach equivalent municipal and out-of-state offences and attempt, conspiracy
+and complicity. Those turn on the facts of the case, so no flag can represent
+them, and the engine will not catch them. That is one cross-cutting legal
+question rather than 21 individual ones.
+
+A statute **absent** from the list is still reported as `needs_review`, never
+assumed unflagged. Coverage of the statutes OJPC actually sees is what makes
+the tool useful.
 
 ### 2. The eight dual-flagged statutes
 
@@ -258,19 +277,27 @@ Question 14 is answerable from the text: (A)(3) opens "For purposes of division
 (A)(1)(h) of this section", so the grouping rule is confined to the
 third-degree felony limit. The engine applies it only there.
 
-## Two gaps that extraction cannot close
+## Waiting period precedence
 
-**1. R.C. 2901.01(A)(9)(b), (c) and (d) are not enumerable.** Beyond the listed
-sections, "offense of violence" also reaches substantially equivalent municipal
-and out-of-state offences, *any* non-traffic offence "committed purposely or
-knowingly, and involving physical harm to persons or a risk of serious physical
-harm to persons", and attempt, conspiracy and complicity as to any of those.
-That is a standard applied to facts, not a list. The engine has no
-representation for it, so an attempt or complicity charge, or a municipal
-equivalent, will not be flagged as an offence of violence. This needs raising
-with Lindsey, not just the law students.
+R.C. 2953.32(B)(1)(a) sets **one** period, not several to be combined. (i) and
+(ii) each open "Except as otherwise provided in division (B)(1)(a)(iv)", so the
+Chapter 2950 period **replaces** the ordinary one rather than running alongside
+it, and OJPC's answer 10 reads it the same way: the registry rule "applies only
+to people on the sex offense registry - none of the other rules apply". Taking
+the later of the two, as an earlier draft did, told an applicant to wait when
+the statute had already made them eligible.
 
-**2. R.C. 2953.33 is a separate section with different rules.** It governs not
+(v) carries no such carve-out, so a minor misdemeanour keeps its six months.
+(iii) displaces (i) and (ii) through their "so long as none of the offenses is
+a violation of section 2921.43" provisos.
+
+Nothing in the section says which of (iii) and (iv) governs when **both** could
+apply, so the engine reports that combination as unresolved rather than picking
+the later date.
+
+## The gap extraction cannot close
+
+**R.C. 2953.33 is a separate section with different rules.** It governs not
 guilty findings, dismissals, grand jury no bills and pardons — all of which the
 scraper collects and the `non_conviction_sheet` view already exposes. The
 engine currently returns "out of scope" for every one of them. Implementing it
@@ -293,12 +320,23 @@ distinguishes `dismissed`, `acquitted` and `ignored`.
 
 ## Which version of the law
 
-The downloaded PDFs are "current through File 102 of the 136th General
-Assembly". codes.ohio.gov currently shows R.C. 2953.32 effective **2025-09-30**
-and R.C. 2950.01 effective **2025-03-21**, and R.C. 2901.01 effective
-2023-10-03. The ruleset's `effective_from` is 2025-10-01. Confirm which text is
-operative before publishing, and whether eligibility is assessed under current
-law or the law at the time of conviction (OJPC question 18, unanswered).
+The ruleset is built against the current text on codes.ohio.gov:
+
+| Section | Effective | Act |
+|---|---|---|
+| R.C. 2953.32 | 2025-09-30 | HB 96, 136th GA |
+| R.C. 2950.01 | 2025-03-21 | — |
+| R.C. 2901.01 | 2023-10-03 | HB 33, 135th GA |
+
+The current R.C. 2953.32 was compared against the downloaded PDFs
+("current through File 102 of the 136th General Assembly") division by
+division: the subdivision lettering of (A)(1)(a)-(h), (A)(2)(a)-(b) and
+(A)(3)(a)-(b) is identical, and every waiting period in (B)(1)(a)(i)-(v) and
+(B)(1)(b)(i)-(iii) matches. Nothing in this engine depends on which of the two
+texts is used.
+
+Still unanswered: whether eligibility is assessed under current law or the law
+at the time of conviction (OJPC question 18).
 
 ## What the engine will never do
 

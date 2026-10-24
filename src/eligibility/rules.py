@@ -440,11 +440,83 @@ def _waiting_period_result(
             )
         return elapsed, earliest, "R.C. 2953.32(B)(1)(b)(iii)", reasons
 
-    # The special R.C. 2921.43 seven-year rule applies to sealing.
+    # R.C. 2953.32(B)(1)(a) sets one period, not several to be combined.
+    #
+    #   (i)  F3: three years, "so long as none of the offenses is a violation of
+    #        section 2921.43"
+    #   (ii) F4/F5 or misdemeanour: one year, same 2921.43 proviso plus "or a
+    #        felony offense of violence"
+    #   (iii) seven years "if the record includes" a 2921.43 conviction
+    #   (iv) registry: five years after the Chapter 2950 requirements end
+    #   (v)  minor misdemeanour: six months
+    #
+    # (i) and (ii) each open "Except as otherwise provided in division
+    # (B)(1)(a)(iv)", so (iv) REPLACES them rather than running alongside. OJPC
+    # answer 10 reads it the same way: the registry rule "applies only to people
+    # on the sex offense registry - none of the other rules apply". (v) carries
+    # no such carve-out, so a minor misdemeanour keeps its six months.
+    #
+    # (iii) displaces (i) and (ii) through their "so long as none" provisos.
+    # Nothing in the section says which of (iii) and (iv) governs when both
+    # could apply, so that combination is reported as unresolved rather than
+    # decided by taking whichever date is later.
+    registry_applies = (
+        bool(inputs.applicant_subject_to_chapter_2950_requirements)
+        and level != "MM"
+    )
+    rc_2921_43_applies = inputs.record_includes_2921_43
+
+    if registry_applies and rc_2921_43_applies:
+        return None, None, None, [
+            Reason(
+                "competing_waiting_periods",
+                "R.C. 2953.32(B)(1)(a)(iii), (iv)",
+                "The applicant is subject to Chapter 2950 requirements and the "
+                "record includes a R.C. 2921.43 conviction. Division "
+                "(B)(1)(a)(iv) displaces the ordinary periods and (iii) sets a "
+                "seven-year period, but the section does not say which governs "
+                "when both apply. Left for attorney determination.",
+            )
+        ]
+
+    if registry_applies:
+        registry = _period(periods, remedy, "registry")
+        if registry is None:
+            # Chapter 2950 has no expungement period of its own; a felony
+            # reaches this through the (B)(1)(b)(iii) derivation above, and a
+            # misdemeanour keeps its flat period.
+            registry_applies = False
+        elif inputs.registry_requirements_end_date is None:
+            return None, None, None, [
+                Reason(
+                    "registry_end_date_missing",
+                    registry.citation or "R.C. 2953.32(B)(1)(a)(iv)",
+                    "Applicant is subject to Chapter 2950 requirements but the "
+                    "date they end is unknown, so the five-year period cannot "
+                    "be computed.",
+                )
+            ]
+        else:
+            earliest = add_months_round_down(
+                inputs.registry_requirements_end_date, registry.months
+            )
+            citation = registry.citation or "R.C. 2953.32(B)(1)(a)(iv)"
+            elapsed = inputs.current_date >= earliest
+            if not elapsed:
+                reasons.append(
+                    Reason(
+                        "waiting_period_not_elapsed",
+                        citation,
+                        f"The waiting period runs until {earliest.isoformat()}, "
+                        f"measured from the end of the Chapter 2950 "
+                        f"requirements.",
+                    )
+                )
+            return elapsed, earliest, citation, reasons
+
     effective_level = level
-    if remedy == "seal" and inputs.record_includes_2921_43:
-        if _period(periods, "seal", "rc_2921_43") is not None:
-            effective_level = "rc_2921_43"
+    if rc_2921_43_applies and _period(periods, remedy, "rc_2921_43") is not None:
+        effective_level = "rc_2921_43"
 
     period = _period(periods, remedy, effective_level)
     if period is None:
@@ -457,43 +529,18 @@ def _waiting_period_result(
             )
         ]
 
-    candidates: list[date] = [
-        add_months_round_down(inputs.final_discharge_date, period.months)
-    ]
-    citations = [period.citation or "R.C. 2953.32(B)(1)"]
-
-    # Chapter 2950 adds a second clock measured from the end of registration.
-    if inputs.applicant_subject_to_chapter_2950_requirements:
-        registry = _period(periods, remedy, "registry")
-        if registry is not None:
-            if inputs.registry_requirements_end_date is None:
-                return None, None, None, [
-                    Reason(
-                        "registry_end_date_missing",
-                        registry.citation or "R.C. 2953.32(B)(1)",
-                        "Applicant is subject to Chapter 2950 requirements but "
-                        "the date they end is unknown, so the 5-year registry "
-                        "clock cannot be computed.",
-                    )
-                ]
-            candidates.append(
-                add_months_round_down(
-                    inputs.registry_requirements_end_date, registry.months
-                )
-            )
-            citations.append(registry.citation or "R.C. 2953.32(B)(1)")
-
-    earliest = max(candidates)
+    earliest = add_months_round_down(inputs.final_discharge_date, period.months)
+    citation = period.citation or "R.C. 2953.32(B)(1)"
     elapsed = inputs.current_date >= earliest
     if not elapsed:
         reasons.append(
             Reason(
                 "waiting_period_not_elapsed",
-                "; ".join(dict.fromkeys(citations)),
+                citation,
                 f"The waiting period runs until {earliest.isoformat()}.",
             )
         )
-    return elapsed, earliest, "; ".join(dict.fromkeys(citations)), reasons
+    return elapsed, earliest, citation, reasons
 
 
 # ---------------------------------------------------------------------------
