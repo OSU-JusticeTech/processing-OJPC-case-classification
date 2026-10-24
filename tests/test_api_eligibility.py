@@ -226,13 +226,42 @@ def test_as_of_date_moves_the_clock(client):
     assert after["default"]["seal"]["outcome"] == "likely_eligible"
 
 
-def test_as_of_date_before_the_ruleset_took_effect_is_refused(client):
-    """Eligibility cannot be assessed under rules that were not yet in force."""
+def test_past_as_of_date_is_assessed_under_current_law(client):
+    """as_of_date moves the clock; it does not select a historic ruleset.
+
+    Eligibility is assessed under the law in force now, so asking whether the
+    waiting period had run by a past date is a legitimate question answered
+    under today's rules - not a request for a ruleset that did not exist then.
+    """
+    import api_server
+
+    charge_id = _seed_charge(
+        api_server._connection,
+        api_server._client_id,
+        case_number="B-600",
+        statute="2913-02",
+        degree="M1",
+        discharge="2015-01-15",
+    )
+    for fact_name, charge in (
+        ("pending_charges_elsewhere", None),
+        ("victim_under_13", charge_id),
+    ):
+        client.post(
+            "/api/processing/facts",
+            json={"fact_name": fact_name, "value": "false", "charge_id": charge},
+        )
+
     response = client.get(
         "/api/processing/eligibility", params={"as_of_date": "2020-01-01"}
     )
-    assert response.status_code == 409
-    assert "No usable ruleset" in response.json()["detail"]
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ruleset"]["version"] == "2025-10"
+    assert "law in force now" in payload["law_basis"]
+    entry = next(e for e in payload["charges"] if e["charge_id"] == charge_id)
+    # One year from a 2015 discharge had elapsed by 2020 under current rules.
+    assert entry["default"]["seal"]["outcome"] == "likely_eligible"
 
 
 def test_unsupported_fact_name_is_rejected(client):

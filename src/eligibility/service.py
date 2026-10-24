@@ -50,11 +50,24 @@ def ensure_rules_ready(
 def select_ruleset(
     connection: sqlite3.Connection,
     *,
-    as_of_date: Optional[str] = None,
+    in_force_on: Optional[str] = None,
     version: Optional[str] = None,
     require_published: bool = True,
 ) -> dict[str, Any]:
     """Choose the ruleset to evaluate against.
+
+    Eligibility is assessed under the law currently in force, not the law as it
+    stood when the offence was committed or the conviction entered. So the
+    ruleset is selected by today's date by default, and NOT by the caller's
+    as_of_date: that date moves the waiting-period clock, which is a separate
+    question from which rules apply. Conflating the two meant asking "had the
+    clock run by 2020?" was refused for want of a 2020-era ruleset, when the
+    question is really about today's rules applied to a past date.
+
+    `in_force_on` overrides the date the ruleset is chosen for, and `version`
+    pins an exact one. Both exist to reproduce a past evaluation: an answer
+    already given to an attorney has to stay reproducible against the rules
+    that produced it, which is what `evaluations.ruleset_id` records.
 
     `require_published` defaults to True because an unreviewed ruleset must not
     silently produce answers. Development and demos pass False, and the payload
@@ -69,11 +82,14 @@ def select_ruleset(
         clauses.append("status = 'published'")
     else:
         clauses.append("status IN ('published', 'in_review')")
-    if as_of_date:
+    if not version:
+        # Only constrain by effective window when not pinning a version, so a
+        # pinned version can still be loaded after it has been superseded.
+        on = in_force_on or date.today().isoformat()
         clauses.append("date(effective_from) <= date(?)")
-        params.append(as_of_date)
+        params.append(on)
         clauses.append("(effective_to IS NULL OR date(effective_to) >= date(?))")
-        params.append(as_of_date)
+        params.append(on)
 
     row = connection.execute(
         f"""
@@ -123,11 +139,19 @@ def evaluate_client(
     persist: bool = True,
     run_by: str = "api",
 ) -> dict[str, Any]:
-    """Evaluate every charge for a client and return a UI-ready payload."""
+    """Evaluate every charge for a client and return a UI-ready payload.
+
+    `as_of_date` is the date eligibility is assessed *for* - it drives the
+    waiting-period arithmetic and nothing else. The rules applied are always
+    those currently in force, unless `ruleset_version` pins an earlier one to
+    reproduce a past evaluation.
+    """
     as_of = as_of_date or date.today()
+    # as_of only moves the waiting-period clock. Which rules apply is decided
+    # by the law in force now, because eligibility is assessed under current
+    # law. See select_ruleset.
     ruleset = select_ruleset(
         connection,
-        as_of_date=as_of.isoformat(),
         version=ruleset_version,
         require_published=require_published,
     )
@@ -208,6 +232,11 @@ def evaluate_client(
         "ruleset": ruleset,
         "legal_validation_pending": ruleset["status"] != "published"
         or ruleset["approved_by"] is None,
+        "law_basis": (
+            f"Assessed under the law in force now (ruleset {ruleset['version']}, "
+            f"effective {ruleset['effective_from']}), not the law as it stood "
+            f"at the time of conviction."
+        ),
         "advisory": (
             "Decision support only. The attorney makes the final legal "
             "determination; every outcome below cites the rule it came from."

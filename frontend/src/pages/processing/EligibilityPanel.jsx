@@ -293,9 +293,11 @@ export default function EligibilityPanel({ payload, onRefresh, busy = false }) {
         Counted per remedy, so each charge contributes two determinations.
       </p>
 
+      {payload.law_basis && <p className="hint">{payload.law_basis}</p>}
+
       <p className="hint">
         Ruleset {ruleset.version} ({ruleset.source_citation}) · engine{' '}
-        {payload.engine_version} · as of {payload.as_of_date} · inputs{' '}
+        {payload.engine_version} · assessed as of {payload.as_of_date} · inputs{' '}
         <code>{payload.input_sha256?.slice(0, 12)}</code>
         {payload.evaluation_id ? ` · evaluation #${payload.evaluation_id}` : ''}
       </p>

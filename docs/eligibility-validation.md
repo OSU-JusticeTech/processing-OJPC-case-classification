@@ -335,8 +335,20 @@ division: the subdivision lettering of (A)(1)(a)-(h), (A)(2)(a)-(b) and
 (B)(1)(b)(i)-(iii) matches. Nothing in this engine depends on which of the two
 texts is used.
 
-Still unanswered: whether eligibility is assessed under current law or the law
-at the time of conviction (OJPC question 18).
+**Eligibility is assessed under current law**, not the law as it stood at the
+time of conviction (OJPC question 18, decided 2026-10-23).
+
+That separates two things the engine previously conflated. `as_of_date` is the
+date eligibility is assessed *for*, and it drives the waiting-period
+arithmetic only. Which rules apply is decided by the ruleset in force now. So
+"had the waiting period run by 2020?" is answered under today's rules, where
+before it was refused for want of a 2020-era ruleset.
+
+Pinning `ruleset_version` still loads a superseded ruleset, which is what keeps
+a past evaluation reproducible: `evaluations.ruleset_id` records the rules that
+produced an answer already given to an attorney. Every payload carries a
+`law_basis` line naming the ruleset and its effective date, and the UI shows
+it.
 
 ## What the engine will never do
 

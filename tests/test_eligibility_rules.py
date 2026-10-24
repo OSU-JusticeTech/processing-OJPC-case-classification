@@ -773,11 +773,9 @@ def test_seeded_ruleset_is_not_published(db):
     from eligibility import RulesetUnavailable, select_ruleset
 
     with pytest.raises(RulesetUnavailable):
-        select_ruleset(db, as_of_date=AS_OF.isoformat(), require_published=True)
+        select_ruleset(db, require_published=True)
 
-    ruleset = select_ruleset(
-        db, as_of_date=AS_OF.isoformat(), require_published=False
-    )
+    ruleset = select_ruleset(db, require_published=False)
     assert ruleset["status"] == "in_review"
     assert ruleset["approved_by"] is None
 
