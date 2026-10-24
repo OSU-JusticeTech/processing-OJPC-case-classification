@@ -158,10 +158,82 @@ def _period(
 # ---------------------------------------------------------------------------
 
 
-def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], str, str]]:
-    """(code, fired, citation, text) for each modeled exclusion.
+def _third_degree_felony_exclusion(
+    inputs: EligibilityInputs,
+) -> tuple[Optional[bool], str]:
+    """R.C. 2953.32(A)(1)(h). Returns (fired, text).
 
-    `fired` is tri-state: None means the facts do not settle it.
+    The provision reads:
+
+        Convictions of a felony of the third degree if the offender has more
+        than one other conviction of any felony or, if the person has exactly
+        two convictions of a felony of the third degree, has more convictions
+        in total than those two third degree felony convictions and two
+        misdemeanor convictions.
+
+    Its two clauses cannot both be applied literally, and OJPC has stated in
+    writing that neither they nor other practitioners they have consulted know
+    what to make of it. So this engine does not pick a reading. Where the two
+    candidate readings of the first clause agree, it answers; where they
+    diverge, it returns unknown and says why, leaving the call to the attorney.
+    """
+    if inputs.felony_degree != 3:
+        return False, ""
+
+    felonies = inputs.felony_count
+    third_degree = inputs.third_degree_felony_count
+    total = inputs.total_conviction_count
+    if felonies is None or third_degree is None or total is None:
+        return None, (
+            "Conviction counts after the R.C. 2953.32(A)(3) counting rules "
+            "have not been established, so the third-degree felony limit "
+            "cannot be applied."
+        )
+
+    # Second clause: exactly two third-degree felonies, and more convictions in
+    # total than those two plus two misdemeanours.
+    if third_degree == 2 and total > 4:
+        return True, (
+            f"Exactly two third-degree felony convictions, and more "
+            f"convictions in total ({total}) than those two plus two "
+            f"misdemeanour convictions."
+        )
+
+    # First clause: "more than one other conviction of any felony".
+    others = felonies - 1
+    if others >= 2:
+        return True, (
+            f"The offender has more than one other felony conviction "
+            f"({felonies} felony convictions in total after the "
+            f"R.C. 2953.32(A)(3) counting rules)."
+        )
+    if others <= 0:
+        return False, ""
+
+    # others == 1: two felonies in total. The statutory language excludes only
+    # where there is "more than one other" felony, which this does not meet;
+    # the reading circulated in practice counts any two felonies of any degree.
+    return None, (
+        f"Two felony convictions in total after the R.C. 2953.32(A)(3) "
+        f"counting rules. Read literally, R.C. 2953.32(A)(1)(h) excludes a "
+        f"third-degree felony only where the offender has more than one "
+        f"OTHER felony conviction, which this record does not meet. A broader "
+        f"reading in circulation excludes once there are two felonies of any "
+        f"degree. OJPC advises that the provision's two clauses cannot both be "
+        f"read literally and that practitioners do not agree on its effect, so "
+        f"this is left for attorney determination rather than decided here."
+    )
+
+
+def _exclusions(
+    inputs: EligibilityInputs,
+) -> list[tuple[str, Optional[bool], str, str, Optional[str]]]:
+    """(code, fired, citation, text, unknown_text) for each modeled exclusion.
+
+    `fired` is tri-state: None means the facts do not settle it. When a rule
+    supplies `unknown_text`, that is reported verbatim instead of the generic
+    "cannot determine" wrapper, so a genuinely unsettled provision can explain
+    itself properly.
     """
     f_degree = inputs.felony_degree
     m_degree = inputs.misdemeanor_degree
@@ -174,13 +246,9 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
         else (inputs.is_domestic_violence_statute and m_degree not in (3, 4))
     )
 
-    third_degree_felony_count_excluded = (
-        False
-        if f_degree != 3
-        else inputs.has_two_or_more_felonies_any_degree_after_counting_rules
-    )
+    f3_excluded, f3_text = _third_degree_felony_exclusion(inputs)
 
-    # (A)(1)(c) as modeled by the spec: a felony offence of violence is excluded
+    # (A)(1)(b): a felony offence of violence is excluded
     # unless it is sexually oriented, in which case the registry branch governs.
     violence_excluded = and3(
         inputs.is_felony_offense_of_violence,
@@ -207,15 +275,16 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
         (
             "felony_degree_excluded",
             felony_degree_excluded,
-            "R.C. 2953.32(A)(1)(b)",
+            "R.C. 2953.32(A)(1)(f)",
             "First- and second-degree felonies cannot be sealed or expunged.",
+            None,
         ),
         (
             "third_degree_felony_count_excluded",
-            third_degree_felony_count_excluded,
-            "R.C. 2953.32(A)(1)(i)",
-            "A third-degree felony is excluded once the record carries two or "
-            "more felonies after the clumping rule is applied.",
+            f3_excluded,
+            "R.C. 2953.32(A)(1)(h); R.C. 2953.32(A)(3)",
+            f3_text or "The third-degree felony limit does not apply.",
+            f3_text or None,
         ),
         (
             "traffic_excluded",
@@ -223,18 +292,21 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
             "R.C. 2953.32(A)(1)(a)",
             "Convictions under Chapters 4506, 4507, 4510, 4511 and 4549, and "
             "substantially similar municipal ordinances, are excluded.",
+            None,
         ),
         (
             "theft_in_office",
             inputs.is_theft_in_office_statute,
             "R.C. 2953.32(A)(1)(e)",
             "Theft in office under R.C. 2921.41 is excluded.",
+            None,
         ),
         (
             "violence_excluded",
             violence_excluded,
-            "R.C. 2953.32(A)(1)(c); R.C. 2901.01",
+            "R.C. 2953.32(A)(1)(b); R.C. 2901.01",
             "A felony offence of violence is excluded.",
+            None,
         ),
         (
             "registry_sex_offense_excluded",
@@ -242,6 +314,7 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
             "R.C. 2953.32(A)(1)(c); R.C. 2950.01",
             "A sexually oriented offence is excluded while the applicant is "
             "subject to Chapter 2950 registration requirements.",
+            None,
         ),
         (
             "under_13_excluded",
@@ -249,6 +322,7 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
             "R.C. 2953.32(A)(1)(d)",
             "Offences whose circumstances involved a victim under 13 are "
             "excluded, except non-support under R.C. 2919.21.",
+            None,
         ),
         (
             "domestic_violence_degree_excluded",
@@ -256,6 +330,7 @@ def _exclusions(inputs: EligibilityInputs) -> list[tuple[str, Optional[bool], st
             "R.C. 2953.32(A)(1)(g)",
             "Domestic violence under R.C. 2919.25 is excluded above a "
             "third- or fourth-degree misdemeanor.",
+            None,
         ),
     ]
 
@@ -376,7 +451,7 @@ def _evaluate_remedy(
     reasons: list[Reason] = []
     unknown_exclusions: list[Reason] = []
 
-    for code, fired, citation, text in _exclusions(inputs):
+    for code, fired, citation, text, unknown_text in _exclusions(inputs):
         if fired is True:
             reasons.append(Reason(code, citation, text))
         elif fired is None:
@@ -384,7 +459,8 @@ def _evaluate_remedy(
                 Reason(
                     f"{code}_unknown",
                     citation,
-                    f"Cannot determine whether this applies: {text}",
+                    unknown_text
+                    or f"Cannot determine whether this applies: {text}",
                 )
             )
 

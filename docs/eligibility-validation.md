@@ -15,6 +15,8 @@ has to be settled first.
 | `src/Decision_Logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. |
 | `src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. |
 | `src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
+| `ORC Ann. 2953.32/.33/.34.Pdf` | The statutory text, current through File 102 of the 136th General Assembly. |
+| `OJPC_Questions_Partially Answered.docx` | OJPC's written answers. Authoritative over the client handout. |
 | `tests/test_eligibility_rules.py` | Unit tests of the rules. |
 | `tests/golden/` | Attorney-confirmed case outcomes. Still empty. |
 
@@ -27,10 +29,11 @@ shows which cases that affected.
 ### 1. Are the offence flag lists complete?
 
 An offence listed in the ruleset with an empty `flags` object is a positive
-statement that it carries no R.C. 2953.32(A)(1) exclusion. **21 offences are
-currently marked `needs_legal_validation: true`** on exactly that basis
-(theft, drug possession, forgery, criminal trespass and similar). Each needs
-checking against R.C. 2901.01(A)(9) and R.C. 2950.01.
+statement that it carries no R.C. 2953.32(A)(1) exclusion. **27 offences are
+currently marked `needs_legal_validation: true`**: 21 on exactly that basis
+(theft, drug possession, forgery, criminal trespass and similar), plus the six
+in item 2 whose sexually-oriented classification came only from the handout.
+Each needs checking against R.C. 2901.01(A)(9) and R.C. 2950.01.
 
 A statute **absent** from the list is reported as `needs_review`, never assumed
 unflagged. That is the safe default, but it also means the tool stays silent on
@@ -62,10 +65,27 @@ so dual membership routes the charge to the registry branch instead of the
 violence branch. Confirm each pair. A wrong pairing here flips a verdict.
 
 `needs_fact_check: 1` means the sexually-oriented character turns on case facts
-(sexual motivation, victim age) rather than the statute alone. **12 statutes**
-carry that marker in total: the five above plus `2903.03`, `2903.04`,
-`2903.211`, `2905.02`, `2905.03`, `2905.05`, `2919.22`. Every one of them is
-currently unanswerable — see the next item.
+(sexual motivation, victim age) rather than the statute alone. OJPC's answer to
+question 4 gives the R.C. 2950.01 extended-definition offences, and the seed now
+matches it exactly — **eight** statutes:
+
+`2903.01`, `2903.02`, `2903.04(A)`, `2903.11`, `2905.01`, `2905.32`, `2907.04`,
+`2907.09`.
+
+Six statutes previously carried the marker on the handout's authority alone and
+are **not** in OJPC's list: `2903.03(B)`, `2903.211(A3)`, `2905.02(B)`,
+`2905.03(B)`, `2905.05(B)`, `2919.22(B5)`. Their `needs_fact_check` is now 0 and
+each is marked `needs_legal_validation` — the engine asserts neither that they
+are fact-dependent nor that they are settled. Confirm against the statute.
+
+OJPC also resolved the 2903.04 subsection question: R.C. 2901.01 covers **all**
+of 2903.04 as an offence of violence and is not limited to subsection (A), but
+only **2903.04(A)** can be a sexually oriented offence, and only where the
+underlying felony had sexual motivation. The seed reflects this — the
+whole-section row carries only `offense_of_violence`.
+
+Every statute marked `needs_fact_check: 1` is currently unanswerable — see the
+next item.
 
 ### 3. There is no fact for sexual motivation
 
@@ -81,22 +101,56 @@ change and needs Bojan's sign-off alongside the legal answer.
 
 ### 4. Does outstanding restitution bar discharge?
 
+Still open, and OJPC's questions 11 and 12 are the same issue from their side:
+where the line sits between a fine or fee that is a "penalty for the
+conviction" and a court cost, and whether a case can be discharged with court
+costs outstanding. Both are unanswered in
+`OJPC_Questions_Partially Answered.docx`.
+
 `charges.restitution_owed` exists and the engine deliberately does **not** read
 it. The spec models only "a fine or fee that is a penalty for the conviction",
 and the OJPC handout notes court costs are not part of a sentence. Whether
 restitution sits on the sentence side is unresolved, so reading it would be
 inventing law. `src/eligibility/loader.py` says so at the SELECT.
 
-### 5. Third-degree felony counting
+### 5. Third-degree felony counting — the engine deliberately does not decide
 
-The engine uses **two or more** felonies after the clumping rule, per
-R.C. 2953.32(A)(1)(i) and the spec's own predicate name. The earlier draft used
-three. Confirm the threshold.
+R.C. 2953.32(A)(1)(h) reads:
 
-Where a `same_proceeding_3_months` clump group exists, the court may decline to
-apply it, so the engine reports **both** outcomes (`clumped` and
-`not_clumped`) rather than picking one. `same_act_or_time` groups are treated as
-mandatory. Confirm that split.
+> Convictions of a felony of the third degree if the offender has more than one
+> other conviction of any felony or, if the person has exactly two convictions
+> of a felony of the third degree, has more convictions in total than those two
+> third degree felony convictions and two misdemeanor convictions.
+
+OJPC's answer to question 2: *"This seemingly contradictory language was not
+written by OJPC for the handout; it is taken directly from the statute ... We
+don't know exactly what to make of it, either, and neither do other
+practitioners we've spoken with."*
+
+So the engine does not pick a reading. It answers only where the candidate
+readings agree, and returns **review required**, stating both, where they
+diverge:
+
+| Felonies after (A)(3) grouping | Result |
+|---|---|
+| 1 (no other felony) | No bar — both readings agree |
+| 2 | **Review required** — the literal text needs "more than one *other*" felony; a broader reading in circulation counts any two |
+| 3 or more | Barred — both readings agree |
+
+The second clause is implemented separately: exactly two third-degree felony
+convictions plus more than four convictions in total.
+
+Where a `same_proceeding_3_months` group exists the court may decline to apply
+it, so the engine reports both the grouped and ungrouped outcomes rather than
+picking one. `same_act_or_time` groups are mandatory under (A)(3)(a). Confirm
+that split.
+
+Still open: when (A)(3) grouping merges charges of different degrees into "one
+conviction", the statute does not say which degree that conviction takes. The
+engine treats a merged unit as a felony if any member is a felony, and as
+third-degree if any member is third-degree. (A)(3)(b) also limits discretionary
+grouping to "two or three convictions"; the engine does not enforce that cap,
+since the reviewer builds the group.
 
 ### 6. Open questions the spec declines to answer
 
@@ -110,6 +164,45 @@ Carried over from `ohio_record_eligibility.catala_en` and still open:
 - Municipal-ordinance similarity for the named traffic chapters. The engine
   currently sets `is_substantially_similar_municipal_ordinance = False`, since
   the scraper cannot judge similarity.
+
+## Settled by OJPC's written answers
+
+These were open and are now closed, with the engine matching:
+
+| Question | Answer | Engine |
+|---|---|---|
+| 1 | DV M1/M2 barred (A)(1)(g); M3/M4 sealing-only (A)(2)(a) | matches |
+| 3 | Traffic chapters 4506/4507/4510/4511/4549 only; **4513 is eligible** | matches |
+| 5 | Under-13 turns on the facts of the case, not an offence list | matches |
+| 6 | Only two sealing-only categories exist | matches |
+| 7 | Waiting periods run **per conviction**, from that conviction's own final discharge | matches |
+| 8 | The handout's "seal" in the expungement column was a typo; F3 expungement is 13 years | matches |
+| 9 | The R.C. 2921.43 seven-year rule is **sealing only**; apply ordinary offence-level periods to expungement | matches |
+| 10 | Chapter 2950 five-year period is **sealing only** | fixed — the `expunge`/`registry` row was removed |
+
+Question 9 leaves one tension unresolved. R.C. 2953.32(B)(1)(b)(iii) sets felony
+expungement at "ten years after the time specified in division (B)(1)(a)",
+which would push felony expungement to 17 years on a record containing a
+2921.43 conviction. OJPC instead says to apply the ordinary offence-level
+period. The engine follows OJPC. Worth putting back to them explicitly.
+
+Note also that R.C. 2921.43 is itself a first-degree misdemeanour, so it never
+reaches the felony rule on its own account.
+
+## Still unanswered by OJPC
+
+Questions 11-20 in `OJPC_Questions_Partially Answered.docx`: the fine/court-cost
+line, discharge with costs outstanding, the public-interest standard for
+refusing to group convictions, whether grouping reaches counts beyond the
+third-degree felony limit, whether pending charges include other states and
+federal court, rehabilitation and balancing factors, which bill made the 2023
+changes and its effective date, whether eligibility is assessed under current
+law or the law at conviction, pre-2023 "expungements", and certificates of
+qualification.
+
+Question 14 is answerable from the text: (A)(3) opens "For purposes of division
+(A)(1)(h) of this section", so the grouping rule is confined to the
+third-degree felony limit. The engine applies it only there.
 
 ## What the engine will never do
 

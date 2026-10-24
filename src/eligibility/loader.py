@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Optional
 
@@ -183,16 +183,38 @@ def _lookup_fact_date(
     return None
 
 
-def _felony_counts(
-    connection: sqlite3.Connection, client_id: int
-) -> tuple[Optional[int], Optional[int], bool]:
-    """Return (clumped_count, not_clumped_count, discretionary).
+@dataclass(frozen=True)
+class ConvictionCounts:
+    """The three counts R.C. 2953.32(A)(1)(h) needs, after (A)(3) grouping."""
 
-    R.C. 2953.32(A)(1)(i). A `same_act_or_time` group counts as one with no
-    discretion. A `same_proceeding_3_months` group may be refused by the court,
-    so the two counts can differ and both scenarios have to be reported.
-    Returns (None, None, False) when any felony degree is unknown, because a
-    count built on unknown degrees is not a count.
+    felony: Optional[int] = None
+    third_degree_felony: Optional[int] = None
+    total: Optional[int] = None
+
+
+def _conviction_counts(
+    connection: sqlite3.Connection, client_id: int
+) -> tuple[ConvictionCounts, ConvictionCounts, bool]:
+    """Return (grouped, ungrouped, discretionary).
+
+    R.C. 2953.32(A)(3) applies "for purposes of division (A)(1)(h)", so the
+    grouping affects all three counts, not just the felony tally:
+
+      (a) same act, or offences committed at the same time -> counted as one
+          conviction, no discretion.
+      (b) two or three convictions from the same indictment, plea or official
+          proceeding, from related acts within three months -> counted as one,
+          "provided that a court may decide ... that it is not in the public
+          interest" to do so.
+
+    Because (b) is discretionary, the two sets of counts can differ and both
+    have to be reported. Returns all-None counts when any conviction's degree
+    is unknown: a count built on unknown degrees is not a count.
+
+    Open question, deliberately not resolved here: when a group merges charges
+    of different degrees into "one conviction", the statute does not say which
+    degree that conviction takes. A unit is treated as a felony if any member
+    is a felony, and as third-degree if any member is third-degree.
     """
     rows = connection.execute(
         """
@@ -204,15 +226,18 @@ def _felony_counts(
     ).fetchall()
 
     if any(row["degree"] is None or row["degree"] == "unknown" for row in rows):
-        return None, None, False
+        unknown = ConvictionCounts()
+        return unknown, unknown, False
 
+    all_ids = {int(row["id"]) for row in rows}
     felony_ids = {
         int(row["id"])
         for row in rows
         if row["degree"] in DEGREE_MAP and DEGREE_MAP[row["degree"]][0] > 0
     }
-    if not felony_ids:
-        return 0, 0, False
+    f3_ids = {int(row["id"]) for row in rows if row["degree"] == "F3"}
+    if not all_ids:
+        return ConvictionCounts(0, 0, 0), ConvictionCounts(0, 0, 0), False
 
     group_rows = connection.execute(
         """
@@ -228,27 +253,36 @@ def _felony_counts(
     discretionary: dict[int, set[int]] = {}
     for row in group_rows:
         charge_id = int(row["charge_id"])
-        if charge_id not in felony_ids:
+        if charge_id not in all_ids:
             continue
         target = mandatory if row["basis"] == "same_act_or_time" else discretionary
         target.setdefault(int(row["id"]), set()).add(charge_id)
 
-    def count(groups: list[set[int]]) -> int:
+    def counts(groups: list[set[int]]) -> ConvictionCounts:
         grouped: set[int] = set()
-        total = 0
+        units: list[set[int]] = []
         for members in groups:
             usable = members - grouped
             if usable:
-                total += 1
+                units.append(usable)
                 grouped |= usable
-        return total + len(felony_ids - grouped)
+        units.extend({charge_id} for charge_id in sorted(all_ids - grouped))
+        return ConvictionCounts(
+            felony=sum(1 for unit in units if unit & felony_ids),
+            third_degree_felony=sum(1 for unit in units if unit & f3_ids),
+            total=len(units),
+        )
 
     mandatory_groups = [m for m in mandatory.values() if len(m) > 1]
     discretionary_groups = [m for m in discretionary.values() if len(m) > 1]
 
-    clumped = count(mandatory_groups + discretionary_groups)
-    not_clumped = count(mandatory_groups)
-    return clumped, not_clumped, bool(discretionary_groups) and clumped != not_clumped
+    grouped_counts = counts(mandatory_groups + discretionary_groups)
+    ungrouped_counts = counts(mandatory_groups)
+    return (
+        grouped_counts,
+        ungrouped_counts,
+        bool(discretionary_groups) and grouped_counts != ungrouped_counts,
+    )
 
 
 def load_charge_inputs(
@@ -269,7 +303,7 @@ def load_charge_inputs(
     flags = _flags_by_charge(connection, ruleset_id, client_id)
     mapped = _mapped_charges(connection, client_id)
     facts = _current_facts(connection, client_id)
-    clumped, not_clumped, discretionary = _felony_counts(connection, client_id)
+    grouped, ungrouped, discretionary = _conviction_counts(connection, client_id)
 
     sql = """
         -- restitution_owed is deliberately not read: the Catala spec models
@@ -357,9 +391,9 @@ def load_charge_inputs(
             ),
             final_discharge_date=_parse_date(row["final_discharge_date"]),
             current_date=current,
-            has_two_or_more_felonies_any_degree_after_counting_rules=(
-                None if clumped is None else clumped >= 2
-            ),
+            felony_count=grouped.felony,
+            third_degree_felony_count=grouped.third_degree_felony,
+            total_conviction_count=grouped.total,
             outcome=row["outcome"],
             case_category=row["case_category"],
             offense_mapped=charge_id in mapped,
@@ -372,9 +406,9 @@ def load_charge_inputs(
         if discretionary and felony_degree == 3:
             alternate = replace(
                 inputs,
-                has_two_or_more_felonies_any_degree_after_counting_rules=(
-                    not_clumped >= 2
-                ),
+                felony_count=ungrouped.felony,
+                third_degree_felony_count=ungrouped.third_degree_felony,
+                total_conviction_count=ungrouped.total,
             )
         out.append((inputs, alternate))
 

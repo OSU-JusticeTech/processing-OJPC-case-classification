@@ -43,7 +43,6 @@ PERIODS = [
     WaitingPeriod("expunge", "M", 12, "discharge", "R.C. 2953.32(B)(1)(b)"),
     WaitingPeriod("expunge", "F4_F5", 132, "discharge", "R.C. 2953.32(B)(1)(b)"),
     WaitingPeriod("expunge", "F3", 156, "discharge", "R.C. 2953.32(B)(1)(b)"),
-    WaitingPeriod("expunge", "registry", 60, "registry_end", "Ch. 2950"),
 ]
 
 
@@ -65,7 +64,9 @@ def inputs(**overrides) -> EligibilityInputs:
         has_pending_criminal_charges=False,
         final_discharge_date=date(2015, 1, 15),
         current_date=AS_OF,
-        has_two_or_more_felonies_any_degree_after_counting_rules=False,
+        felony_count=0,
+        third_degree_felony_count=0,
+        total_conviction_count=1,
         outcome="convicted",
         offense_mapped=True,
     )
@@ -191,7 +192,7 @@ def test_felony_offense_of_violence_excluded():
 
 
 def test_sexually_oriented_offense_excluded_only_while_registrable():
-    """R.C. 2953.32(A)(1)(c): the registry branch governs, not the violence branch."""
+    """R.C. 2953.32(A)(1)(b)-(c): the registry branch governs, not violence."""
     registrable = evaluate(
         inputs(
             degree_raw="F4",
@@ -266,32 +267,112 @@ def test_protection_order_violation_is_sealing_only():
     assert result.expunge.outcome is Outcome.LIKELY_INELIGIBLE
 
 
-def test_f3_excluded_only_once_two_or_more_felonies():
-    """R.C. 2953.32(A)(1)(i). The threshold is two, not three."""
-    single = evaluate(
+def test_f3_with_one_felony_total_is_not_excluded():
+    """Both readings of (A)(1)(h) agree: no other felony, so no exclusion."""
+    result = evaluate(
         inputs(
-            degree_raw="F3",
-            felony_degree=3,
-            misdemeanor_degree=0,
-            has_two_or_more_felonies_any_degree_after_counting_rules=False,
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=1, third_degree_felony_count=1, total_conviction_count=1,
         ),
         PERIODS,
     )
-    assert single.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
 
-    multiple = evaluate(
+
+def test_f3_with_three_felonies_is_excluded():
+    """"More than one other conviction of any felony" is satisfied."""
+    result = evaluate(
         inputs(
-            degree_raw="F3",
-            felony_degree=3,
-            misdemeanor_degree=0,
-            has_two_or_more_felonies_any_degree_after_counting_rules=True,
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=3, third_degree_felony_count=1, total_conviction_count=3,
         ),
         PERIODS,
     )
-    assert multiple.seal.outcome is Outcome.LIKELY_INELIGIBLE
-    assert any(
-        r.code == "third_degree_felony_count_excluded" for r in multiple.seal.reasons
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    reason = next(
+        r for r in result.seal.reasons
+        if r.code == "third_degree_felony_count_excluded"
     )
+    assert "more than one other felony" in reason.text
+
+
+def test_f3_with_exactly_two_felonies_is_left_to_the_attorney():
+    """The two readings diverge here, and OJPC says the provision is unsettled."""
+    result = evaluate(
+        inputs(
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=2, third_degree_felony_count=1, total_conviction_count=2,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    reason = next(
+        r for r in result.seal.reasons
+        if r.code == "third_degree_felony_count_excluded_unknown"
+    )
+    # Both readings must be stated, not just the one the engine prefers.
+    assert "more than one" in reason.text
+    assert "two felonies of any degree" in reason.text
+    assert "left for attorney determination" in reason.text
+
+
+def test_f3_second_clause_two_f3s_and_more_than_four_convictions():
+    """Exactly two F3s plus more convictions in total than two F3s + two Ms."""
+    excluded = evaluate(
+        inputs(
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=2, third_degree_felony_count=2, total_conviction_count=5,
+        ),
+        PERIODS,
+    )
+    assert excluded.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    reason = next(
+        r for r in excluded.seal.reasons
+        if r.code == "third_degree_felony_count_excluded"
+    )
+    assert "two plus two misdemeanour" in reason.text
+
+
+def test_f3_second_clause_not_triggered_at_exactly_four():
+    """Two F3s and two misdemeanours is the boundary, not over it."""
+    result = evaluate(
+        inputs(
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=2, third_degree_felony_count=2, total_conviction_count=4,
+        ),
+        PERIODS,
+    )
+    # First clause still diverges at two felonies, so this is a review, not a bar.
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_f3_with_unknown_counts_is_needs_review():
+    result = evaluate(
+        inputs(
+            degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+            felony_count=None, third_degree_felony_count=None,
+            total_conviction_count=None,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert "conviction_counts" in {m.field for m in inputs(
+        degree_raw="F3", felony_degree=3, misdemeanor_degree=0,
+        felony_count=None, third_degree_felony_count=None,
+        total_conviction_count=None,
+    ).missing()}
+
+
+def test_non_f3_felony_ignores_the_count_rule():
+    """The limit is specific to third-degree felonies."""
+    result = evaluate(
+        inputs(
+            degree_raw="F5", felony_degree=5, misdemeanor_degree=0,
+            felony_count=4, third_degree_felony_count=0, total_conviction_count=4,
+        ),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
 
 
 # ---------------------------------------------------------------------------
@@ -667,8 +748,8 @@ def test_same_inputs_hash_identically(db):
     assert first["input_sha256"] == second["input_sha256"]
 
 
-def test_f3_count_uses_two_not_three(db):
-    """Two felonies on the record exclude an F3 (the original code used 3)."""
+def test_two_felonies_leaves_the_f3_to_the_attorney(db):
+    """Two felonies is the disputed zone, so the engine must not decide it."""
     client_id = _client(db)
     f3 = _charge(
         db, client_id, case_number="B-020", statute="2913-02",
@@ -683,9 +764,9 @@ def test_f3_count_uses_two_not_three(db):
         db, client_id=client_id, as_of_date=AS_OF, require_published=False
     )
     by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
-    assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.LIKELY_INELIGIBLE.value
+    assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.NEEDS_REVIEW.value
     assert any(
-        r["code"] == "third_degree_felony_count_excluded"
+        r["code"] == "third_degree_felony_count_excluded_unknown"
         for r in by_id[f3]["default"]["seal"]["reasons"]
     )
 
@@ -728,7 +809,7 @@ def test_discretionary_clump_reports_both_scenarios(db):
     assert entry["scenarios"]["clumped"]["seal"]["outcome"] == Outcome.LIKELY_ELIGIBLE.value
     assert (
         entry["scenarios"]["not_clumped"]["seal"]["outcome"]
-        == Outcome.LIKELY_INELIGIBLE.value
+        == Outcome.NEEDS_REVIEW.value
     )
 
 
@@ -749,4 +830,4 @@ def test_unknown_degree_anywhere_blocks_the_felony_count(db):
     )
     by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
     assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.NEEDS_REVIEW.value
-    assert "felony_count" in {m["field"] for m in by_id[f3]["missing_facts"]}
+    assert "conviction_counts" in {m["field"] for m in by_id[f3]["missing_facts"]}

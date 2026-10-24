@@ -175,7 +175,7 @@ def evaluate_client(
                 "Related convictions were grouped on a same-proceeding basis, "
                 "which the court may decline to apply. Both outcomes are shown "
                 "because the felony count differs between them "
-                "(R.C. 2953.32(A)(1)(i))."
+                "(R.C. 2953.32(A)(3))."
             )
         charges.append(entry)
 

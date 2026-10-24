@@ -103,7 +103,15 @@ class EligibilityInputs:
     current_date: date = field(default_factory=date.today)
 
     # Set by the caller after counting across the whole record.
-    has_two_or_more_felonies_any_degree_after_counting_rules: Optional[bool] = None
+    # R.C. 2953.32(A)(1)(h) counts, after the (A)(3) counting rules. Kept as
+    # counts rather than a single boolean: the provision has two clauses that
+    # cannot both be read literally, and OJPC has confirmed in writing that
+    # neither they nor other practitioners know which governs. A boolean would
+    # force this engine to pick a reading; counts let it report that the
+    # readings diverge. See docs/eligibility-validation.md.
+    felony_count: Optional[int] = None
+    third_degree_felony_count: Optional[int] = None
+    total_conviction_count: Optional[int] = None
 
     # Provenance.
     outcome: str = "unknown"
@@ -203,13 +211,18 @@ class EligibilityInputs:
                     "R.C. 2953.32(A)(1)(d)",
                 )
             )
-        if self.has_two_or_more_felonies_any_degree_after_counting_rules is None and self.felony_degree == 3:
+        if self.felony_degree == 3 and (
+            self.felony_count is None
+            or self.third_degree_felony_count is None
+            or self.total_conviction_count is None
+        ):
             gaps.append(
                 Missing(
-                    "felony_count",
-                    "Third-degree felony: the count of felonies after the "
-                    "clumping rule has not been established.",
-                    "R.C. 2953.32(A)(1)(i)",
+                    "conviction_counts",
+                    "Third-degree felony: the conviction counts after the "
+                    "R.C. 2953.32(A)(3) counting rules have not been "
+                    "established.",
+                    "R.C. 2953.32(A)(1)(h)",
                 )
             )
         # Registry status gates both an exclusion and a separate 5-year clock,
@@ -222,7 +235,7 @@ class EligibilityInputs:
                     "registry_subject",
                     "Unknown whether the applicant is subject to Chapter 2950 "
                     "registration requirements.",
-                    "R.C. 2953.32(A)(1)(c), (B)(1)",
+                    "R.C. 2953.32(A)(1)(c), (B)(1)(a)(iv)",
                 )
             )
         if (

@@ -2,9 +2,9 @@
   "version": "2025-10",
   "effective_from": "2025-10-01",
   "effective_to": null,
-  "source_citation": "R.C. 2953.32, 2953.34, 2901.01, 2950.01",
+  "source_citation": "R.C. 2953.32, 2953.33, 2953.34, 2901.01(A)(9), 2950.01(A)",
   "status": "in_review",
-  "notes": "Seeded from the Catala spec in src/Decision_Logic/ohio_record_eligibility.catala_en and the OJPC handout 'Record Sealing and Expungement in Ohio' (Oct 2025). NOT legally validated: offense classifications and names require review against the current Revised Code before this ruleset is published. Promote to status='published' only after attorney sign-off. Offences with an empty `flags` object are a positive statement that the statute carries no exclusion; those marked needs_legal_validation have not been confirmed. A statute absent from this list is reported as needs_review rather than assumed unflagged.",
+  "notes": "Offence-of-violence flags extracted from R.C. 2901.01(A)(9)(a) (codes.ohio.gov, effective 2023-10-03, HB 33 of the 135th General Assembly). Sexually-oriented flags extracted from R.C. 2950.01(A) (codes.ohio.gov, effective 2025-03-21), including its subsection-level scope and the conditions that make a classification depend on case facts. Waiting periods and exclusions from ORC Ann. 2953.32 (current through File 102 of the 136th General Assembly) and OJPC's written answers in OJPC_Questions_Partially Answered.docx. The OJPC client handout is NOT a basis for any classification here. Offences with an empty `flags` object are a positive statement that the statute carries no R.C. 2953.32(A)(1) exclusion; a statute absent from this list is reported as needs_review rather than assumed unflagged. Extraction from primary sources still requires attorney sign-off: promote to status='published' only after review.",
   "offenses": [
     {
       "section": "2903.01",
@@ -17,7 +17,7 @@
         },
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -32,7 +32,7 @@
         },
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -53,8 +53,8 @@
       "name": "Voluntary manslaughter",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -65,7 +65,7 @@
       "flags": {
         "offense_of_violence": {
           "needs_fact_check": 0,
-          "note": null
+          "note": "R.C. 2901.01 covers all of R.C. 2903.04 as an offence of violence; it is not limited to subsection (A). Only 2903.04(A) can be a sexually oriented offence. Source: OJPC answer to question 4."
         }
       }
     },
@@ -76,7 +76,7 @@
       "flags": {
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -91,7 +91,7 @@
         },
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -167,8 +167,8 @@
       "name": "Menacing by stalking",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -205,7 +205,84 @@
         },
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01(A), effective 2025-03-21. R.C. 2950.01 reaches this section only at specific subsections (A)(7)-(9). The charge carries no subsection, so which subdivision applies is unknown and must be confirmed."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A1",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A2",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A3",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A4",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional (subdivision (A)(8))."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A5",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      }
+    },
+    {
+      "section": "2905.01",
+      "subsection": "B",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Victim under eighteen and offender not the parent (subdivision (A)(9))."
+        }
+      }
+    },
+    {
+      "section": "2905.02",
+      "subsection": "",
+      "name": "Abduction",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2901.01(A)(9)(a), effective 2023-10-03 (HB 33, 135th GA)."
         }
       }
     },
@@ -215,8 +292,8 @@
       "name": "Abduction",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -226,8 +303,8 @@
       "name": "Unlawful restraint",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -237,8 +314,8 @@
       "name": "Criminal child enticement",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -264,7 +341,7 @@
         },
         "sexually_oriented": {
           "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -304,8 +381,8 @@
       "name": "Unlawful sexual conduct with a minor",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 0,
-          "note": null
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
       }
     },
@@ -363,8 +440,19 @@
       "name": "Public indecency",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 0,
-          "note": null
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. R.C. 2950.01 reaches this section only at specific subsections (A)(12). The charge carries no subsection, so which subdivision applies is unknown and must be confirmed."
+        }
+      }
+    },
+    {
+      "section": "2907.09",
+      "subsection": "B4",
+      "name": "Public indecency",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Only division (B)(4), and only where the sentencing court classifies the offender as a tier I sex offender/child-victim offender (subdivision (A)(12))."
         }
       }
     },
@@ -753,8 +841,8 @@
       "name": "Endangering children",
       "flags": {
         "sexually_oriented": {
-          "needs_fact_check": 1,
-          "note": "Sexually oriented only when the case facts establish sexual motivation or a qualifying victim age (R.C. 2950.01). Confirm per case; do not infer from the statute alone."
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
         }
       }
     },
@@ -985,13 +1073,6 @@
       "months": 156,
       "measured_from": "discharge",
       "citation": "R.C. 2953.32(B)(1)(b)"
-    },
-    {
-      "remedy": "expunge",
-      "level": "registry",
-      "months": 60,
-      "measured_from": "registry_end",
-      "citation": "R.C. 2953.32(B)(1)(b); Ch. 2950"
     }
   ]
 }
