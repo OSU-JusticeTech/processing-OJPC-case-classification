@@ -13,10 +13,13 @@ if str(SRC_DIR) not in sys.path:
 
 from db import initialize_database, ingest_case_search  # noqa: E402
 from processing_workflow import (  # noqa: E402
+    assess_charge_eligibility,
     ensure_demo_client,
+    export_case_chs_xlsx,
     find_cases_by_number,
     get_cases_from_db,
     list_stored_cases,
+    resolve_case_for_ui,
 )
 from scraper.hamilton_clerk import CaseSearchResult, ParsedConviction  # noqa: E402
 
@@ -112,3 +115,38 @@ def test_reingest_does_not_duplicate_case_row(conn):
     assert snapshots == 2
     listed = list_stored_cases(conn)
     assert len(listed) == 1
+
+
+def test_resolve_loads_stored_without_rescrape(conn, monkeypatch):
+    client_id = ensure_demo_client(conn)
+    ingest_case_search(conn, client_id=client_id, result=_criminal_result())
+
+    def boom(*_args, **_kwargs):
+        raise AssertionError("Clerk should not be contacted for a stored case")
+
+    monkeypatch.setattr(
+        "processing_workflow.search_and_store",
+        boom,
+    )
+    payload = resolve_case_for_ui(
+        conn, client_id=client_id, case_number="SYN-1001"
+    )
+    assert payload["source"] == "database"
+    assert payload["was_already_stored"] is True
+    assert payload["case"]["case_number"] == "SYN-1001"
+
+
+def test_prototype_eligibility_for_dismissed_charge():
+    result = assess_charge_eligibility(
+        {"outcome": "dismissed", "raw_offense_text": "THEFT", "degree": "M1"}
+    )
+    assert result["eligible"] is True
+    assert result["engine"] == "prototype_v1"
+    assert result["steps"]
+
+
+def test_export_chs_bytes(conn):
+    client_id = ensure_demo_client(conn)
+    ingest = ingest_case_search(conn, client_id=client_id, result=_criminal_result())
+    content = export_case_chs_xlsx(conn, case_id=ingest.case_id, signed_by="Tester")
+    assert content[:2] == b"PK"

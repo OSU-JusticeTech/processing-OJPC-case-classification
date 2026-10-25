@@ -4,6 +4,63 @@
   padding: 40px 24px;
 }
 
+.processing-page--wide {
+  max-width: 1280px;
+}
+
+/* Validation uses nearly the full viewport for the split-screen workflow. */
+.processing-page--validate {
+  max-width: none;
+  width: 100%;
+  margin: 0;
+  /* No top padding so the Court documents panel can meet the nav border. */
+  padding: 0 0 16px;
+  min-height: calc(100vh - var(--ojpc-app-nav-height, 56px));
+  box-sizing: border-box;
+}
+
+.processing-page--validate .page-intro {
+  max-width: none;
+}
+
+/*
+ * Open-document workspace: flush under the nav, full viewport height,
+ * right half edge-to-edge with no page/container chrome around the PDF.
+ */
+.processing-page--validate.processing-page--doc-open {
+  position: fixed;
+  top: var(--ojpc-app-nav-height, 56px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  z-index: 20;
+  background: var(--color-bg);
+  overflow: hidden;
+}
+
+.validate-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.validate-topbar h1 {
+  margin: 0;
+}
+
+.validate-top-actions {
+  margin-top: 0;
+}
+
 .breadcrumb {
   margin: 0 0 8px;
   font-size: 13px;
@@ -64,10 +121,6 @@
   color: var(--color-text-muted);
 }
 
-.empty-state {
-  margin: -8px 0 0;
-}
-
 .search-form {
   display: flex;
   flex-direction: column;
@@ -82,14 +135,44 @@
 
 .search-row input {
   flex: 1 1 220px;
+  width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-radius: 8px;
   font-size: 14px;
   color: var(--color-text);
+  background: var(--color-white);
 }
 
-.search-row input:focus {
+.text-input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 14px;
+  line-height: 1.3;
+  color: var(--color-text);
+  background: var(--color-white);
+  box-sizing: border-box;
+}
+
+.text-input--compact {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  resize: none;
+}
+
+.text-input--multiline {
+  height: auto;
+  min-height: 72px;
+  max-height: none;
+  line-height: 1.4;
+  resize: vertical;
+}
+
+.search-row input:focus,
+.text-input:focus {
   outline: 2px solid var(--color-navy);
   outline-offset: 1px;
   border-color: var(--color-navy);
@@ -134,12 +217,24 @@
   margin-top: 16px;
 }
 
+.result-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
 .banner {
-  margin: 16px 0 0;
+  margin: 0 0 20px;
   padding: 10px 14px;
   border-radius: 8px;
   font-size: 14px;
   font-weight: 600;
+}
+
+.card .banner {
+  margin-top: 16px;
+  margin-bottom: 0;
 }
 
 .banner--success {
@@ -152,10 +247,22 @@
   color: var(--color-error);
 }
 
-.client-info {
+.client-info,
+.form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
+  gap: 12px 16px;
+  align-items: start;
+}
+
+.stack-field {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.stack-field--wide {
+  grid-column: 1 / -1;
 }
 
 .case-group {
@@ -204,4 +311,312 @@
 
 .link-button:hover {
   text-decoration: underline;
+}
+
+.charge-editor {
+  padding-top: 8px;
+  margin-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.charge-editor:first-of-type {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+.validate-layout {
+  display: block;
+}
+
+.validate-layout--split {
+  display: grid;
+  grid-template-columns: minmax(280px, 1fr) minmax(320px, 1.15fr);
+  gap: 0 12px;
+  align-items: stretch;
+  min-height: calc(100vh - var(--ojpc-app-nav-height, 56px));
+}
+
+.processing-page--doc-open .validate-layout--split {
+  grid-template-columns: 50% 50%;
+  gap: 0;
+  height: 100%;
+  min-height: 0;
+  align-items: stretch;
+}
+
+.processing-page--validate .validate-left,
+.processing-page--validate .validate-right {
+  min-height: calc(100vh - 140px);
+}
+
+.processing-page--doc-open .validate-left,
+.processing-page--doc-open .validate-right {
+  min-height: 0;
+  height: 100%;
+}
+
+.processing-page--validate .validate-left {
+  overflow: auto;
+  padding: 12px 16px 0 16px;
+}
+
+.processing-page--doc-open .validate-left {
+  padding: 12px 16px;
+  overflow: auto;
+  border-right: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+
+.processing-page--validate .validate-left .card {
+  margin-bottom: 12px;
+  padding: 16px;
+}
+
+.processing-page--validate .validate-right {
+  position: sticky;
+  top: 0;
+  max-height: calc(100vh - var(--ojpc-app-nav-height, 56px));
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  /* Flush under the nav border; no top gap. */
+  padding: 12px 16px 12px 12px;
+  border-radius: 0;
+  border-top: none;
+  border-right: none;
+  border-bottom: none;
+}
+
+.processing-page--doc-open .validate-right,
+.processing-page--doc-open .validate-right.validate-right--viewer {
+  position: relative;
+  top: auto;
+  max-height: none;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: #111;
+  overflow: hidden;
+}
+
+.doc-list-panel,
+.doc-viewer-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  position: relative;
+}
+
+.doc-list-panel .card-title {
+  margin-top: 0;
+}
+
+.doc-list-intro {
+  margin-top: 0;
+  margin-bottom: 12px;
+}
+
+.doc-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  background: var(--color-surface-subtle);
+  padding: 24px;
+}
+
+.doc-frame {
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+  border: none;
+  border-radius: 0;
+  background: #525659;
+  display: block;
+}
+
+/* Compact secondary buttons above the PDF — match app button style. */
+.doc-viewer-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 4px 8px;
+  min-height: 0;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.doc-toolbar-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 6px;
+}
+
+.doc-select-table tbody tr.doc-row--selectable {
+  cursor: pointer;
+}
+
+.doc-select-table tbody tr.doc-row--selectable:hover td,
+.doc-select-table tbody tr.doc-row--selectable:focus td {
+  background: var(--color-navy-bg);
+}
+
+.doc-select-table tbody tr.doc-row--disabled {
+  opacity: 0.65;
+}
+
+.doc-select-table {
+  display: block;
+  overflow: auto;
+  max-height: calc(100vh - 200px);
+}
+
+.doc-select-table thead,
+.doc-select-table tbody,
+.doc-select-table tr {
+  display: table;
+  width: 100%;
+  table-layout: fixed;
+}
+
+.icon-close {
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-white);
+  color: var(--color-text);
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.icon-close:hover {
+  background: var(--color-navy-bg);
+  color: var(--color-navy);
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(31, 35, 51, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  z-index: 50;
+}
+
+.modal-card {
+  background: var(--color-white);
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  padding: 24px;
+  width: min(560px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+}
+
+.modal-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  justify-content: flex-end;
+}
+
+.checkbox-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.checkbox-row input {
+  margin-top: 3px;
+  accent-color: var(--color-navy);
+}
+
+.signature-pad {
+  width: 100%;
+  height: 160px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  touch-action: none;
+  background: #fff;
+  margin-top: 6px;
+}
+
+.eligibility-chip {
+  border: none;
+  background: var(--color-navy-bg);
+  color: var(--color-navy);
+  font-weight: 700;
+  font-size: 13px;
+  border-radius: 999px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.eligibility-chip:hover {
+  background: #d9dcf0;
+}
+
+@media (max-width: 900px) {
+  .validate-layout--split {
+    grid-template-columns: 1fr;
+    min-height: 0;
+  }
+
+  .processing-page--validate .validate-left,
+  .processing-page--validate .validate-right {
+    min-height: 0;
+    max-height: none;
+    position: static;
+  }
+
+  .processing-page--doc-open {
+    position: fixed;
+    overflow: auto;
+  }
+
+  .processing-page--doc-open .validate-layout--split {
+    grid-template-columns: 1fr;
+    height: auto;
+    min-height: 100%;
+  }
+
+  .processing-page--doc-open .validate-left,
+  .processing-page--doc-open .validate-right,
+  .processing-page--doc-open .validate-right.validate-right--viewer {
+    height: auto;
+    min-height: 50vh;
+  }
+
+  .doc-frame {
+    min-height: 60vh;
+  }
+
+  .doc-select-table {
+    max-height: none;
+  }
 }

@@ -17,9 +17,13 @@ Current pieces:
 - `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
   thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
   separate in `db.ingest`.
-- `processing_workflow.py` — shared search/store/view helpers used by the CLI and API.
-- `api_server.py` — FastAPI app exposing `/api/processing/*` for the React Case Search UI.
-- `testing_cli.py` — temporary interactive CLI (same workflow as the UI).
+- `processing_workflow.py` — shared search/store/view helpers used by the CLI and API
+  (including smart Search: load stored case or Clerk → store).
+- `api_server.py` — FastAPI app exposing `/api/processing/*` for the React Case Search UI
+  (search, documents, validation save, CHS export).
+- `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
+- `chs_export.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.
+- `testing_cli.py` — temporary interactive CLI (same core search/store path as the UI).
 
 ## Two things that shape everything here
 

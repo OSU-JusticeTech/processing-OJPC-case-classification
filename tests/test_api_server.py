@@ -149,9 +149,33 @@ def test_duplicate_search_updates_same_case(api_client):
     assert first.status_code == 200
     assert second.status_code == 200
     assert first.json()["created_case"] is True
+    assert first.json()["source"] == "clerk"
+    # Smart Search loads the stored case on the second request (no duplicate row).
     assert second.json()["created_case"] is False
     assert second.json()["was_already_stored"] is True
+    assert second.json()["source"] == "database"
 
     listed = api_client.get("/api/processing/cases").json()["cases"]
     matches = [c for c in listed if c["case_number"] == "SYN-DUP-1"]
     assert len(matches) == 1
+
+
+def test_export_chs_workbook(api_client):
+    with patch(
+        "scraper.hamilton_clerk.search_case_by_number",
+        return_value=_found_result("SYN-XLSX-1"),
+    ):
+        created = api_client.post(
+            "/api/processing/search", json={"case_number": "SYN-XLSX-1"}
+        )
+    case_id = created.json()["case"]["id"]
+    response = api_client.post(
+        "/api/processing/cases/export",
+        json={"case_id": case_id, "signed_by": "Test Clerk"},
+    )
+    assert response.status_code == 200
+    assert (
+        "spreadsheetml"
+        in response.headers.get("content-type", "")
+    )
+    assert response.content[:2] == b"PK"  # zip/xlsx magic
