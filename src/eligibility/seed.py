@@ -153,8 +153,58 @@ def map_charges_to_offenses(connection: sqlite3.Connection) -> dict[str, int]:
         )
         stats["mapped"] += 1
 
+    stats["upgraded"] = _upgrade_to_subsection_rows(connection)
     connection.commit()
     return stats
+
+
+def _upgrade_to_subsection_rows(connection: sqlite3.Connection) -> int:
+    """Re-point a charge from a whole-section row to its exact subsection row.
+
+    A charge mapped before the ruleset gained subsection rows sits on the
+    whole-section fallback, and nothing would ever move it: mapping only
+    considers unmapped charges. That matters because the section row is often
+    the one that cannot fix a degree while the subsection row can. Robbery is
+    the case in point: R.C. 2911.02(B) makes (A)(1) and (A)(2) second-degree
+    felonies and (A)(3) a third, so the section is 'varies' and each
+    subsection is exact.
+
+    Only ever moves from less specific to more specific, and only when the
+    statute code names the subsection, so it cannot undo a reviewer who picked
+    a different statute. It can still override a reviewer who deliberately
+    chose the whole-section row for a charge whose code names a subsection;
+    charge_offenses has no column recording whether a mapping was automatic or
+    manual, which is what would settle that. Worth adding.
+    """
+    from .loader import split_statute_code
+
+    rows = connection.execute(
+        """
+        SELECT ch.id, ch.raw_statute_code, o.section, o.subsection
+        FROM charge_offenses co
+        JOIN charges ch ON ch.id = co.charge_id
+        JOIN offenses o ON o.id = co.offense_id
+        WHERE o.subsection = ''
+        """
+    ).fetchall()
+
+    upgraded = 0
+    for row in rows:
+        _, _, subsection = split_statute_code(row["raw_statute_code"])
+        if not subsection:
+            continue
+        better = connection.execute(
+            "SELECT id FROM offenses WHERE section = ? AND subsection = ?",
+            (row["section"], subsection),
+        ).fetchone()
+        if better is None:
+            continue
+        connection.execute(
+            "UPDATE charge_offenses SET offense_id = ? WHERE charge_id = ?",
+            (int(better[0]), int(row["id"])),
+        )
+        upgraded += 1
+    return upgraded
 
 
 def _load_offenses_and_periods(
@@ -170,6 +220,10 @@ def _load_offenses_and_periods(
     for offense in seed.get("offenses", []):
         section = offense["section"]
         subsection = offense.get("subsection", "")
+        # Absent means not yet classified, which is not the same as a statute
+        # positively determined to fix no degree. Only the latter is written.
+        degree = offense.get("degree")
+        degree_citation = offense.get("degree_citation")
         row = connection.execute(
             "SELECT id FROM offenses WHERE section = ? AND subsection = ?",
             (section, subsection),
@@ -178,14 +232,23 @@ def _load_offenses_and_periods(
             offense_id = int(
                 connection.execute(
                     """
-                    INSERT INTO offenses (section, subsection, name)
-                    VALUES (?, ?, ?) RETURNING id
+                    INSERT INTO offenses (section, subsection, name, degree, degree_citation)
+                    VALUES (?, ?, ?, ?, ?) RETURNING id
                     """,
-                    (section, subsection, offense["name"]),
+                    (section, subsection, offense["name"], degree, degree_citation),
                 ).fetchone()[0]
             )
         else:
             offense_id = int(row[0])
+            # Offence rows are shared across rulesets, so a reseed has to be
+            # able to carry a newly researched classification onto a row that
+            # already exists. An absent degree never clears a stored one: that
+            # would silently undo the research when an older seed is replayed.
+            if degree is not None:
+                connection.execute(
+                    "UPDATE offenses SET degree = ?, degree_citation = ? WHERE id = ?",
+                    (degree, degree_citation, offense_id),
+                )
 
         for flag, meta in offense.get("flags", {}).items():
             connection.execute(

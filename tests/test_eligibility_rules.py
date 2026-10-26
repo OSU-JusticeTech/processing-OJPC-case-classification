@@ -26,7 +26,7 @@ from eligibility import (  # noqa: E402
     evaluate,
     evaluate_client,
 )
-from eligibility.loader import split_statute_code  # noqa: E402
+from eligibility.loader import load_charge_inputs, split_statute_code  # noqa: E402
 from eligibility.rules import WaitingPeriod, add_months_round_down, and3, or3  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
 
@@ -973,3 +973,100 @@ def test_unknown_degree_anywhere_blocks_the_felony_count(db):
     by_id = {entry["charge_id"]: entry for entry in payload["charges"]}
     assert by_id[f3]["default"]["seal"]["outcome"] == Outcome.NEEDS_REVIEW.value
     assert "conviction_counts" in {m["field"] for m in by_id[f3]["missing_facts"]}
+
+
+def test_statutory_degree_fills_a_docket_that_printed_none(db):
+    """The real failure this exists for: a docket with no F/M token.
+
+    B 1700608 prints 'AGGRAVATED ROBBERY 2911-01A1 ORCN' and no degree, which
+    left every charge on it unassessable. R.C. 2911.01(C) fixes the degree, so
+    the ruleset can supply it.
+    """
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-1",
+        statute="2911-01A1",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.charge_id == charge_id
+    assert inputs.degree_raw == "F1"
+    assert inputs.degree_source == "ruleset"
+    assert inputs.degree_citation == "R.C. 2911.01(C)"
+    # The gap the docket left is closed.
+    assert "degree" not in {gap.field for gap in inputs.missing()}
+
+
+def test_a_statute_that_varies_is_never_derived(db):
+    """Theft turns on value, so no degree may be inferred from the section."""
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-2",
+        statute="2913-02",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw is None
+    assert inputs.degree_source is None
+    assert "degree" in {gap.field for gap in inputs.missing()}
+
+
+def test_docket_degree_beats_the_statutory_one(db):
+    """What the court printed wins, and is recorded as having come from it."""
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-3",
+        statute="2911-01A1",
+        degree="F2",
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw == "F2"
+    assert inputs.degree_source == "docket"
+
+
+def test_mapping_upgrades_to_a_subsection_row(db):
+    """Robbery is F2 or F3 by division, so the subsection row is the useful one.
+
+    A charge mapped before the ruleset gained subsection rows must be moved
+    onto the exact one, or the research never reaches it.
+    """
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-4",
+        statute="2911-02A2",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    # Force the pre-research state: mapped to the whole-section row.
+    section_row = db.execute(
+        "SELECT id FROM offenses WHERE section = '2911.02' AND subsection = ''"
+    ).fetchone()[0]
+    db.execute("DELETE FROM charge_offenses WHERE charge_id = ?", (charge_id,))
+    db.execute(
+        "INSERT INTO charge_offenses (charge_id, offense_id) VALUES (?, ?)",
+        (charge_id, section_row),
+    )
+    db.commit()
+
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw == "F2", "R.C. 2911.02(B) makes (A)(2) a second-degree felony"
+    assert inputs.degree_source == "ruleset"

@@ -19,7 +19,9 @@
           "needs_fact_check": 1,
           "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
-      }
+      },
+      "degree": "unclassified",
+      "degree_citation": "R.C. 2903.01(F); punished under R.C. 2929.02, no degree assigned"
     },
     {
       "section": "2903.02",
@@ -34,7 +36,9 @@
           "needs_fact_check": 1,
           "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
         }
-      }
+      },
+      "degree": "unclassified",
+      "degree_citation": "R.C. 2903.02(D); punished under R.C. 2929.02, no degree assigned"
     },
     {
       "section": "2903.03",
@@ -587,7 +591,9 @@
           "needs_fact_check": 0,
           "note": null
         }
-      }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2911.01(C)"
     },
     {
       "section": "2911.02",
@@ -598,7 +604,9 @@
           "needs_fact_check": 0,
           "note": null
         }
-      }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2911.02(B); degree turns on which division of (A)"
     },
     {
       "section": "2911.11",
@@ -654,7 +662,9 @@
       "section": "2913.02",
       "subsection": "",
       "name": "Theft",
-      "flags": {}
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.02(B); value thresholds"
     },
     {
       "section": "2913.03",
@@ -678,7 +688,9 @@
       "section": "2913.31",
       "subsection": "",
       "name": "Forgery",
-      "flags": {}
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.31(C); value thresholds"
     },
     {
       "section": "2913.43",
@@ -696,7 +708,9 @@
       "section": "2913.51",
       "subsection": "",
       "name": "Receiving stolen property",
-      "flags": {}
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.51(D); value and property type"
     },
     {
       "section": "2917.01",
@@ -833,7 +847,9 @@
           "needs_fact_check": 0,
           "note": null
         }
-      }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.25(D); division violated and prior convictions"
     },
     {
       "section": "2919.27",
@@ -844,7 +860,9 @@
           "needs_fact_check": 0,
           "note": null
         }
-      }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.27(B); prior convictions and circumstances"
     },
     {
       "section": "2921.03",
@@ -934,7 +952,9 @@
       "section": "2925.11",
       "subsection": "",
       "name": "Possession of controlled substances",
-      "flags": {}
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2925.11(C); controlled substance and quantity"
     },
     {
       "section": "2925.14",
@@ -962,6 +982,45 @@
         "traffic": {
           "needs_fact_check": 0,
           "note": "Chapter 4511 is named in R.C. 2953.32(A)(1)(a). The engine also derives the chapter-level exclusion independently of this flag."
+        }
+      }
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A1",
+      "name": "Robbery",
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      }
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A2",
+      "name": "Robbery",
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      }
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A3",
+      "name": "Robbery",
+      "degree": "F3",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
         }
       }
     }
