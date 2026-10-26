@@ -382,6 +382,72 @@ def test_validate_rejects_unknown_fact_name(api_client):
     assert "not_a_real_fact" in response.json()["detail"]
 
 
+def _workbook_cells(content: bytes) -> list[str]:
+    from io import BytesIO
+
+    from openpyxl import load_workbook
+
+    sheet = load_workbook(BytesIO(content)).active
+    return [
+        str(cell.value)
+        for row in sheet.iter_rows()
+        for cell in row
+        if cell.value is not None
+    ]
+
+
+def test_export_carries_engine_determination_not_prototype(api_client):
+    """The workbook must agree with the screen, and cite its rule.
+
+    The prototype assessment still fills charges.eligible for other callers;
+    the export must not read it, or a signed artifact would disagree with the
+    determination the reviewer saw.
+    """
+    validated = _validated_case(api_client, "SYN-XLSX-ENG")
+    assert validated.status_code == 200
+    seal = validated.json()["eligibility"]["charges"][0]["default"]["seal"]
+    assert seal["outcome"] == "likely_eligible"
+
+    case_id = validated.json()["case"]["id"]
+    response = api_client.post(
+        "/api/processing/cases/export",
+        json={"case_id": case_id, "signed_by": "Test Reviewer"},
+    )
+    assert response.status_code == 200
+    cells = _workbook_cells(response.content)
+
+    determination = [c for c in cells if c.startswith("Seal:")]
+    assert determination, cells
+    assert "No statutory bar" in determination[0]
+    assert "R.C." in determination[0], "the workbook must cite its rule"
+    # "Yes, seal" was the prototype's wording; it must not reappear.
+    assert not any(c == "Yes, seal" for c in cells)
+
+    # The ruleset behind the verdict is recorded, with the pending caveat.
+    assert any("Ruleset 2025-10" in c for c in cells), cells
+    assert any("not attorney-approved" in c for c in cells), cells
+
+
+def test_export_without_evaluation_says_so(api_client):
+    """An unevaluated case reports that, rather than inferring an outcome."""
+    with patch(
+        "scraper.hamilton_clerk.search_case_by_number",
+        return_value=_found_result("SYN-XLSX-NONE"),
+    ):
+        created = api_client.post(
+            "/api/processing/search", json={"case_number": "SYN-XLSX-NONE"}
+        )
+    case_id = created.json()["case"]["id"]
+    response = api_client.post(
+        "/api/processing/cases/export", json={"case_id": case_id}
+    )
+    assert response.status_code == 200
+    cells = _workbook_cells(response.content)
+
+    assert any("No eligibility evaluation recorded" in c for c in cells), cells
+    assert any(c == "Not evaluated" for c in cells), cells
+
+
 def test_export_chs_workbook(api_client):
     with patch(
         "scraper.hamilton_clerk.search_case_by_number",

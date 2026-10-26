@@ -22,12 +22,40 @@ def _yes_no(value: Any) -> str:
     return ""
 
 
-def _eligible_text(eligible: Any, notes: str | None = None) -> str:
-    if eligible is True or eligible == 1:
-        return "Yes, seal"
-    if eligible is False or eligible == 0:
-        return notes or "No"
-    return notes or ""
+# evaluation_results.outcome -> the words an attorney reads. Same vocabulary as
+# the summary screen and EligibilityPanel, so the workbook and the UI cannot
+# disagree about what was determined.
+OUTCOME_TEXT = {
+    "likely_eligible": "No statutory bar",
+    "likely_ineligible": "Statutory bar",
+    "needs_review": "Review required",
+}
+
+
+def _determination_text(entry: dict[str, Any] | None) -> str:
+    """The engine's determination for one charge, both remedies, with citations.
+
+    Carries the citation into the workbook because the system advises and the
+    attorney decides: a bare verdict in a filed artifact is not reviewable.
+    Returns "Not evaluated" when no evaluation has been recorded, rather than
+    inferring an answer from the disposition.
+    """
+    if not entry:
+        return "Not evaluated"
+
+    parts: list[str] = []
+    for remedy, label in (("seal", "Seal"), ("expunge", "Expunge")):
+        result = entry.get(remedy)
+        if not result:
+            continue
+        text = OUTCOME_TEXT.get(result.get("outcome"), result.get("outcome") or "")
+        if result.get("earliest_date"):
+            text += f" (earliest {result['earliest_date']})"
+        citations = result.get("citations") or []
+        if citations:
+            text += f" [{'; '.join(citations)}]"
+        parts.append(f"{label}: {text}")
+    return " | ".join(parts) or "Not evaluated"
 
 
 def build_chs_workbook(payload: dict[str, Any]) -> bytes:
@@ -36,6 +64,10 @@ def build_chs_workbook(payload: dict[str, Any]) -> bytes:
     case = payload.get("case") or {}
     charges = payload.get("charges") or []
     compiler = payload.get("signed_by") or "OJPC Processing"
+    # charge_id -> {"seal": {...}, "expunge": {...}} from the recorded
+    # evaluation. Absent means the case has not been evaluated.
+    determinations = payload.get("determinations") or {}
+    provenance = payload.get("evaluation") or {}
 
     convictions = [
         c for c in charges if (c.get("outcome") or "").lower() == "convicted"
@@ -73,6 +105,30 @@ def build_chs_workbook(payload: dict[str, Any]) -> bytes:
     ws["A5"] = "Notes"
     ws["C5"] = client.get("notes") or ""
 
+    # Which rules produced the determinations below, and the caveat that goes
+    # with them. Ohio sealing law changes often, so a workbook that outlives
+    # the ruleset it was built from has to say which one that was.
+    ws["A6"] = "Assessment"
+    if provenance:
+        pending = (
+            " Ruleset is not attorney-approved; outcomes are provisional."
+            if provenance.get("legal_validation_pending")
+            else ""
+        )
+        ws["C6"] = (
+            f"Ruleset {provenance.get('ruleset_version') or '?'} · "
+            f"engine {provenance.get('engine_version') or '?'} · "
+            f"assessed as of {provenance.get('as_of_date') or '?'} · "
+            f"evaluation #{provenance.get('evaluation_id') or '?'}."
+            " Decision support only; the attorney makes the final"
+            f" determination.{pending}"
+        )
+    else:
+        ws["C6"] = (
+            "No eligibility evaluation recorded for this case. "
+            "Validate and sign the case to produce one."
+        )
+
     # Convictions table
     ws["A7"] = "CONVICTIONS"
     conv_headers = [
@@ -105,7 +161,7 @@ def build_chs_workbook(payload: dict[str, Any]) -> bytes:
             charge.get("sentence") or "",
             charge.get("final_discharge_date") or "",
             case.get("judge") or "",
-            _eligible_text(charge.get("eligible"), charge.get("notes")),
+            _determination_text(determinations.get(charge.get("id"))),
             charge.get("notes") or "",
         ]
         for col, value in enumerate(values, start=2):
@@ -140,7 +196,7 @@ def build_chs_workbook(payload: dict[str, Any]) -> bytes:
             charge.get("outcome") or charge.get("disposition_raw") or "",
             charge.get("disposition_date") or "",
             case.get("judge") or "",
-            _eligible_text(charge.get("eligible"), charge.get("notes")),
+            _determination_text(determinations.get(charge.get("id"))),
             charge.get("notes") or "",
         ]
         for col, value in enumerate(values, start=2):

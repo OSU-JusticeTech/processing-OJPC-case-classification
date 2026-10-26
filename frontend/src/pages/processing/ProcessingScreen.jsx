@@ -42,19 +42,18 @@ export default function ProcessingScreen() {
     setEligibilityError(null)
   }
 
-  async function handleSearch(e) {
-    e.preventDefault()
-    const trimmed = caseNumber.trim()
-    if (!trimmed) {
-      setError('Enter a case number to search.')
-      return
-    }
-
+  /**
+   * Resolve a case number and show the result.
+   *
+   * forceRefresh skips the stored record and re-queries the Clerk, which is
+   * the only way to correct a case saved from a stale or incomplete scrape.
+   */
+  async function runSearch(trimmed, { forceRefresh = false } = {}) {
     setError(null)
     setNotice(null)
     setBusy(true)
     try {
-      const result = await searchAndStoreCase(trimmed)
+      const result = await searchAndStoreCase(trimmed, { forceRefresh })
       const status = result.search?.status
 
       if (status === 'not_found') {
@@ -78,10 +77,12 @@ export default function ProcessingScreen() {
       setCaseRecord(record)
       setSource(result.source || (result.was_already_stored ? 'database' : 'clerk'))
       setNotice(
-        result.notice ||
-          (result.was_already_stored
-            ? `Loaded stored case ${trimmed}.`
-            : `${trimmed} was retrieved from the Clerk and stored.`),
+        forceRefresh
+          ? `${trimmed} was re-retrieved from the Clerk.`
+          : result.notice ||
+              (result.was_already_stored
+                ? `Loaded stored case ${trimmed}.`
+                : `${trimmed} was retrieved from the Clerk and stored.`),
       )
       setStep(STEP_RESULT)
     } catch (err) {
@@ -89,6 +90,16 @@ export default function ProcessingScreen() {
     } finally {
       setBusy(false)
     }
+  }
+
+  async function handleSearch(e) {
+    e.preventDefault()
+    const trimmed = caseNumber.trim()
+    if (!trimmed) {
+      setError('Enter a case number to search.')
+      return
+    }
+    await runSearch(trimmed)
   }
 
   async function handleConfirmed({
@@ -140,8 +151,15 @@ export default function ProcessingScreen() {
         <ResultStep
           caseRecord={caseRecord}
           notice={notice}
+          error={error}
           source={source}
+          busy={busy}
           onBack={resetToSearch}
+          onRefresh={() =>
+            runSearch(caseRecord?.case_number || caseNumber.trim(), {
+              forceRefresh: true,
+            })
+          }
           onValidate={() => {
             setError(null)
             setStep(STEP_VALIDATE)

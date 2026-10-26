@@ -6,6 +6,7 @@ persistence path. Civil cases never invent charge rows.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any
 
@@ -13,7 +14,7 @@ from bs4 import BeautifulSoup
 
 from chs_export import build_chs_workbook
 from db import initialize_database, search_and_store
-from db.connection import DEFAULT_DB_PATH
+from db.connection import DEFAULT_DB_PATH, has_rules_schema
 from db.ingest import IngestResult
 from scraper.hamilton_clerk import CaseSearchResult, parse_case_summary
 
@@ -607,6 +608,86 @@ def save_validation(
     return refreshed[0] if refreshed else {}
 
 
+def load_recorded_determination(
+    connection: sqlite3.Connection, *, case_id: int, client_id: int
+) -> tuple[dict[int, dict[str, Any]], dict[str, Any]]:
+    """The most recent recorded evaluation for this case's charges.
+
+    Reads `evaluation_results` rather than re-running the engine, so an
+    exported workbook shows the determination the reviewer actually signed.
+    Re-running could silently produce a different answer: the ruleset is
+    selected by today's date, and Ohio sealing law changes often.
+
+    Returns ({charge_id: {remedy: result}}, provenance). Both are empty when
+    nothing has been evaluated yet.
+    """
+    if not has_rules_schema(connection):
+        return {}, {}
+
+    evaluation = connection.execute(
+        """
+        SELECT e.id, e.engine_version, e.as_of_date, r.version AS ruleset_version,
+               r.status AS ruleset_status, r.approved_by
+        FROM evaluations e
+        JOIN rulesets r ON r.id = e.ruleset_id
+        WHERE e.client_id = ?
+        ORDER BY e.id DESC
+        LIMIT 1
+        """,
+        (client_id,),
+    ).fetchone()
+    if evaluation is None:
+        return {}, {}
+
+    rows = connection.execute(
+        """
+        SELECT er.charge_id, er.remedy, er.outcome, er.earliest_date,
+               er.reasons_json
+        FROM evaluation_results er
+        JOIN charges ch ON ch.id = er.charge_id
+        WHERE er.evaluation_id = ? AND ch.case_id = ? AND er.scenario = 'default'
+        """,
+        (int(evaluation["id"]), case_id),
+    ).fetchall()
+    if not rows:
+        return {}, {}
+
+    determinations: dict[int, dict[str, Any]] = {}
+    for row in rows:
+        try:
+            reasons = json.loads(row["reasons_json"] or "[]")
+        except json.JSONDecodeError:
+            reasons = []
+        # Every cited provision, deduped and in order. Not filtered to
+        # decisive reasons: a "no statutory bar" outcome rests on an advisory
+        # reason by design (the court still weighs rehabilitation), so
+        # filtering on decisive would leave the eligible rows uncited. The
+        # full reasoning stays in evaluation_results; this is the basis only.
+        citations: list[str] = []
+        for reason in reasons:
+            citation = reason.get("citation")
+            if citation and citation not in citations:
+                citations.append(citation)
+
+        determinations.setdefault(int(row["charge_id"]), {})[row["remedy"]] = {
+            "outcome": row["outcome"],
+            "earliest_date": row["earliest_date"],
+            "citations": citations,
+        }
+
+    provenance = {
+        "evaluation_id": int(evaluation["id"]),
+        "engine_version": evaluation["engine_version"],
+        "as_of_date": evaluation["as_of_date"],
+        "ruleset_version": evaluation["ruleset_version"],
+        "legal_validation_pending": (
+            evaluation["ruleset_status"] != "published"
+            or evaluation["approved_by"] is None
+        ),
+    }
+    return determinations, provenance
+
+
 def export_case_chs_xlsx(
     connection: sqlite3.Connection,
     *,
@@ -614,7 +695,7 @@ def export_case_chs_xlsx(
     signed_by: str | None = None,
 ) -> bytes:
     case_row = connection.execute(
-        "SELECT case_number FROM cases WHERE id = ?",
+        "SELECT case_number, client_id FROM cases WHERE id = ?",
         (case_id,),
     ).fetchone()
     if case_row is None:
@@ -623,12 +704,18 @@ def export_case_chs_xlsx(
     case = next((c for c in cases if c["id"] == case_id), None)
     if case is None:
         raise ValueError(f"Case id {case_id} was not found.")
+
+    determinations, provenance = load_recorded_determination(
+        connection, case_id=case_id, client_id=int(case_row["client_id"])
+    )
     return build_chs_workbook(
         {
             "client": case.get("client") or {},
             "case": case,
             "charges": case.get("charges") or [],
             "signed_by": signed_by,
+            "determinations": determinations,
+            "evaluation": provenance,
         }
     )
 

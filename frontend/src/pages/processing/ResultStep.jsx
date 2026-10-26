@@ -15,12 +15,16 @@ function Field({ label, value }) {
 export default function ResultStep({
   caseRecord,
   notice,
+  error,
   source,
+  busy = false,
   onBack,
   onValidate,
+  onRefresh,
 }) {
   const charges = caseRecord?.charges || []
   const isCivil = caseRecord?.case_category === 'civil' || !caseRecord?.charges_applicable
+  const fromDatabase = source === 'database'
 
   return (
     <main className="processing-page">
@@ -34,6 +38,12 @@ export default function ResultStep({
       {notice && (
         <p className="banner banner--success" role="status">
           {notice}
+        </p>
+      )}
+
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
         </p>
       )}
 
@@ -53,6 +63,13 @@ export default function ResultStep({
           <div className="case-group">
             <Field label="Case caption" value={caseRecord.case_caption} />
           </div>
+        )}
+        {fromDatabase && (
+          <p className="hint">
+            This came from the stored record, not a fresh Clerk request. If the
+            docket has changed since it was saved, or it was stored from an
+            incomplete scrape, re-pull it from the Clerk.
+          </p>
         )}
       </section>
 
@@ -92,10 +109,30 @@ export default function ResultStep({
       </section>
 
       <div className="action-row result-actions">
-        <button type="button" className="button-secondary" onClick={onBack}>
+        <button
+          type="button"
+          className="button-secondary"
+          onClick={onBack}
+          disabled={busy}
+        >
           Back
         </button>
-        <button type="button" className="button-primary" onClick={onValidate}>
+        {onRefresh && (
+          <button
+            type="button"
+            className="button-secondary"
+            onClick={onRefresh}
+            disabled={busy}
+          >
+            {busy ? 'Refreshing…' : 'Refresh from Clerk'}
+          </button>
+        )}
+        <button
+          type="button"
+          className="button-primary"
+          onClick={onValidate}
+          disabled={busy}
+        >
           Validate
         </button>
       </div>

@@ -166,4 +166,48 @@ describe('ProcessingScreen Case Search workflow', () => {
     ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /^confirm$/i })).toBeInTheDocument()
   })
+
+  it('re-pulls from the Clerk with force_refresh when asked', async () => {
+    const storedPayload = {
+      ...criminalPayload,
+      source: 'database',
+      was_already_stored: true,
+      created_case: false,
+      notice: 'Loaded stored case SYN-1.',
+    }
+    const fetchMock = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => storedPayload,
+      }))
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+    await screen.findByRole('heading', { name: /clerk search result/i })
+
+    // The first search must not force a refresh: a stored case is served from
+    // the database without touching the Clerk.
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body).force_refresh).toBe(false)
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /refresh from clerk/i }),
+    )
+
+    const refreshCall = fetchMock.mock.calls.at(-1)
+    expect(String(refreshCall[0])).toContain('/api/processing/search')
+    const body = JSON.parse(refreshCall[1].body)
+    expect(body.force_refresh).toBe(true)
+    expect(body.case_number).toBe('SYN-1')
+  })
+
+  it('offers no refresh control until a case is on screen', async () => {
+    renderScreen()
+
+    expect(
+      screen.queryByRole('button', { name: /refresh from clerk/i }),
+    ).not.toBeInTheDocument()
+  })
 })
