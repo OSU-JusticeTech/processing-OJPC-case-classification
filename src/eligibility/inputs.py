@@ -81,6 +81,14 @@ class EligibilityInputs:
     felony_degree: Optional[int] = None
     misdemeanor_degree: Optional[int] = None
     degree_raw: Optional[str] = None
+    # Where degree came from: 'docket' when the court printed it, 'ruleset'
+    # when it was taken from the statute's own classification, and
+    # 'ruleset_unclassified' for a statute that carries no degree at all. None
+    # means it is still unknown. A derived degree must stay distinguishable
+    # from a printed one, because an attorney checking the work needs to know
+    # which facts came off the docket.
+    degree_source: Optional[str] = None
+    degree_citation: Optional[str] = None
 
     # Offense classification, read from offense_flags for the selected ruleset.
     is_felony_offense_of_violence: Optional[bool] = None

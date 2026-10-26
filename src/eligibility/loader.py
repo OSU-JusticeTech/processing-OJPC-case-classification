@@ -121,6 +121,35 @@ def _flags_by_charge(
     return out
 
 
+def _statutory_degrees(
+    connection: sqlite3.Connection, client_id: int
+) -> dict[int, tuple[str, Optional[str]]]:
+    """charge_id -> (degree, citation) for statutes that fix a degree.
+
+    Only rows the ruleset has actually classified are returned. 'varies' is
+    excluded here rather than at the call site: a statute whose degree turns on
+    value, priors, or circumstances cannot be resolved from the docket, and
+    treating it as a degree would silently assign the wrong waiting period.
+    """
+    rows = connection.execute(
+        """
+        SELECT co.charge_id, o.degree, o.degree_citation
+        FROM charge_offenses co
+        JOIN offenses o ON o.id = co.offense_id
+        JOIN charges ch ON ch.id = co.charge_id
+        JOIN cases ca ON ca.id = ch.case_id
+        WHERE ca.client_id = ?
+          AND o.degree IS NOT NULL
+          AND o.degree != 'varies'
+        """,
+        (client_id,),
+    ).fetchall()
+    return {
+        int(row["charge_id"]): (row["degree"], row["degree_citation"])
+        for row in rows
+    }
+
+
 def _mapped_charges(connection: sqlite3.Connection, client_id: int) -> set[int]:
     rows = connection.execute(
         """
@@ -302,6 +331,7 @@ def load_charge_inputs(
     current = as_of_date or date.today()
     flags = _flags_by_charge(connection, ruleset_id, client_id)
     mapped = _mapped_charges(connection, client_id)
+    statutory_degrees = _statutory_degrees(connection, client_id)
     facts = _current_facts(connection, client_id)
     grouped, ungrouped, discretionary = _conviction_counts(connection, client_id)
 
@@ -332,7 +362,29 @@ def load_charge_inputs(
         charge_id = int(row["id"])
         chapter, section, subsection = split_statute_code(row["raw_statute_code"])
         charge_flags = flags.get(charge_id, {})
+
+        # The docket is the first authority on degree. Where it did not print
+        # one, fall back to the degree the statute itself fixes. That is not
+        # guesswork: it is ruleset data an attorney has signed off on, and it
+        # is recorded as derived so nobody mistakes it for what the court
+        # printed. Without this, every charge on a docket that omits the F/M
+        # token is unassessable, because degree sets both the (A)(1) exclusions
+        # and the (B)(1) waiting period.
         degree = row["degree"]
+        degree_source: Optional[str] = None if degree in (None, "unknown") else "docket"
+        degree_citation: Optional[str] = None
+        if degree in (None, "unknown") and charge_id in statutory_degrees:
+            derived, degree_citation = statutory_degrees[charge_id]
+            # 'unclassified' is a real classification but not a usable degree:
+            # it cannot index DEGREE_MAP or a waiting period, so the charge
+            # still needs review. Recording it keeps the fact rather than
+            # inventing a degree for it.
+            if derived in DEGREE_MAP:
+                degree = derived
+                degree_source = "ruleset"
+            else:
+                degree_source = "ruleset_unclassified"
+
         felony_degree, misdemeanor_degree = (
             DEGREE_MAP.get(degree, (None, None))
             if degree not in (None, "unknown")
@@ -363,6 +415,8 @@ def load_charge_inputs(
             felony_degree=felony_degree,
             misdemeanor_degree=misdemeanor_degree,
             degree_raw=None if degree == "unknown" else degree,
+            degree_source=degree_source,
+            degree_citation=degree_citation,
             is_felony_offense_of_violence=offense_of_violence,
             is_sexually_oriented_offense_under_rc_2950_01=sexually_oriented,
             is_theft_in_office_statute="theft_in_office" in charge_flags,
