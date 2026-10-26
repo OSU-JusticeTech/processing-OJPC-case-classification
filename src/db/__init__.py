@@ -23,6 +23,7 @@ from .connection import (
     sqlite_version_tuple,
 )
 from .ingest import IngestResult, classify_outcome, ingest_case_search, search_and_store
+from .migrate import migrate
 
 __all__ = [
     "DEFAULT_DB_PATH",
@@ -32,6 +33,7 @@ __all__ = [
     "EXPECTED_VIEWS",
     "IngestResult",
     "LegacySchemaError",
+    "migrate",
     "RULES_SCHEMA_PATH",
     "SCHEMA_PATH",
     "SqliteVersionError",
