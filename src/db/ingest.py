@@ -105,14 +105,21 @@ def _upsert_case(
 
     if existing:
         case_id = int(existing[0])
+        # client_id is deliberately not updated. Re-scraping a stored case used
+        # to hand it to whichever client asked for the refresh, which detached
+        # it from the record it belongs to. That is not cosmetic: the felony
+        # count in R.C. 2953.32(A)(1)(h) is computed across one client's whole
+        # record, so splitting a person's cases across two client rows silently
+        # changes the eligibility answer. A case moves to a different client
+        # only by an explicit reassignment, never as a side effect of a refresh.
         connection.execute(
             """
             UPDATE cases
-            SET client_id = ?, judge = COALESCE(?, judge), status = ?,
+            SET judge = COALESCE(?, judge), status = ?,
                 case_category = ?, snapshot_id = ?
             WHERE id = ?
             """,
-            (client_id, judge, status, case_category, snapshot_id, case_id),
+            (judge, status, case_category, snapshot_id, case_id),
         )
         return case_id, False
 

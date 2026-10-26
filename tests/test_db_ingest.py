@@ -232,3 +232,33 @@ def test_ingest_upserts_same_court_case_number(conn):
     assert len(second.charge_ids) == 2
     assert conn.execute("SELECT COUNT(*) AS n FROM cases").fetchone()["n"] == 1
     assert conn.execute("SELECT COUNT(*) AS n FROM snapshots").fetchone()["n"] == 2
+
+
+def test_reingest_does_not_move_the_case_to_another_client(conn):
+    """A refresh must not hand a stored case to whoever asked for it.
+
+    The felony count in R.C. 2953.32(A)(1)(h) is computed across one client's
+    whole record, so moving a case to a second client row silently changes the
+    eligibility answer for every charge left behind.
+    """
+    owner = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Original Owner') RETURNING id"
+    ).fetchone()[0]
+    other = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Session Client') RETURNING id"
+    ).fetchone()[0]
+
+    first = ingest_case_search(conn, client_id=owner, result=_synthetic_found_result())
+
+    refreshed = _synthetic_found_result()
+    refreshed.content_sha256 = "e" * 64
+    second = ingest_case_search(conn, client_id=other, result=refreshed)
+
+    assert second.case_id == first.case_id
+    assert second.created_case is False
+    assert (
+        conn.execute(
+            "SELECT client_id AS c FROM cases WHERE id = ?", (first.case_id,)
+        ).fetchone()["c"]
+        == owner
+    )
