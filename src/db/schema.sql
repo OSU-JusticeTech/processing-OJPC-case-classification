@@ -67,8 +67,13 @@ CREATE TABLE charges (
     count_number         INTEGER,
     raw_offense_text     TEXT NOT NULL,            -- CHS "Charge", as it appeared on the site
     raw_statute_code     TEXT,                     -- e.g. '2911-01A1'
+    -- 'unclassified' is a real answer, not a missing one: murder and
+    -- aggravated murder are felonies that carry no degree (R.C. 2929.02).
+    -- Recording them as 'unknown' would understate what we know, and
+    -- recording them as 'F1' is simply wrong.
     degree               TEXT CHECK (degree IN (
-                             'F1','F2','F3','F4','F5','M1','M2','M3','M4','MM','unknown')),
+                             'F1','F2','F3','F4','F5','M1','M2','M3','M4','MM',
+                             'unclassified','unknown')),
     outcome              TEXT NOT NULL DEFAULT 'unknown'
                          CHECK (outcome IN (
                              'convicted', 'dismissed', 'acquitted', 'ignored',

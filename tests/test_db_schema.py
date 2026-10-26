@@ -221,6 +221,76 @@ def test_check_constraints_on_charge_columns(conn, column, value):
         )
 
 
+def test_charge_degree_accepts_unclassified(conn):
+    """Murder carries no degree; 'unclassified' says that, 'unknown' does not."""
+    _, case_id = _client_case(conn)
+    conn.execute(
+        """
+        INSERT INTO charges (case_id, raw_offense_text, raw_statute_code, degree)
+        VALUES (?, 'MURDER (synthetic)', '2903-02', 'unclassified')
+        """,
+        (case_id,),
+    )
+    conn.commit()
+
+    row = conn.execute(
+        "SELECT degree FROM charges WHERE raw_statute_code = '2903-02'"
+    ).fetchone()
+    assert row["degree"] == "unclassified"
+
+
+def test_charge_degree_still_rejects_nonsense(conn):
+    _, case_id = _client_case(conn)
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO charges (case_id, raw_offense_text, degree) VALUES (?, 'x', 'F9')",
+            (case_id,),
+        )
+
+
+def test_offense_degree_records_what_the_statute_fixes(rules_conn):
+    """A fixed degree, a statute that varies, and one not yet classified."""
+    conn = rules_conn
+    rows = [
+        ("2911.01", "", "Aggravated robbery (synthetic)", "F1", "R.C. 2911.01(C)"),
+        ("2913.02", "", "Theft (synthetic)", "varies", "value-based"),
+        ("2903.02", "", "Murder (synthetic)", "unclassified", "R.C. 2929.02"),
+        ("2905.01", "", "Kidnapping (synthetic)", None, None),
+    ]
+    for section, subsection, name, degree, citation in rows:
+        conn.execute(
+            """
+            INSERT INTO offenses (section, subsection, name, degree, degree_citation)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (section, subsection, name, degree, citation),
+        )
+    conn.commit()
+
+    stored = {
+        r["section"]: r["degree"]
+        for r in conn.execute("SELECT section, degree FROM offenses")
+    }
+    assert stored == {
+        "2911.01": "F1",
+        "2913.02": "varies",
+        "2903.02": "unclassified",
+        # NULL is "not yet classified", which must stay distinguishable from
+        # a statute we have positively determined has no fixed degree.
+        "2905.01": None,
+    }
+
+
+def test_offense_degree_rejects_unknown(rules_conn):
+    """'unknown' is the absence of a value, not a classification."""
+    conn = rules_conn
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "INSERT INTO offenses (section, subsection, name, degree) "
+            "VALUES ('2903.02', '', 'Murder (synthetic)', 'unknown')"
+        )
+
+
 def test_sheet_views_match_excel_columns(conn):
     for view, expected in (
         ("conviction_sheet", CONVICTION_SHEET_COLUMNS),
