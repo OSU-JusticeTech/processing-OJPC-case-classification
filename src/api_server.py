@@ -19,6 +19,7 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 _SRC = Path(__file__).resolve().parent
@@ -29,14 +30,26 @@ from db.connection import DEFAULT_DB_PATH  # noqa: E402
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
 from processing_workflow import (  # noqa: E402
+    export_case_chs_xlsx,
     get_cases_from_db,
     list_stored_cases,
     open_workflow_db,
+    resolve_case_for_ui,
+    save_validation,
     search_and_store_case,
+)
+from scraper.hamilton_docs import (  # noqa: E402
+    CourtDocumentMeta,
+    document_meta_to_dict,
+    fetch_document_bytes,
+    list_case_documents,
 )
 
 _connection: sqlite3.Connection | None = None
 _client_id: int | None = None
+# Session-level document cache for this API process (doc_id -> (bytes, content_type, meta)).
+_document_cache: dict[str, tuple[bytes, str]] = {}
+_document_meta: dict[str, CourtDocumentMeta] = {}
 
 # Facts a reviewer may record from the UI. Mirrors the facts.fact_name CHECK.
 BOOLEAN_FACTS = frozenset(
@@ -75,6 +88,8 @@ async def lifespan(_app: FastAPI):
             _connection.close()
             _connection = None
             _client_id = None
+        _document_cache.clear()
+        _document_meta.clear()
 
 
 app = FastAPI(
@@ -97,6 +112,56 @@ app.add_middleware(
 
 class SearchRequest(BaseModel):
     case_number: str = Field(..., min_length=1)
+    force_refresh: bool = False
+
+
+class ChargeUpdate(BaseModel):
+    id: int
+    count_number: int | None = None
+    raw_offense_text: str = ""
+    raw_statute_code: str | None = None
+    degree: str | None = None
+    outcome: str | None = None
+    disposition_raw: str | None = None
+    disposition_date: str | None = None
+    sentence: str | None = None
+    final_discharge_date: str | None = None
+    restitution_owed: bool | None = None
+    money_owed: bool | None = None
+    eligible: bool | None = None
+    notes: str | None = None
+
+
+class FactInput(BaseModel):
+    """One reviewer-supplied fact, as submitted alongside a validation.
+
+    Same shape as FactRequest minus `recorded_by`, which the validation
+    endpoint takes from the signature instead of the caller.
+    """
+
+    fact_name: str = Field(..., min_length=1)
+    value: str | None = None
+    charge_id: int | None = None
+    status: str = Field("staff_confirmed")
+    source_note: str | None = None
+
+
+class ValidationSaveRequest(BaseModel):
+    case_id: int
+    client: dict[str, Any]
+    case: dict[str, Any]
+    charges: list[ChargeUpdate] = Field(default_factory=list)
+    signed_by: str | None = None
+    # Facts the docket cannot supply, collected on the validation screen. The
+    # engine reports these as missing_facts until a human answers them, so they
+    # are gathered at the same moment the reviewer signs.
+    facts: list[FactInput] = Field(default_factory=list)
+    as_of_date: str | None = None
+
+
+class ExportRequest(BaseModel):
+    case_id: int
+    signed_by: str | None = None
 
 
 class FactRequest(BaseModel):
@@ -118,6 +183,96 @@ def _require_db() -> tuple[sqlite3.Connection, int]:
     if _connection is None or _client_id is None:
         raise HTTPException(status_code=503, detail="Database is not initialized.")
     return _connection, _client_id
+
+
+def _client_for_case(connection: sqlite3.Connection, case_id: int) -> int:
+    """The client who owns this case.
+
+    Not the session's demo client. Case lookup by number is deliberately not
+    client-scoped (find_cases_by_number), so a case opened in the UI may belong
+    to a client other than the one ensure_demo_client returns — every seeded
+    case does. Evaluating the session client in that situation silently returns
+    an empty assessment, because the charges hang off a different client_id.
+    The record-level counts in R.C. 2953.32(A)(3) also have to be computed over
+    the owning client's whole record to be correct.
+    """
+    row = connection.execute(
+        "SELECT client_id FROM cases WHERE id = ?", (case_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No case {case_id}.")
+    return int(row[0])
+
+
+def _check_fact(
+    connection: sqlite3.Connection,
+    client_id: int,
+    fact: FactInput | FactRequest,
+) -> None:
+    """Reject a fact the schema would not accept, with a usable message.
+
+    Mirrors the facts.fact_name / status CHECK constraints so the UI gets a
+    400 naming the problem instead of an opaque IntegrityError.
+    """
+    if fact.fact_name not in BOOLEAN_FACTS | DATE_FACTS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported fact_name {fact.fact_name!r}. "
+            f"Expected one of: {', '.join(sorted(BOOLEAN_FACTS | DATE_FACTS))}.",
+        )
+    if fact.status not in {"scraped", "staff_confirmed", "client_reported", "unknown"}:
+        raise HTTPException(status_code=400, detail=f"Invalid status {fact.status!r}.")
+    if fact.status != "unknown" and fact.value is None:
+        raise HTTPException(
+            status_code=400,
+            detail="value is required unless status is 'unknown'.",
+        )
+    if fact.fact_name in DATE_FACTS and fact.value is not None:
+        try:
+            date.fromisoformat(fact.value)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{fact.fact_name} must be an ISO-8601 date.",
+            ) from exc
+
+    if fact.charge_id is not None:
+        owned = connection.execute(
+            """
+            SELECT 1 FROM charges ch JOIN cases ca ON ca.id = ch.case_id
+            WHERE ch.id = ? AND ca.client_id = ?
+            """,
+            (fact.charge_id, client_id),
+        ).fetchone()
+        if owned is None:
+            raise HTTPException(
+                status_code=404, detail=f"No charge {fact.charge_id} for this client."
+            )
+
+
+def _insert_fact(
+    connection: sqlite3.Connection,
+    client_id: int,
+    fact: FactInput | FactRequest,
+    recorded_by: str,
+) -> None:
+    """Append one fact. Append-only: current_facts takes the latest row."""
+    connection.execute(
+        """
+        INSERT INTO facts
+            (client_id, charge_id, fact_name, value, status, source_note, recorded_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            client_id,
+            fact.charge_id,
+            fact.fact_name,
+            fact.value,
+            fact.status,
+            fact.source_note,
+            recorded_by,
+        ),
+    )
 
 
 @app.get("/api/processing/health")
@@ -143,7 +298,11 @@ def lookup_case(
             status_code=404,
             detail=f"No case found in the database for {trimmed!r}.",
         )
-    return {"case_number": trimmed, "stored_cases": stored}
+    return {
+        "case_number": trimmed,
+        "stored_cases": stored,
+        "case": stored[0],
+    }
 
 
 @app.post("/api/processing/search")
@@ -154,12 +313,20 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail="Case number is required.")
 
     try:
-        payload = search_and_store_case(
-            connection,
-            client_id=client_id,
-            case_number=trimmed,
-            timeout=45,
-        )
+        if body.force_refresh:
+            payload = search_and_store_case(
+                connection,
+                client_id=client_id,
+                case_number=trimmed,
+                timeout=45,
+            )
+        else:
+            payload = resolve_case_for_ui(
+                connection,
+                client_id=client_id,
+                case_number=trimmed,
+                timeout=45,
+            )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001 - surface scraper/DB failures to UI
@@ -169,6 +336,7 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
         ) from exc
 
     # Newly ingested charges need statute mapping before they can be evaluated.
+    # Harmless on the stored-case path, where nothing new was ingested.
     map_charges_to_offenses(connection)
     return payload
 
@@ -191,7 +359,7 @@ def eligibility(
     if case_number:
         trimmed = case_number.strip()
         rows = connection.execute(
-            "SELECT id FROM cases WHERE case_number = ? ORDER BY id LIMIT 1",
+            "SELECT id, client_id FROM cases WHERE case_number = ? ORDER BY id LIMIT 1",
             (trimmed,),
         ).fetchone()
         if rows is None:
@@ -200,6 +368,9 @@ def eligibility(
                 detail=f"No case stored for {trimmed!r}. Search for it first.",
             )
         case_id = int(rows[0])
+        # Evaluate the client who owns the case, not the session demo client.
+        # See _client_for_case.
+        client_id = int(rows[1])
 
     parsed_as_of: date | None = None
     if as_of_date:
@@ -234,57 +405,8 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     """
     connection, client_id = _require_db()
 
-    if body.fact_name not in BOOLEAN_FACTS | DATE_FACTS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported fact_name {body.fact_name!r}. "
-            f"Expected one of: {', '.join(sorted(BOOLEAN_FACTS | DATE_FACTS))}.",
-        )
-    if body.status not in {"scraped", "staff_confirmed", "client_reported", "unknown"}:
-        raise HTTPException(status_code=400, detail=f"Invalid status {body.status!r}.")
-    if body.status != "unknown" and body.value is None:
-        raise HTTPException(
-            status_code=400,
-            detail="value is required unless status is 'unknown'.",
-        )
-    if body.fact_name in DATE_FACTS and body.value is not None:
-        try:
-            date.fromisoformat(body.value)
-        except ValueError as exc:
-            raise HTTPException(
-                status_code=400,
-                detail=f"{body.fact_name} must be an ISO-8601 date.",
-            ) from exc
-
-    if body.charge_id is not None:
-        owned = connection.execute(
-            """
-            SELECT 1 FROM charges ch JOIN cases ca ON ca.id = ch.case_id
-            WHERE ch.id = ? AND ca.client_id = ?
-            """,
-            (body.charge_id, client_id),
-        ).fetchone()
-        if owned is None:
-            raise HTTPException(
-                status_code=404, detail=f"No charge {body.charge_id} for this client."
-            )
-
-    connection.execute(
-        """
-        INSERT INTO facts
-            (client_id, charge_id, fact_name, value, status, source_note, recorded_by)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
-        """,
-        (
-            client_id,
-            body.charge_id,
-            body.fact_name,
-            body.value,
-            body.status,
-            body.source_note,
-            body.recorded_by,
-        ),
-    )
+    _check_fact(connection, client_id, body)
+    _insert_fact(connection, client_id, body, body.recorded_by)
     connection.commit()
 
     return evaluate_client(
@@ -292,4 +414,181 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
         client_id=client_id,
         require_published=_require_published(),
         run_by="api",
+    )
+
+
+@app.get("/api/processing/cases/documents")
+def case_documents(
+    case_number: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    trimmed = case_number.strip()
+    try:
+        docs = list_case_documents(trimmed, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not load court documents: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    for meta in docs:
+        _document_meta[meta.doc_id] = meta
+
+    return {
+        "case_number": trimmed,
+        "documents": [document_meta_to_dict(d) for d in docs],
+    }
+
+
+@app.get("/api/processing/cases/documents/{doc_id}")
+def get_document(doc_id: str) -> Response:
+    if doc_id in _document_cache:
+        content, content_type = _document_cache[doc_id]
+        return Response(
+            content=content,
+            media_type=content_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Document-Cache": "HIT",
+            },
+        )
+
+    meta = _document_meta.get(doc_id)
+    if meta is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Document metadata was not found. "
+                "Reload the court documents list and try again."
+            ),
+        )
+    if not meta.available:
+        raise HTTPException(
+            status_code=403,
+            detail=meta.unavailable_reason or "Document is not available.",
+        )
+
+    try:
+        content, content_type = fetch_document_bytes(meta, timeout=90)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Document download failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    _document_cache[doc_id] = (content, content_type)
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Document-Cache": "MISS",
+        },
+    )
+
+
+@app.post("/api/processing/cases/validate")
+def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
+    """Save the reviewer's validation, then run eligibility on what they signed.
+
+    The run happens here rather than on the summary screen so the determination
+    is tied to the exact signed inputs: the reviewer confirms the facts, signs,
+    and the engine evaluates that state in the same request. evaluate_client
+    records the input hash, so the verdict shown stays reproducible.
+    """
+    connection, _ = _require_db()
+    client_id = _client_for_case(connection, body.case_id)
+
+    # Validate every fact before writing anything, so a bad one cannot leave
+    # the validation half-saved.
+    for fact in body.facts:
+        _check_fact(connection, client_id, fact)
+
+    parsed_as_of: date | None = None
+    if body.as_of_date:
+        try:
+            parsed_as_of = date.fromisoformat(body.as_of_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="as_of_date must be ISO-8601 (YYYY-MM-DD)."
+            ) from exc
+
+    try:
+        case = save_validation(
+            connection,
+            case_id=body.case_id,
+            client=body.client,
+            case_fields=body.case,
+            charges=[c.model_dump() for c in body.charges],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not save validation: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    recorded_by = body.signed_by or "ui"
+    for fact in body.facts:
+        _insert_fact(connection, client_id, fact, recorded_by)
+    if body.facts:
+        connection.commit()
+
+    # Charges edited on the validation screen may now carry a statute code that
+    # maps to a ruleset offense, which gates the violence / sexually-oriented
+    # classification.
+    map_charges_to_offenses(connection)
+
+    # The validation is committed at this point. An evaluation failure must not
+    # discard it, so the error is reported alongside the saved case instead of
+    # replacing the response with a 4xx/5xx.
+    eligibility_payload: dict[str, Any] | None = None
+    eligibility_error: str | None = None
+    try:
+        eligibility_payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            as_of_date=parsed_as_of,
+            require_published=_require_published(),
+            case_id=body.case_id,
+            run_by=recorded_by,
+        )
+    except RulesetUnavailable as exc:
+        eligibility_error = str(exc)
+    except Exception as exc:  # noqa: BLE001 - surface engine failures to the UI
+        eligibility_error = f"{type(exc).__name__}: {exc}"
+
+    return {
+        "case": case,
+        "signed_by": body.signed_by,
+        "notice": "Validation saved.",
+        "eligibility": eligibility_payload,
+        "eligibility_error": eligibility_error,
+    }
+
+
+@app.post("/api/processing/cases/export")
+def export_case(body: ExportRequest) -> Response:
+    connection, _ = _require_db()
+    try:
+        content = export_case_chs_xlsx(
+            connection,
+            case_id=body.case_id,
+            signed_by=body.signed_by,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail=f"Export failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    filename = f"CHS_case_{body.case_id}.xlsx"
+    return Response(
+        content=content,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

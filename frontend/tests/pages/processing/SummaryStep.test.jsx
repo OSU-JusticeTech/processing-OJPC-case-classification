@@ -1,0 +1,175 @@
+import { render, screen } from '@testing-library/react'
+import SummaryStep from '../../../src/pages/processing/SummaryStep.jsx'
+
+const caseRecord = {
+  id: 1,
+  case_number: 'SYN-1001',
+  court: 'Hamilton County Common Pleas',
+  case_category: 'criminal',
+  charges_applicable: true,
+  client: { full_name: 'Synthetic Client' },
+  charges: [
+    {
+      id: 11,
+      count_number: 1,
+      raw_offense_text: 'THEFT',
+      degree: 'M1',
+      outcome: 'convicted',
+      disposition_date: '2014-11-01',
+    },
+    {
+      id: 12,
+      count_number: 2,
+      raw_offense_text: 'OVI',
+      degree: 'M1',
+      outcome: 'convicted',
+      disposition_date: '2016-02-01',
+    },
+  ],
+}
+
+/** Shaped like the evaluate_client payload returned by POST /cases/validate. */
+const eligibility = {
+  client_id: 1,
+  as_of_date: '2026-10-25',
+  engine_version: 'python-mirror-0.1',
+  evaluation_id: 7,
+  input_sha256: 'a'.repeat(64),
+  ruleset: {
+    version: '2025-10',
+    status: 'in_review',
+    effective_from: '2025-10-01',
+    source_citation: 'R.C. 2953.31-2953.61',
+    approved_by: null,
+  },
+  legal_validation_pending: true,
+  law_basis: 'Assessed under the law in force now.',
+  advisory: 'Decision support only.',
+  summary: { likely_eligible: 2, likely_ineligible: 2, needs_review: 0 },
+  charges: [
+    {
+      charge_id: 11,
+      statute: '2913.02',
+      degree: 'M1',
+      outcome: 'convicted',
+      missing_facts: [],
+      default: {
+        charge_id: 11,
+        scenario: 'default',
+        seal: {
+          remedy: 'seal',
+          outcome: 'likely_eligible',
+          earliest_date: '2016-01-15',
+          reasons: [
+            {
+              code: 'no_bar',
+              citation: 'R.C. 2953.32',
+              text: 'No modeled statutory bar was identified.',
+              decisive: true,
+            },
+          ],
+        },
+        expunge: {
+          remedy: 'expunge',
+          outcome: 'likely_eligible',
+          earliest_date: '2016-01-15',
+          reasons: [],
+        },
+      },
+    },
+    {
+      charge_id: 12,
+      statute: '4511.19',
+      degree: 'M1',
+      outcome: 'convicted',
+      missing_facts: [],
+      default: {
+        charge_id: 12,
+        scenario: 'default',
+        seal: {
+          remedy: 'seal',
+          outcome: 'likely_ineligible',
+          earliest_date: null,
+          reasons: [
+            {
+              code: 'excluded_traffic',
+              citation: 'R.C. 2953.32(A)(1)(a)',
+              text: 'Convictions under Chapter 4511 are excluded.',
+              decisive: true,
+            },
+          ],
+        },
+        expunge: {
+          remedy: 'expunge',
+          outcome: 'likely_ineligible',
+          earliest_date: null,
+          reasons: [],
+        },
+      },
+    },
+  ],
+}
+
+describe('SummaryStep eligibility results', () => {
+  it('shows a per-charge determination for each remedy', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={eligibility}
+        onHome={() => {}}
+      />,
+    )
+
+    // Each charge contributes a sealing and an expungement verdict, so the
+    // eligible charge produces two "No statutory bar" cells and the barred one
+    // two "Statutory bar" cells.
+    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Statutory bar').length).toBeGreaterThanOrEqual(2)
+
+    expect(screen.getByRole('columnheader', { name: 'Sealing' })).toBeTruthy()
+    expect(screen.getByRole('columnheader', { name: 'Expungement' })).toBeTruthy()
+  })
+
+  it('cites the rule behind a determination', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={eligibility}
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.getAllByText('R.C. 2953.32(A)(1)(a)').length).toBeGreaterThan(0)
+  })
+
+  it('says out loud that the ruleset is not attorney-approved', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={eligibility}
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/no recorded attorney/i)).toBeTruthy()
+  })
+
+  it('reports an engine failure without hiding the saved case', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={null}
+        eligibilityError="No usable ruleset with status='published'."
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/could not be evaluated/i)).toBeTruthy()
+    // The case itself is still on screen.
+    expect(screen.getByText('SYN-1001')).toBeTruthy()
+  })
+})

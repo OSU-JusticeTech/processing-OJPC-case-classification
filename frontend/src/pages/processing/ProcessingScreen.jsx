@@ -1,22 +1,46 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { searchAndStoreCase } from '../../api/processing.js'
+import { saveValidation, searchAndStoreCase } from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
+import { clearDocumentCache } from './documentCache.js'
+import ResultStep from './ResultStep.jsx'
+import SearchStep from './SearchStep.jsx'
+import SummaryStep from './SummaryStep.jsx'
+import ValidationStep from './ValidationStep.jsx'
 import './ProcessingScreen.css'
 
-/**
- * Case search: one case-number field and one button, nothing else.
- *
- * A successful search stores the case and hands off to Stored, which is the
- * page that browses results and shows the eligibility assessment. Keeping
- * results off this page means searching stays a single action with a single
- * outcome.
- */
+const STEP_SEARCH = 'search'
+const STEP_RESULT = 'result'
+const STEP_VALIDATE = 'validate'
+const STEP_SUMMARY = 'summary'
+
 export default function ProcessingScreen() {
+  const [step, setStep] = useState(STEP_SEARCH)
   const [caseNumber, setCaseNumber] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
-  const navigate = useNavigate()
+  const [notice, setNotice] = useState(null)
+  const [source, setSource] = useState(null)
+  const [caseRecord, setCaseRecord] = useState(null)
+  const [signature, setSignature] = useState(null)
+  // Determination returned by the validate call. Held here rather than fetched
+  // by the summary screen so what is displayed is the evaluation of exactly
+  // what the reviewer signed.
+  const [eligibility, setEligibility] = useState(null)
+  const [eligibilityError, setEligibilityError] = useState(null)
+
+  function resetToSearch() {
+    clearDocumentCache()
+    setStep(STEP_SEARCH)
+    setCaseNumber('')
+    setBusy(false)
+    setError(null)
+    setNotice(null)
+    setSource(null)
+    setCaseRecord(null)
+    setSignature(null)
+    setEligibility(null)
+    setEligibilityError(null)
+  }
 
   async function handleSearch(e) {
     e.preventDefault()
@@ -27,25 +51,74 @@ export default function ProcessingScreen() {
     }
 
     setError(null)
+    setNotice(null)
     setBusy(true)
     try {
       const result = await searchAndStoreCase(trimmed)
+      const status = result.search?.status
 
-      if (result.search?.status === 'not_found') {
+      if (status === 'not_found') {
         setError(`No case found on the Clerk site for ${trimmed}.`)
         return
       }
-      if (result.search?.status && result.search.status !== 'found') {
+      if (status && status !== 'found') {
         setError(
-          result.search.message ||
-            `Search returned status “${result.search.status}”.`,
+          result.search?.message ||
+            `Search returned status “${status}”.`,
         )
         return
       }
 
-      navigate('/stored', { state: { caseNumber: trimmed } })
+      const record = result.case || result.stored_cases?.[0]
+      if (!record) {
+        setError('Search completed but no case information was returned.')
+        return
+      }
+
+      setCaseRecord(record)
+      setSource(result.source || (result.was_already_stored ? 'database' : 'clerk'))
+      setNotice(
+        result.notice ||
+          (result.was_already_stored
+            ? `Loaded stored case ${trimmed}.`
+            : `${trimmed} was retrieved from the Clerk and stored.`),
+      )
+      setStep(STEP_RESULT)
     } catch (err) {
       setError(err.message || 'Search failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleConfirmed({
+    client,
+    case: caseFields,
+    charges,
+    facts,
+    signature: sig,
+  }) {
+    setBusy(true)
+    setError(null)
+    try {
+      // One request: save the validated fields and the reviewer-supplied facts,
+      // then run the rules engine against that saved state. The summary screen
+      // opens with the determination already in hand.
+      const saved = await saveValidation({
+        case_id: caseRecord.id,
+        client,
+        case: caseFields,
+        charges,
+        facts,
+        signed_by: sig?.signedBy,
+      })
+      setCaseRecord(saved.case || caseRecord)
+      setSignature(sig)
+      setEligibility(saved.eligibility || null)
+      setEligibilityError(saved.eligibility_error || null)
+      setStep(STEP_SUMMARY)
+    } catch (err) {
+      setError(err.message || 'Could not save validation.')
     } finally {
       setBusy(false)
     }
@@ -54,38 +127,52 @@ export default function ProcessingScreen() {
   return (
     <>
       <AppNav />
-      <main className="processing-page">
-        <p className="breadcrumb">Dashboard / Case Search</p>
-        <h1>Case Search</h1>
-
-        <section className="card">
-          <h2 className="card-title">Search or Retrieve a Case</h2>
-          <form className="search-form" onSubmit={handleSearch}>
-            <label htmlFor="case-number" className="field-label">
-              Case number
-            </label>
-            <div className="search-row">
-              <input
-                id="case-number"
-                type="text"
-                value={caseNumber}
-                onChange={(e) => setCaseNumber(e.target.value)}
-                placeholder="e.g. B 1700608"
-                autoComplete="off"
-                disabled={busy}
-              />
-              <button type="submit" className="button-primary" disabled={busy}>
-                {busy ? 'Working…' : 'Search'}
-              </button>
-            </div>
-          </form>
-          {error && (
-            <p className="banner banner--error" role="alert">
-              {error}
-            </p>
-          )}
-        </section>
-      </main>
+      {step === STEP_SEARCH && (
+        <SearchStep
+          caseNumber={caseNumber}
+          setCaseNumber={setCaseNumber}
+          busy={busy}
+          error={error}
+          onSearch={handleSearch}
+        />
+      )}
+      {step === STEP_RESULT && (
+        <ResultStep
+          caseRecord={caseRecord}
+          notice={notice}
+          source={source}
+          onBack={resetToSearch}
+          onValidate={() => {
+            setError(null)
+            setStep(STEP_VALIDATE)
+          }}
+        />
+      )}
+      {step === STEP_VALIDATE && (
+        <ValidationStep
+          caseRecord={caseRecord}
+          busy={busy}
+          error={error}
+          onBack={() => {
+            setError(null)
+            setStep(STEP_RESULT)
+          }}
+          onConfirmed={handleConfirmed}
+        />
+      )}
+      {step === STEP_SUMMARY && (
+        <SummaryStep
+          caseRecord={caseRecord}
+          signature={signature}
+          eligibility={eligibility}
+          eligibilityError={eligibilityError}
+          onEligibilityRefresh={(payload) => {
+            setEligibility(payload)
+            setEligibilityError(null)
+          }}
+          onHome={resetToSearch}
+        />
+      )}
     </>
   )
 }

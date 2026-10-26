@@ -1,0 +1,219 @@
+import { useState } from 'react'
+import { downloadCaseWorkbook } from '../../api/processing.js'
+import EligibilityPanel from './EligibilityPanel.jsx'
+
+function display(value) {
+  if (value === null || value === undefined || value === '') return '—'
+  return String(value)
+}
+
+/**
+ * Labels for evaluation_results.outcome, matching EligibilityPanel.
+ *
+ * The engine does not decide eligibility; it checks for a statutory bar and
+ * whether the waiting period has run. These labels say that, and leave the
+ * determination with the attorney.
+ */
+const OUTCOME_LABEL = {
+  likely_eligible: 'No statutory bar',
+  likely_ineligible: 'Statutory bar',
+  needs_review: 'Review required',
+}
+
+function Verdict({ result }) {
+  if (!result?.outcome) return <span className="field-value">—</span>
+  return (
+    <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
+      {OUTCOME_LABEL[result.outcome] || result.outcome}
+    </span>
+  )
+}
+
+export default function SummaryStep({
+  caseRecord,
+  signature,
+  eligibility = null,
+  eligibilityError = null,
+  onEligibilityRefresh = () => {},
+  onHome,
+}) {
+  const [downloadError, setDownloadError] = useState(null)
+  const [downloading, setDownloading] = useState(false)
+  const client = caseRecord?.client || {}
+  const charges = caseRecord?.charges || []
+  const isCivil =
+    caseRecord?.case_category === 'civil' || !caseRecord?.charges_applicable
+
+  // charge_id -> engine entry, so each table row shows the determination for
+  // that charge rather than a case-level summary.
+  const byCharge = new Map(
+    (eligibility?.charges || []).map((entry) => [entry.charge_id, entry]),
+  )
+
+  async function handleDownload() {
+    setDownloadError(null)
+    setDownloading(true)
+    try {
+      const { blob, filename } = await downloadCaseWorkbook({
+        caseId: caseRecord.id,
+        signedBy: signature?.signedBy,
+      })
+      const url = URL.createObjectURL(blob)
+      const anchor = document.createElement('a')
+      anchor.href = url
+      anchor.download = filename
+      document.body.appendChild(anchor)
+      anchor.click()
+      anchor.remove()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      setDownloadError(err.message || 'Download failed.')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <main className="processing-page">
+      <p className="breadcrumb">Dashboard / Case Search / Summary</p>
+      <h1>Case summary</h1>
+      <p className="page-intro">
+        Review the validated case information and provisional eligibility
+        results. Download the CHS workbook for the Submission workflow, or
+        return home to search another case.
+      </p>
+
+      {signature?.signedBy && (
+        <p className="banner banner--success" role="status">
+          Validated and signed by {signature.signedBy}
+          {signature.signedAt
+            ? ` on ${new Date(signature.signedAt).toLocaleString()}`
+            : ''}
+          .
+        </p>
+      )}
+
+      {downloadError && (
+        <p className="banner banner--error" role="alert">
+          {downloadError}
+        </p>
+      )}
+
+      <section className="card">
+        <h2 className="card-title">Client</h2>
+        <div className="client-info">
+          <SummaryField label="Name" value={client.full_name} />
+          <SummaryField label="Date of birth" value={client.date_of_birth} />
+          <SummaryField label="Aliases" value={client.aliases} />
+          <SummaryField label="Notes" value={client.notes} />
+        </div>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Case</h2>
+        <div className="client-info">
+          <SummaryField label="Case number" value={caseRecord?.case_number} />
+          <SummaryField label="Court" value={caseRecord?.court} />
+          <SummaryField label="Judge" value={caseRecord?.judge} />
+          <SummaryField label="Category" value={caseRecord?.case_category} />
+          <SummaryField label="Status" value={caseRecord?.status} />
+          <SummaryField label="Filed date" value={caseRecord?.filed_date} />
+          <SummaryField label="Case type" value={caseRecord?.case_type} />
+        </div>
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Charges, dispositions &amp; eligibility</h2>
+        {isCivil ? (
+          <p className="hint">
+            Civil case — no charge eligibility rows. Civil matters are not
+            treated as criminal convictions.
+          </p>
+        ) : charges.length === 0 ? (
+          <p className="hint">No charges recorded.</p>
+        ) : (
+          <table className="case-table">
+            <thead>
+              <tr>
+                <th>Count</th>
+                <th>Charge</th>
+                <th>Degree</th>
+                <th>Disposition</th>
+                <th>Date</th>
+                <th>Sealing</th>
+                <th>Expungement</th>
+              </tr>
+            </thead>
+            <tbody>
+              {charges.map((charge, index) => {
+                const entry = byCharge.get(charge.id)
+                // A charge the engine grouped under R.C. 2953.32(A)(3) has two
+                // readings; the table shows the default and the panel below
+                // shows both.
+                const result = entry?.default
+                return (
+                  <tr key={charge.id || index}>
+                    <td>{display(charge.count_number)}</td>
+                    <td>{display(charge.raw_offense_text)}</td>
+                    <td>{display(charge.degree)}</td>
+                    <td>{display(charge.disposition_raw || charge.outcome)}</td>
+                    <td>{display(charge.disposition_date)}</td>
+                    <td><Verdict result={result?.seal} /></td>
+                    <td><Verdict result={result?.expunge} /></td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+        )}
+        <p className="hint">
+          Outcomes come from the rules engine, evaluated against the
+          information signed above. The assessment below cites the rule behind
+          each one.
+        </p>
+      </section>
+
+      {eligibilityError && (
+        <p className="banner banner--error" role="alert">
+          The case was saved, but eligibility could not be evaluated:{' '}
+          {eligibilityError}
+        </p>
+      )}
+
+      {!isCivil && !eligibility && !eligibilityError && (
+        <p className="banner banner--warning" role="note">
+          No eligibility assessment was returned for this case.
+        </p>
+      )}
+
+      <EligibilityPanel
+        payload={eligibility}
+        onRefresh={onEligibilityRefresh}
+      />
+
+      <div className="action-row result-actions">
+        <button type="button" className="button-secondary" onClick={onHome}>
+          Home
+        </button>
+        <button
+          type="button"
+          className="button-primary"
+          disabled={downloading || !caseRecord?.id}
+          onClick={handleDownload}
+        >
+          {downloading ? 'Preparing…' : 'Download'}
+        </button>
+      </div>
+
+    </main>
+  )
+}
+
+function SummaryField({ label, value }) {
+  return (
+    <div>
+      <p className="field-label">{label}</p>
+      <p className="field-value">{display(value)}</p>
+    </div>
+  )
+}
