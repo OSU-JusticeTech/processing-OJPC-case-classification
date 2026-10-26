@@ -1,0 +1,221 @@
+"""Tests for migrating an already-built database up to the current schema.
+
+Synthetic data only. The "legacy" schema is produced by editing the canonical
+one, and every edit is asserted to have changed something, so these tests fail
+loudly if schema.sql moves rather than quietly testing nothing.
+"""
+
+from __future__ import annotations
+
+import sqlite3
+import sys
+from pathlib import Path
+
+import pytest
+
+SRC_DIR = Path(__file__).resolve().parents[1] / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from db import (  # noqa: E402
+    RULES_SCHEMA_PATH,
+    SCHEMA_PATH,
+    apply_rules_schema,
+    initialize_database,
+    migrate,
+)
+
+
+def _legacy_core_sql() -> str:
+    """schema.sql as it stood before charges.degree gained 'unclassified'."""
+    text = SCHEMA_PATH.read_text(encoding="utf-8")
+    legacy = text.replace("'unclassified','unknown'", "'unknown'")
+    assert legacy != text, "schema.sql no longer matches the pre-migration edit"
+    return legacy
+
+
+def _legacy_rules_sql() -> str:
+    """rules_schema.sql as it stood before offenses gained a degree."""
+    import re
+
+    text = RULES_SCHEMA_PATH.read_text(encoding="utf-8")
+    legacy = re.sub(
+        r"\n    degree      TEXT CHECK \(degree IN \([^)]*\)\),"
+        r"\n    degree_citation TEXT,[^\n]*",
+        "",
+        text,
+    )
+    assert legacy != text, "rules_schema.sql no longer matches the pre-migration edit"
+    assert "degree_citation" not in legacy
+    return legacy
+
+
+@pytest.fixture
+def legacy_db(tmp_path):
+    """A populated database built from the pre-migration schema."""
+    path = tmp_path / "legacy.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(_legacy_core_sql())
+    conn.executescript(_legacy_rules_sql())
+
+    client_id = conn.execute(
+        "INSERT INTO clients (full_name) VALUES ('Synthetic Client') RETURNING id"
+    ).fetchone()[0]
+    case_id = conn.execute(
+        """
+        INSERT INTO cases (client_id, court, case_number, status)
+        VALUES (?, 'Test Common Pleas', 'SYN-MIG-1', 'closed')
+        RETURNING id
+        """,
+        (client_id,),
+    ).fetchone()[0]
+    for count, (text, degree, outcome) in enumerate(
+        [
+            ("THEFT (synthetic)", "M1", "convicted"),
+            ("ROBBERY (synthetic)", None, "convicted"),
+            ("OVI (synthetic)", "M1", "dismissed"),
+        ],
+        start=1,
+    ):
+        conn.execute(
+            """
+            INSERT INTO charges (case_id, count_number, raw_offense_text, degree, outcome)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (case_id, count, text, degree, outcome),
+        )
+    conn.execute(
+        "INSERT INTO offenses (section, subsection, name) VALUES ('2911.01', '', 'Aggravated robbery')"
+    )
+    conn.commit()
+    yield conn
+    conn.close()
+
+
+def test_legacy_database_rejects_the_new_value(legacy_db):
+    """The starting condition these tests exist to fix."""
+    case_id = legacy_db.execute("SELECT id FROM cases LIMIT 1").fetchone()[0]
+    with pytest.raises(sqlite3.IntegrityError):
+        legacy_db.execute(
+            "INSERT INTO charges (case_id, raw_offense_text, degree) VALUES (?, 'x', 'unclassified')",
+            (case_id,),
+        )
+
+
+def test_migrate_reports_each_step(legacy_db):
+    applied = migrate(legacy_db)
+
+    assert "charges.degree accepts 'unclassified'" in applied
+    assert "offenses.degree added" in applied
+    assert "offenses.degree_citation added" in applied
+
+
+def test_migrate_preserves_every_row(legacy_db):
+    before = {
+        table: legacy_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        for table in ("clients", "cases", "charges", "offenses")
+    }
+    charges_before = legacy_db.execute(
+        "SELECT count_number, raw_offense_text, degree, outcome FROM charges ORDER BY count_number"
+    ).fetchall()
+
+    migrate(legacy_db)
+
+    after = {
+        table: legacy_db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+        for table in before
+    }
+    assert after == before
+    assert (
+        legacy_db.execute(
+            "SELECT count_number, raw_offense_text, degree, outcome FROM charges ORDER BY count_number"
+        ).fetchall()
+        == charges_before
+    )
+    # A NULL degree has to survive as NULL, not become a guess.
+    assert legacy_db.execute(
+        "SELECT degree FROM charges WHERE count_number = 2"
+    ).fetchone()[0] is None
+
+
+def test_migrate_restores_views_and_indexes(legacy_db):
+    views_before = sorted(
+        r[0] for r in legacy_db.execute("SELECT name FROM sqlite_master WHERE type='view'")
+    )
+
+    migrate(legacy_db)
+
+    views_after = sorted(
+        r[0] for r in legacy_db.execute("SELECT name FROM sqlite_master WHERE type='view'")
+    )
+    assert views_after == views_before
+    assert legacy_db.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='index' AND name='idx_charges_case'"
+    ).fetchone()
+    # Rebuilt views must still resolve against the replaced table.
+    legacy_db.execute("SELECT COUNT(*) FROM conviction_sheet").fetchone()
+    legacy_db.execute("SELECT COUNT(*) FROM review_queue").fetchone()
+
+
+def test_migrated_database_accepts_the_new_values(legacy_db):
+    migrate(legacy_db)
+
+    case_id = legacy_db.execute("SELECT id FROM cases LIMIT 1").fetchone()[0]
+    legacy_db.execute(
+        "INSERT INTO charges (case_id, raw_offense_text, degree) VALUES (?, 'MURDER', 'unclassified')",
+        (case_id,),
+    )
+    legacy_db.execute(
+        "UPDATE offenses SET degree = 'F1', degree_citation = 'R.C. 2911.01(C)'"
+    )
+    assert legacy_db.execute("SELECT degree FROM offenses").fetchone()[0] == "F1"
+
+
+def test_migrate_leaves_foreign_keys_intact(legacy_db):
+    migrate(legacy_db)
+    assert legacy_db.execute("PRAGMA foreign_key_check").fetchall() == []
+
+
+def test_migrate_is_idempotent(legacy_db):
+    assert migrate(legacy_db) != []
+    assert migrate(legacy_db) == []
+
+
+def test_migrate_on_a_current_database_does_nothing(tmp_path):
+    conn = initialize_database(tmp_path / "fresh.sqlite")
+    apply_rules_schema(conn)
+    try:
+        assert migrate(conn) == []
+    finally:
+        conn.close()
+
+
+def test_initialize_database_migrates_an_existing_file(legacy_db, tmp_path):
+    """Opening an old database is enough; nobody has to remember to migrate."""
+    legacy_db.commit()
+    path = legacy_db.execute("PRAGMA database_list").fetchone()[2]
+    legacy_db.close()
+
+    conn = initialize_database(path)
+    try:
+        case_id = conn.execute("SELECT id FROM cases LIMIT 1").fetchone()[0]
+        conn.execute(
+            "INSERT INTO charges (case_id, raw_offense_text, degree) VALUES (?, 'x', 'unclassified')",
+            (case_id,),
+        )
+        assert conn.execute("SELECT COUNT(*) FROM charges").fetchone()[0] == 4
+    finally:
+        conn.close()
+
+
+def test_migrate_without_the_rules_schema_still_fixes_core(tmp_path):
+    """A database that never had the rules tables layered on is not an error."""
+    path = tmp_path / "core-only.sqlite"
+    conn = sqlite3.connect(path)
+    conn.executescript(_legacy_core_sql())
+    conn.commit()
+    try:
+        applied = migrate(conn)
+        assert applied == ["charges.degree accepts 'unclassified'"]
+    finally:
+        conn.close()

@@ -173,6 +173,13 @@ def initialize_database(
                 "only local test data: delete the file and re-run to rebuild."
             )
         apply_schema(connection, schema_path=schema_path)
+    else:
+        # Already-initialized databases do not get the schema re-applied, so
+        # any constraint change since they were built has to be migrated in.
+        # No-op once current.
+        from .migrate import migrate  # local import: migrate reads schema.sql
+
+        migrate(connection, schema_path=schema_path)
     return connection
 
 

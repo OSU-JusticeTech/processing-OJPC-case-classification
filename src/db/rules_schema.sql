@@ -27,6 +27,20 @@ CREATE TABLE offenses (
     section     TEXT NOT NULL,                     -- TEXT so '2911.10' keeps its zero
     subsection  TEXT NOT NULL DEFAULT '',          -- '' = whole section
     name        TEXT NOT NULL,
+    -- The degree the statute itself fixes. Degree sets both the (A)(1)
+    -- exclusions and the (B)(1) waiting period, but the docket often prints
+    -- only an ORC code with no F/M token. The scraper is right to refuse to
+    -- infer one; this is where that inference belongs instead, as reviewable
+    -- data with a citation.
+    --   'varies'       statute turns on value, priors, or circumstances
+    --                  (theft, robbery by subsection). Never derive one.
+    --   'unclassified' statute carries no degree (murder, R.C. 2929.02).
+    --   NULL           not yet classified; behaves as today.
+    degree      TEXT CHECK (degree IN (
+                    'F1', 'F2', 'F3', 'F4', 'F5',
+                    'M1', 'M2', 'M3', 'M4', 'MM',
+                    'unclassified', 'varies')),
+    degree_citation TEXT,                          -- the division that sets it
     UNIQUE (section, subsection)
 ) STRICT;
 
