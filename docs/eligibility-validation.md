@@ -70,6 +70,59 @@ cites on the 15 fixed degrees, since a wrong one flips a verdict, and whether
 the deciding fact recorded for each `varies` statute is the one that actually
 governs in practice.
 
+## Four offence-of-violence flags the statute does not authorise
+
+Found by the golden suite, 2026-10-28. R.C. 2953.32(A)(1)(b) excludes a felony
+offence of violence, and R.C. 2901.01(A)(9)(a) is the closed list it means.
+Transcribed from codes.ohio.gov (effective 2023-10-03, HB 33 of the 135th GA),
+it names 35 sections. The ruleset flags **four sections that are not in it**:
+
+| Section | Offence | Effect of the wrong flag |
+|---|---|---|
+| 2903.34 | Patient abuse | F4, or F3 with a prior. Wrongly barred. |
+| 2907.12 | Repealed | No current text to check. See the repealed-section note. |
+| 2911.12 | Burglary | Only (A)(3) is affected: (A)(1) and (A)(2) are F2 and barred by (A)(1)(f) anyway. |
+| 2919.22 | Endangering children | (B)(2)-(B)(4) are felonies, so the flag decides those. |
+
+Nothing is flagged in the other direction: every one of the 35 enumerated
+sections does carry the flag, so no bar is being missed. The error is only
+over-barring, which is still the worse direction for a client, because the
+tool reports a permanent bar where the statute imposes none.
+
+**The flags have not been removed, deliberately.** Removing one asserts the
+opposite, that the offence is *not* one of violence, and R.C. 2901.01(A)(9)(c)
+can still catch any of these on the facts of the case: any non-traffic offence
+committed purposely or knowingly involving physical harm or a risk of serious
+physical harm. Burglary of an occupied structure, patient abuse and child
+endangering causing serious harm are each plausible there. So the honest
+engine answer is `needs_review`, not `False`, and reaching it means teaching
+the loader to respect `needs_fact_check` on `offense_of_violence` the way it
+already does on `sexually_oriented`. That is a legal-rule change and needs the
+law students and OJPC, not a unilateral edit.
+
+`tests/test_ruleset_against_statute.py` holds the enumeration and the four
+known exceptions, so no fifth can be added without the test failing. The set
+is only allowed to shrink.
+
+**For the law students:** confirm the four against R.C. 2901.01(A)(9)(a), and
+say for each whether (A)(9)(c) is expected to reach it in practice. If it is,
+these become `needs_fact_check` and we add the question to the intake screen.
+If it is not, the flag comes off.
+
+## An unresolved bar used to disappear behind a running clock
+
+Also found by the golden suite, same date, and now fixed. `_evaluate_remedy`
+returned `likely_ineligible` with only the blocking reasons attached, dropping
+every unresolved exclusion. So where a waiting period had not elapsed, an open
+legal question was reported on one remedy and silently vanished on the other.
+
+G-010 is the case: a third-degree felony on a record with exactly two
+felonies, where the two readings of (A)(1)(h) diverge. Sealing reported the
+divergence, because its clock had run. Expungement reported only "runs until
+2028-01-15" and never mentioned that the charge might be barred outright, so
+the date read as a promise the statute has not made. The verdict was right,
+the explanation was not, and the explanation is the part an attorney checks.
+
 ## Blocking questions
 
 ### 1. Offence classification — verified by exhaustion, one question left

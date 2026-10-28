@@ -1,0 +1,57 @@
+{
+  "id": "G-006",
+  "description": "Domestic violence at M4. Sealing is open, expungement is not. The pair with G-005 is the point: same statute, different degree, different answer on only one of the two remedies.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.32(A)(2)(a) puts a domestic violence conviction below M2 in the sealing-only category, so expungement is barred while sealing is not. OJPC confirmed only two sealing-only categories exist. Sealing then runs the ordinary misdemeanour period of one year from final discharge under (B)(1)(a), which expired on 2016-01-15. A fixture where both remedies agree could not catch a bug that applied a bar to the wrong remedy."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-006 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-006",
+      "charges": [
+        {
+          "key": "dv_m4",
+          "count_number": 1,
+          "raw_offense_text": "DOMESTIC VIOLENCE 2919-25 ORCN",
+          "statute": "2919-25",
+          "degree": "M4",
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "dv_m4", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "dv_m4": {
+      "degree": "M4",
+      "degree_source": "docket",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_eligible",
+        "earliest_date": "2016-01-15",
+        "reason_codes": ["no_modeled_bar"],
+        "reason_codes_absent": [
+          "sealing_only_category",
+          "domestic_violence_degree_excluded"
+        ],
+        "citations": ["R.C. 2953.32"]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": ["sealing_only_category"],
+        "citations": ["R.C. 2953.32(A)(2)"]
+      }
+    }
+  }
+}

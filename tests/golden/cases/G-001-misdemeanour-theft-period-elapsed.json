@@ -1,0 +1,53 @@
+{
+  "id": "G-001",
+  "description": "A single M1 theft conviction, discharged long ago, nothing outstanding. The simplest case the tool can answer, and the one that proves it will answer at all.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.32(A)(1) catches none of: a named traffic chapter, an F1/F2, a third-degree felony count, theft in office, a felony offence of violence, a registrable sex offence, a victim under 13, or domestic violence. So no statutory bar. (B)(1)(a) sets 12 months from final discharge for a misdemeanour, which ran out on 2016-01-15, well before the assessment date."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-001 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-001",
+      "charges": [
+        {
+          "key": "theft",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "theft", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "theft": {
+      "degree": "M1",
+      "degree_source": "docket",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_eligible",
+        "earliest_date": "2016-01-15",
+        "reason_codes": ["no_modeled_bar"],
+        "citations": ["R.C. 2953.32"]
+      },
+      "expunge": {
+        "outcome": "likely_eligible",
+        "earliest_date": "2016-01-15",
+        "reason_codes": ["no_modeled_bar"],
+        "citations": ["R.C. 2953.32"]
+      }
+    }
+  }
+}

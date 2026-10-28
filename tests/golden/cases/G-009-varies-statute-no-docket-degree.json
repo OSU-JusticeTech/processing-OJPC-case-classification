@@ -1,0 +1,49 @@
+{
+  "id": "G-009",
+  "description": "Theft with no degree on the docket. The statute derives its degree from the value, so the tool cannot supply one and must say which fact would settle it.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2913.02(B) sets theft at M1 under $1,000 and escalates with the value of the property, so the section fixes no single degree. Degree drives both the exclusions in R.C. 2953.32(A)(1) and the waiting period in (B)(1), so with no degree the only honest answer is review required. It must NOT fall back to the M1 floor: that would understate the waiting period and could report someone eligible years early. The expectation here is that the engine refuses to derive a degree and names the deciding fact instead."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-009 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-009",
+      "charges": [
+        {
+          "key": "theft_no_degree",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": null,
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "theft_no_degree", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "theft_no_degree": {
+      "degree": null,
+      "degree_source": "ruleset_varies",
+      "missing_facts": ["degree"],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": null
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": null
+      }
+    }
+  }
+}

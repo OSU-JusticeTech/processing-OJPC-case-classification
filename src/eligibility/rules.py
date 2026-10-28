@@ -654,10 +654,20 @@ def _evaluate_remedy(
         blockers.extend(wp_reasons)
 
     if blockers:
+        # The blocker settles that the remedy is not available now, so the
+        # verdict stands. The unresolved questions still have to be carried
+        # into the explanation: they were being dropped here, which meant an
+        # open question reported on one remedy vanished on the other whenever
+        # that remedy's clock happened to still be running. A reviewer saw
+        # "runs until 2028-01-15" and was never told that R.C. 2953.32(A)(1)(h)
+        # might bar the charge outright, so the date read as a promise.
+        #
+        # The date is still shown, because it is the earliest the remedy could
+        # become available, but it is now shown next to what might prevent it.
         return RemedyResult(
             remedy=remedy,
             outcome=Outcome.LIKELY_INELIGIBLE,
-            reasons=blockers,
+            reasons=blockers + unknown_exclusions,
             earliest_date=earliest,
             waiting_period_citation=wp_citation,
         )
