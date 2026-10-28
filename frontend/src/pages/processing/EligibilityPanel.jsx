@@ -18,9 +18,23 @@ const OUTCOME_LABEL = {
   needs_review: 'Review required',
 }
 
+/*
+ * A pending waiting period and a permanent bar share the likely_ineligible
+ * value, and calling both a statutory bar is wrong in the direction that does
+ * damage: it reads as "can never apply" when the answer is "not yet". The
+ * earliest date separates them, because the engine computes one only where
+ * nothing bars the remedy outright. Mirrors outcome_label in src/chs_export.py.
+ */
+export function outcomeLabel(outcome, earliestDate) {
+  if (outcome === 'likely_ineligible' && earliestDate) return 'Not yet eligible'
+  return OUTCOME_LABEL[outcome] || outcome
+}
+
+// Tiles count the raw outcome enum, so this one bucket holds both a permanent
+// bar and a waiting period that has not run. The label has to cover both.
 const SUMMARY_LABEL = {
   likely_eligible: 'No statutory bar',
-  likely_ineligible: 'Statutory bar',
+  likely_ineligible: 'Barred or not yet eligible',
   needs_review: 'Review required',
 }
 
@@ -47,7 +61,7 @@ const FACT_PROMPTS = {
 }
 
 function Outcome({ result }) {
-  const label = OUTCOME_LABEL[result.outcome] || result.outcome
+  const label = outcomeLabel(result.outcome, result.earliest_date)
   return (
     <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
       {label}
@@ -194,10 +208,30 @@ function ChargeCard({ entry, onResolved, disabled }) {
           <p className="charge-statute">
             R.C. {entry.statute || '—'}
             {entry.degree ? ` · ${entry.degree}` : ''}
+            {entry.degree && entry.degree_source !== 'docket' && (
+              <span className="degree-source"> (from statute)</span>
+            )}
           </p>
           <p className="charge-meta">
             Charge {entry.charge_id} · Disposition: {entry.outcome}
           </p>
+          {/*
+            Where the docket printed no degree, say what the statute does about
+            it rather than leaving the reviewer with a bare blank. 'varies'
+            carries the fact that decides the degree, which is the research
+            that makes the gap actionable.
+          */}
+          {entry.degree_note && (
+            <p className="degree-note">
+              {entry.degree_source === 'ruleset_varies'
+                ? 'The statute derives the degree: '
+                : ''}
+              {entry.degree_note}
+              {entry.degree_citation && (
+                <span className="reason-citation"> {entry.degree_citation}</span>
+              )}
+            </p>
+          )}
         </div>
       </div>
 

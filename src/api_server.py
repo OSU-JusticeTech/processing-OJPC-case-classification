@@ -204,6 +204,30 @@ def _client_for_case(connection: sqlite3.Connection, case_id: int) -> int:
     return int(row[0])
 
 
+def _client_for_charge(connection: sqlite3.Connection, charge_id: int) -> int:
+    """The client who owns the case this charge sits on.
+
+    Same reasoning as _client_for_case, one level down. A reviewer answering
+    "was the victim under 13?" on a stored case is answering it about that
+    case's client, who is usually not the session's demo client. Recording the
+    answer against the session client would be worse than the 404 it currently
+    raises: the fact would land on a client row the engine never reads for this
+    charge, so the question would come back unanswered with no sign that
+    anything went wrong.
+    """
+    row = connection.execute(
+        """
+        SELECT ca.client_id FROM charges ch
+        JOIN cases ca ON ca.id = ch.case_id
+        WHERE ch.id = ?
+        """,
+        (charge_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No charge {charge_id}.")
+    return int(row[0])
+
+
 def _check_fact(
     connection: sqlite3.Connection,
     client_id: int,
@@ -404,6 +428,12 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     answer's provenance recorded.
     """
     connection, client_id = _require_db()
+
+    # The fact belongs to whoever owns the charge, and so does the
+    # re-evaluation. A client-level fact (no charge_id) has nothing to resolve
+    # against, so it stays with the session client.
+    if body.charge_id is not None:
+        client_id = _client_for_charge(connection, body.charge_id)
 
     _check_fact(connection, client_id, body)
     _insert_fact(connection, client_id, body, body.recorded_by)

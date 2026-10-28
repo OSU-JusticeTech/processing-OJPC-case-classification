@@ -129,6 +129,61 @@ def test_eligibility_reports_gaps_then_resolves_them(client):
     assert entry["default"]["expunge"]["outcome"] == "likely_eligible"
 
 
+def test_a_fact_records_against_the_charges_own_client(client):
+    """Answering a question on a stored case must not need the session client.
+
+    Every seeded case belongs to a client other than the one
+    ensure_demo_client returns, so this is the normal path and not an edge
+    case. It used to 404 ("No charge N for this client"), which left the
+    reviewer pressing No with nothing happening. Recording the fact against
+    the session client instead would be worse: the answer would land on a
+    client row the engine never reads for this charge, so the question would
+    come back unanswered with nothing to show it had been saved.
+    """
+    import api_server
+
+    connection = api_server._connection
+    other_client = int(
+        connection.execute(
+            "INSERT INTO clients (full_name) VALUES ('Not The Session Client') "
+            "RETURNING id"
+        ).fetchone()[0]
+    )
+    assert other_client != api_server._client_id
+
+    charge_id = _seed_charge(
+        connection,
+        other_client,
+        case_number="B-OTHER-1",
+        statute="2913-02",
+        degree="M1",
+        discharge="2015-01-15",
+    )
+    connection.commit()
+
+    response = client.post(
+        "/api/processing/facts",
+        json={
+            "fact_name": "victim_under_13",
+            "value": "false",
+            "charge_id": charge_id,
+        },
+    )
+    assert response.status_code == 200, response.text
+
+    payload = response.json()
+    # The re-evaluation comes back for the owning client, not the session one.
+    assert payload["client_id"] == other_client
+    entry = next(e for e in payload["charges"] if e["charge_id"] == charge_id)
+    assert "victim_under_13" not in {g["field"] for g in entry["missing_facts"]}
+
+    stored = connection.execute(
+        "SELECT client_id FROM facts WHERE charge_id = ? AND fact_name = ?",
+        (charge_id, "victim_under_13"),
+    ).fetchone()
+    assert stored is not None and int(stored[0]) == other_client
+
+
 def test_every_reason_carries_a_citation(client):
     import api_server
 

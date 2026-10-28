@@ -31,6 +31,25 @@ OUTCOME_TEXT = {
     "needs_review": "Review required",
 }
 
+# A pending waiting period and a permanent bar are both 'likely_ineligible',
+# and calling both of them a statutory bar is wrong in the one direction that
+# matters: it reads as "this person can never apply" when the answer is "not
+# yet". An earliest date is what separates them, because the engine only
+# computes one where nothing bars the remedy outright.
+NOT_YET_ELIGIBLE_TEXT = "Not yet eligible"
+
+
+def outcome_label(outcome: str | None, earliest_date: str | None = None) -> str:
+    """The reviewer-facing words for one determination.
+
+    Mirrors OUTCOME_LABEL in frontend/src/pages/processing/EligibilityPanel.jsx.
+    Changing one without the other makes the workbook and the screen disagree
+    about the same evaluation.
+    """
+    if outcome == "likely_ineligible" and earliest_date:
+        return NOT_YET_ELIGIBLE_TEXT
+    return OUTCOME_TEXT.get(outcome or "", outcome or "")
+
 
 def _determination_text(entry: dict[str, Any] | None) -> str:
     """The engine's determination for one charge, both remedies, with citations.
@@ -48,7 +67,7 @@ def _determination_text(entry: dict[str, Any] | None) -> str:
         result = entry.get(remedy)
         if not result:
             continue
-        text = OUTCOME_TEXT.get(result.get("outcome"), result.get("outcome") or "")
+        text = outcome_label(result.get("outcome"), result.get("earliest_date"))
         if result.get("earliest_date"):
             text += f" (earliest {result['earliest_date']})"
         citations = result.get("citations") or []

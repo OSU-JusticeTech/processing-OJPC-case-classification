@@ -1,30 +1,22 @@
 import { useState } from 'react'
 import { downloadCaseWorkbook } from '../../api/processing.js'
-import EligibilityPanel from './EligibilityPanel.jsx'
+import EligibilityPanel, { outcomeLabel } from './EligibilityPanel.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
   return String(value)
 }
 
-/**
- * Labels for evaluation_results.outcome, matching EligibilityPanel.
- *
- * The engine does not decide eligibility; it checks for a statutory bar and
- * whether the waiting period has run. These labels say that, and leave the
- * determination with the attorney.
+/*
+ * Labels come from EligibilityPanel rather than a second copy here. They used
+ * to be duplicated, which is how the two screens could drift on what the same
+ * outcome is called.
  */
-const OUTCOME_LABEL = {
-  likely_eligible: 'No statutory bar',
-  likely_ineligible: 'Statutory bar',
-  needs_review: 'Review required',
-}
-
 function Verdict({ result }) {
   if (!result?.outcome) return <span className="field-value">—</span>
   return (
     <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
-      {OUTCOME_LABEL[result.outcome] || result.outcome}
+      {outcomeLabel(result.outcome, result.earliest_date)}
     </span>
   )
 }

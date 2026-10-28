@@ -108,6 +108,20 @@
   color: var(--color-text-muted);
 }
 
+/* A degree taken from the statute rather than printed on the docket. An
+   attorney checking the work has to be able to tell the two apart. */
+.degree-source {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.degree-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
 .remedy-grid,
 .scenario-grid {
   display: grid;
