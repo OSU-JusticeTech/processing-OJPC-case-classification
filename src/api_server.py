@@ -9,6 +9,7 @@ The React frontend proxies /api/processing/* here during development.
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 import sys
@@ -28,6 +29,7 @@ if str(_SRC) not in sys.path:
 
 from db.connection import DEFAULT_DB_PATH  # noqa: E402
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client  # noqa: E402
+from eligibility import rules_admin  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
 from processing_workflow import (  # noqa: E402
     export_case_chs_xlsx,
@@ -177,6 +179,59 @@ class FactRequest(BaseModel):
     status: str = Field("staff_confirmed")
     source_note: str | None = None
     recorded_by: str = Field("ui")
+
+
+class DraftRequest(BaseModel):
+    """Start an editable draft from an existing ruleset."""
+
+    source_version: str = Field(..., min_length=1)
+    new_version: str = Field(..., min_length=1)
+    effective_from: str = Field(..., min_length=1)
+    source_citation: str | None = None
+    notes: str | None = None
+
+
+class RulesetMetaRequest(BaseModel):
+    """A draft's own fields. Only the ones sent are changed."""
+
+    effective_from: str | None = None
+    source_citation: str | None = None
+    notes: str | None = None
+
+
+class DegreeRequest(BaseModel):
+    """The degree a draft assigns one statute.
+
+    `degree=None` is a real value meaning the statute has not been read yet,
+    which is not the same as 'unclassified' (read, and fixes no degree). So it
+    cannot be distinguished from an omitted field, and the UI always sends it.
+    """
+
+    section: str = Field(..., min_length=1)
+    subsection: str = ""
+    degree: str | None = None
+    degree_citation: str | None = None
+    degree_note: str | None = None
+    edited_by: str = Field("ui")
+
+
+class FlagRequest(BaseModel):
+    """One statute-identity flag on a draft. `present=False` removes it."""
+
+    section: str = Field(..., min_length=1)
+    subsection: str = ""
+    flag: str = Field(..., min_length=1)
+    present: bool = True
+    needs_fact_check: bool = False
+    note: str | None = None
+
+
+class WaitingPeriodRequest(BaseModel):
+    remedy: str = Field(..., min_length=1)
+    level: str = Field(..., min_length=1)
+    months: int = Field(..., ge=0)
+    measured_from: str = Field("discharge")
+    citation: str | None = None
 
 
 def _require_db() -> tuple[sqlite3.Connection, int]:
@@ -620,5 +675,156 @@ def export_case(body: ExportRequest) -> Response:
         media_type=(
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
         ),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Law rules: read any ruleset, edit a draft, export the seed file to commit.
+# See eligibility/rules_admin.py for why only a draft is writable.
+# ---------------------------------------------------------------------------
+
+
+def _admin_error(exc: rules_admin.RulesetAdminError) -> HTTPException:
+    """400 for a malformed request, 409 for a target that is not writable.
+
+    The distinction matters to the UI: a 400 means fix the input, and a 409
+    means the ruleset itself is the problem and the remedy is to start a draft.
+    """
+    status = 409 if isinstance(exc, rules_admin.RulesetNotEditable) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@app.get("/api/processing/rulesets")
+def list_rulesets() -> dict[str, Any]:
+    connection, _ = _require_db()
+    return {
+        "rulesets": rules_admin.list_rulesets(connection),
+        "degrees": list(rules_admin.DEGREES),
+        "flags": list(rules_admin.FLAGS),
+        "remedies": list(rules_admin.REMEDIES),
+        "levels": list(rules_admin.LEVELS),
+        "measured_from": list(rules_admin.MEASURED_FROM),
+    }
+
+
+@app.get("/api/processing/rulesets/{version}")
+def get_ruleset(version: str) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.ruleset_detail(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.post("/api/processing/rulesets")
+def create_ruleset_draft(body: DraftRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.create_draft(
+            connection,
+            source_version=body.source_version,
+            new_version=body.new_version,
+            effective_from=body.effective_from,
+            source_citation=body.source_citation,
+            notes=body.notes,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.patch("/api/processing/rulesets/{version}")
+def patch_ruleset_meta(version: str, body: RulesetMetaRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.update_ruleset_meta(
+            connection,
+            version=version,
+            effective_from=body.effective_from,
+            source_citation=body.source_citation,
+            notes=body.notes,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.delete("/api/processing/rulesets/{version}")
+def delete_ruleset_draft(version: str) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        rules_admin.discard_draft(connection, version=version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+    return {"discarded": version}
+
+
+@app.put("/api/processing/rulesets/{version}/degree")
+def put_offense_degree(version: str, body: DegreeRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_offense_degree(
+            connection,
+            version=version,
+            section=body.section,
+            subsection=body.subsection,
+            degree=body.degree,
+            degree_citation=body.degree_citation,
+            degree_note=body.degree_note,
+            edited_by=body.edited_by,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.put("/api/processing/rulesets/{version}/flag")
+def put_offense_flag(version: str, body: FlagRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_offense_flag(
+            connection,
+            version=version,
+            section=body.section,
+            subsection=body.subsection,
+            flag=body.flag,
+            present=body.present,
+            needs_fact_check=body.needs_fact_check,
+            note=body.note,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.put("/api/processing/rulesets/{version}/waiting-period")
+def put_waiting_period(
+    version: str, body: WaitingPeriodRequest
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_waiting_period(
+            connection,
+            version=version,
+            remedy=body.remedy,
+            level=body.level,
+            months=body.months,
+            measured_from=body.measured_from,
+            citation=body.citation,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.get("/api/processing/rulesets/{version}/export")
+def export_ruleset_seed(version: str) -> Response:
+    """The seed JSON to commit. This file, not the browser, is the audit trail."""
+    connection, _ = _require_db()
+    try:
+        seed = rules_admin.export_seed(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+    filename = f"ruleset_{version.replace('-', '_').replace('.', '_')}.json"
+    return Response(
+        content=json.dumps(seed, indent=1, ensure_ascii=False) + "\n",
+        media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )

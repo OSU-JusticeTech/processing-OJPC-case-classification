@@ -25,6 +25,9 @@ export default function AppNav() {
           <NavLink to="/stored" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Stored
           </NavLink>
+          <NavLink to="/laws" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+            Law Rules
+          </NavLink>
           <NavLink to="/upload" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Upload Spreadsheet
           </NavLink>

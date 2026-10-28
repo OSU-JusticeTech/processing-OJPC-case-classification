@@ -211,6 +211,36 @@ def migrate(
             connection.execute("ALTER TABLE offenses ADD COLUMN degree_note TEXT")
             applied.append("offenses.degree_note added")
 
+    # 3. Per-ruleset degrees, so the law-rules screen can edit a draft without
+    #    moving the degree the live ruleset uses. A whole new table rather than
+    #    a column, for the reasons in rules_schema.sql.
+    #
+    #    Restated here rather than read out of rules_schema.sql because
+    #    apply_rules_schema runs only when the rules tables are absent
+    #    altogether, so a database that already has them would never see a new
+    #    table from that file.
+    if _table_exists(connection, "rulesets") and not _table_exists(
+        connection, "ruleset_offense_degrees"
+    ):
+        connection.execute(
+            """
+            CREATE TABLE ruleset_offense_degrees (
+                ruleset_id  INTEGER NOT NULL REFERENCES rulesets(id),
+                offense_id  INTEGER NOT NULL REFERENCES offenses(id),
+                degree      TEXT CHECK (degree IN (
+                                'F1', 'F2', 'F3', 'F4', 'F5',
+                                'M1', 'M2', 'M3', 'M4', 'MM',
+                                'unclassified', 'varies')),
+                degree_citation TEXT,
+                degree_note TEXT,
+                edited_by   TEXT NOT NULL,
+                edited_at   TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (ruleset_id, offense_id)
+            ) STRICT
+            """
+        )
+        applied.append("ruleset_offense_degrees added")
+
     if applied:
         connection.commit()
     return applied

@@ -219,3 +219,69 @@ def test_migrate_without_the_rules_schema_still_fixes_core(tmp_path):
         assert applied == ["charges.degree accepts 'unclassified'"]
     finally:
         conn.close()
+
+
+def test_migrate_adds_per_ruleset_degrees_to_a_database_that_predates_them(
+    tmp_path,
+):
+    """A new rules *table* reaches an existing database only through migrate.
+
+    apply_rules_schema runs the whole script and so only runs when the rules
+    tables are absent altogether. Without this step, the law-rules screen would
+    work on a freshly built database and fail on every database that already
+    existed, which is the harder failure to notice.
+    """
+    conn = initialize_database(tmp_path / "pre-degrees.sqlite")
+    apply_rules_schema(conn)
+    try:
+        conn.execute("DROP TABLE ruleset_offense_degrees")
+        conn.commit()
+        assert migrate(conn) == ["ruleset_offense_degrees added"]
+        assert migrate(conn) == []
+
+        # Usable, not merely present: the CHECK and the composite key are what
+        # keep a draft's degree edits one-per-statute and inside the vocabulary.
+        ruleset_id = int(
+            conn.execute(
+                """
+                INSERT INTO rulesets (version, effective_from, source_citation)
+                VALUES ('t', '2026-01-01', 'R.C. 2953.32') RETURNING id
+                """
+            ).fetchone()[0]
+        )
+        offense_id = int(
+            conn.execute(
+                """
+                INSERT INTO offenses (section, subsection, name)
+                VALUES ('2913.02', '', 'Theft') RETURNING id
+                """
+            ).fetchone()[0]
+        )
+        conn.execute(
+            """
+            INSERT INTO ruleset_offense_degrees
+                (ruleset_id, offense_id, degree, edited_by)
+            VALUES (?, ?, 'F5', 'test')
+            """,
+            (ruleset_id, offense_id),
+        )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """
+                INSERT INTO ruleset_offense_degrees
+                    (ruleset_id, offense_id, degree, edited_by)
+                VALUES (?, ?, 'F4', 'test')
+                """,
+                (ruleset_id, offense_id),
+            )
+        with pytest.raises(sqlite3.IntegrityError):
+            conn.execute(
+                """
+                INSERT INTO ruleset_offense_degrees
+                    (ruleset_id, offense_id, degree, edited_by)
+                VALUES (?, ?, 'felony-5', 'test')
+                """,
+                (ruleset_id, offense_id + 1),
+            )
+    finally:
+        conn.close()

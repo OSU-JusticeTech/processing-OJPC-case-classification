@@ -70,6 +70,33 @@ CREATE TABLE offense_flags (
     PRIMARY KEY (ruleset_id, offense_id, flag)
 ) STRICT;
 
+-- The degree one ruleset assigns a statute, where it departs from the shared
+-- offenses.degree above.
+--
+-- Two reasons this is not just a column on `offenses`. First, a degree can
+-- genuinely change between rulesets: the legislature re-grades offences, which
+-- is already why flags are per-ruleset. Second, and the reason it exists now,
+-- `offenses` rows are shared by every ruleset, so writing a draft's edit there
+-- would change the degree the live ruleset uses the moment someone typed into
+-- a draft. A draft must not be able to move an answer an attorney is reading.
+--
+-- Only drafts carry rows today. eligibility.rules_admin.export_seed is what
+-- consumes them, writing them into the seed JSON that gets committed; a reseed
+-- then lands them on `offenses` in the ordinary way.
+CREATE TABLE ruleset_offense_degrees (
+    ruleset_id  INTEGER NOT NULL REFERENCES rulesets(id),
+    offense_id  INTEGER NOT NULL REFERENCES offenses(id),
+    degree      TEXT CHECK (degree IN (
+                    'F1', 'F2', 'F3', 'F4', 'F5',
+                    'M1', 'M2', 'M3', 'M4', 'MM',
+                    'unclassified', 'varies')),
+    degree_citation TEXT,
+    degree_note TEXT,
+    edited_by   TEXT NOT NULL,
+    edited_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (ruleset_id, offense_id)
+) STRICT;
+
 CREATE TABLE waiting_periods (
     ruleset_id  INTEGER NOT NULL REFERENCES rulesets(id),
     remedy      TEXT NOT NULL CHECK (remedy IN ('seal', 'expunge')),

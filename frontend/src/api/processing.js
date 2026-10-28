@@ -1,6 +1,13 @@
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
-async function readError(response) {
+/**
+ * Pull a readable message out of a failed response.
+ *
+ * Exported because the law-rules endpoints answer with the same FastAPI error
+ * shapes, and a second copy of this would drift the moment one of them started
+ * returning a different field.
+ */
+export async function readError(response) {
   const error = await response.json().catch(() => null)
   if (typeof error?.detail === 'string') return error.detail
   if (Array.isArray(error?.detail)) {
