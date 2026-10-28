@@ -41,6 +41,12 @@ CREATE TABLE offenses (
                     'M1', 'M2', 'M3', 'M4', 'MM',
                     'unclassified', 'varies')),
     degree_citation TEXT,                          -- the division that sets it
+    -- Why a 'varies' statute varies: the fact the division turns on, e.g.
+    -- property value, victim's occupation, a prior conviction. This is the
+    -- actionable half of the research. Knowing a degree cannot be derived is
+    -- only useful alongside what a reviewer would have to go and find out, and
+    -- most of Title 29 derives degree from case facts rather than fixing one.
+    degree_note TEXT,
     UNIQUE (section, subsection)
 ) STRICT;
 

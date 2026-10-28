@@ -185,6 +185,7 @@ def evaluate_client(
             # 'ruleset' means the degree came from the statute, not the docket.
             "degree_source": inputs.degree_source,
             "degree_citation": inputs.degree_citation,
+            "degree_note": inputs.degree_note,
             "outcome": inputs.outcome,
             "missing_facts": [m.as_dict() for m in inputs.missing()],
             "default": default.as_dict(),

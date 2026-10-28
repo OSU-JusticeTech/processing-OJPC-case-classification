@@ -224,6 +224,7 @@ def _load_offenses_and_periods(
         # positively determined to fix no degree. Only the latter is written.
         degree = offense.get("degree")
         degree_citation = offense.get("degree_citation")
+        degree_note = offense.get("degree_note")
         row = connection.execute(
             "SELECT id FROM offenses WHERE section = ? AND subsection = ?",
             (section, subsection),
@@ -232,10 +233,18 @@ def _load_offenses_and_periods(
             offense_id = int(
                 connection.execute(
                     """
-                    INSERT INTO offenses (section, subsection, name, degree, degree_citation)
-                    VALUES (?, ?, ?, ?, ?) RETURNING id
+                    INSERT INTO offenses
+                        (section, subsection, name, degree, degree_citation, degree_note)
+                    VALUES (?, ?, ?, ?, ?, ?) RETURNING id
                     """,
-                    (section, subsection, offense["name"], degree, degree_citation),
+                    (
+                        section,
+                        subsection,
+                        offense["name"],
+                        degree,
+                        degree_citation,
+                        degree_note,
+                    ),
                 ).fetchone()[0]
             )
         else:
@@ -246,9 +255,19 @@ def _load_offenses_and_periods(
             # would silently undo the research when an older seed is replayed.
             if degree is not None:
                 connection.execute(
-                    "UPDATE offenses SET degree = ?, degree_citation = ? WHERE id = ?",
-                    (degree, degree_citation, offense_id),
+                    """
+                    UPDATE offenses
+                    SET degree = ?, degree_citation = ?, degree_note = ?
+                    WHERE id = ?
+                    """,
+                    (degree, degree_citation, degree_note, offense_id),
                 )
+            # A name correction has to reach a row that already exists, since
+            # offence rows are shared across rulesets and are never re-inserted.
+            connection.execute(
+                "UPDATE offenses SET name = ? WHERE id = ?",
+                (offense["name"], offense_id),
+            )
 
         for flag, meta in offense.get("flags", {}).items():
             connection.execute(

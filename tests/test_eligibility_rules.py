@@ -1017,8 +1017,68 @@ def test_a_statute_that_varies_is_never_derived(db):
 
     inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
     assert inputs.degree_raw is None
+    assert inputs.felony_degree is None and inputs.misdemeanor_degree is None
+    # Read-and-varies is reported as such, which is not the same as a statute
+    # nobody has read: that one leaves source and citation None. The reviewer
+    # gets told which fact would settle the degree rather than just that one
+    # is missing.
+    assert inputs.degree_source == "ruleset_varies"
+    assert inputs.degree_citation == "R.C. 2913.02(B)"
+    gaps = {gap.field: gap for gap in inputs.missing()}
+    assert "degree" in gaps
+    assert "value of the property" in gaps["degree"].prompt
+
+
+def test_an_unread_statute_is_distinguishable_from_one_that_varies(db):
+    """Nobody-read-it and read-and-it-derives must not look the same.
+
+    Both leave degree unknown, but only one of them can tell a reviewer what
+    to go and find. Collapsing them would throw away the research.
+    """
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-UNREAD",
+        statute="9999-99",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw is None
     assert inputs.degree_source is None
-    assert "degree" in {gap.field for gap in inputs.missing()}
+    assert inputs.degree_note is None
+    gaps = {gap.field: gap for gap in inputs.missing()}
+    assert "degree" in gaps
+    assert "The statute derives it" not in gaps["degree"].prompt
+
+
+def test_a_newly_classified_statute_supplies_its_degree(db):
+    """Burglary (A)(1) is F2 under R.C. 2911.12(D), so the docket need not say so.
+
+    Guards the statutory read: the ruleset now classifies every section it
+    carries, and a charge whose docket omitted the degree is assessable from
+    the statute alone.
+    """
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-BURGLARY",
+        statute="2911-12A1",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw == "F2"
+    assert inputs.felony_degree == 2
+    assert inputs.degree_source == "ruleset"
+    assert inputs.degree_citation == "R.C. 2911.12(D)"
+    assert "degree" not in {gap.field for gap in inputs.missing()}
 
 
 def test_docket_degree_beats_the_statutory_one(db):

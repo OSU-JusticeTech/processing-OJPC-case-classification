@@ -207,6 +207,9 @@ def migrate(
                 "ALTER TABLE offenses ADD COLUMN degree_citation TEXT"
             )
             applied.append("offenses.degree_citation added")
+        if "degree_note" not in existing:
+            connection.execute("ALTER TABLE offenses ADD COLUMN degree_note TEXT")
+            applied.append("offenses.degree_note added")
 
     if applied:
         connection.commit()

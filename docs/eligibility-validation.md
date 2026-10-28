@@ -24,6 +24,52 @@ The seed JSON is the audit trail: when a statute changes, its git diff shows
 exactly which classifications and periods moved, and the golden suite then
 shows which cases that affected.
 
+## Degree is now read for every statute in the ruleset
+
+All 96 offence rows have been read against the current text on codes.ohio.gov,
+with the division that sets the degree recorded in `offenses.degree_citation`
+and, where the degree is derived, the deciding fact in `offenses.degree_note`.
+
+| Result | Rows |
+|---|---|
+| A fixed degree the engine can use | 15 |
+| `varies` — statute derives degree from case facts | 74 |
+| `unclassified` — statute carries no degree | 2 |
+| Unreadable (repealed section) | 1 |
+
+**The headline is that `varies` dominates, 74 rows against 15.** Most of Title 29
+does not fix a degree; it derives one from property value, the victim's
+occupation, a prior conviction, or drug quantity. So classifying offences was
+never going to make the engine decide on its own, and the useful output is not
+the degree but **which fact a reviewer has to go and find**. That is what
+`degree_note` holds, and it is what reaches the reviewer: a charge on a
+`varies` statute now reports `degree_source='ruleset_varies'` and its `degree`
+gap names the deciding fact instead of only saying a degree is missing.
+
+`degree_source` distinguishes four states, and the distinction is the point:
+`docket` (the court printed it), `ruleset` (taken from the statute),
+`ruleset_unclassified` (the statute fixes none), `ruleset_varies` (read, and it
+derives). `None` means nobody has read it, which is now true of one row only.
+
+Two data errors surfaced during the read and are worth separate attention:
+
+1. **`2903.18` carried the wrong name.** The row paired section 2903.18 with
+   "Failure to provide for a functionally impaired person". 2903.18 is
+   strangulation, effective 2023-04-04; the named offence is 2903.16. The name
+   was corrected to match the number, because the number is what a scraped
+   charge maps on, and a charge coded 2903.18 was landing on a row labelled as
+   a different offence. **Open:** whether 2903.16 should also be a row.
+2. **`2907.12` is repealed.** codes.ohio.gov returns no such section, and
+   R.C. 2907.06 refers to "former 2907.12". The row is kept, because a
+   conviction under the former section can still sit on an old record, but no
+   current text assigns it a degree so it stays unclassified and any charge on
+   it goes to review. **Open:** what degree it carried, and whether to keep it.
+
+What still needs a lawyer here is validation rather than research: the division
+cites on the 15 fixed degrees, since a wrong one flips a verdict, and whether
+the deciding fact recorded for each `varies` statute is the one that actually
+governs in practice.
+
 ## Blocking questions
 
 ### 1. Offence classification — verified by exhaustion, one question left

@@ -150,6 +150,36 @@ def _statutory_degrees(
     }
 
 
+def _varies_notes(
+    connection: sqlite3.Connection, client_id: int
+) -> dict[int, tuple[Optional[str], Optional[str]]]:
+    """charge_id -> (citation, note) for statutes whose degree is 'varies'.
+
+    The counterpart to _statutory_degrees, which deliberately drops these. A
+    'varies' statute is the one case where the ruleset knows something useful
+    and still cannot supply a degree: it knows which fact the division turns
+    on. Carrying that through turns "degree unknown" into "degree unknown,
+    go and find the property value", which is the difference between a dead
+    end and a task.
+    """
+    rows = connection.execute(
+        """
+        SELECT co.charge_id, o.degree_citation, o.degree_note
+        FROM charge_offenses co
+        JOIN offenses o ON o.id = co.offense_id
+        JOIN charges ch ON ch.id = co.charge_id
+        JOIN cases ca ON ca.id = ch.case_id
+        WHERE ca.client_id = ?
+          AND o.degree = 'varies'
+        """,
+        (client_id,),
+    ).fetchall()
+    return {
+        int(row["charge_id"]): (row["degree_citation"], row["degree_note"])
+        for row in rows
+    }
+
+
 def _mapped_charges(connection: sqlite3.Connection, client_id: int) -> set[int]:
     rows = connection.execute(
         """
@@ -332,6 +362,7 @@ def load_charge_inputs(
     flags = _flags_by_charge(connection, ruleset_id, client_id)
     mapped = _mapped_charges(connection, client_id)
     statutory_degrees = _statutory_degrees(connection, client_id)
+    varies_notes = _varies_notes(connection, client_id)
     facts = _current_facts(connection, client_id)
     grouped, ungrouped, discretionary = _conviction_counts(connection, client_id)
 
@@ -373,6 +404,12 @@ def load_charge_inputs(
         degree = row["degree"]
         degree_source: Optional[str] = None if degree in (None, "unknown") else "docket"
         degree_citation: Optional[str] = None
+        degree_note: Optional[str] = None
+        if degree in (None, "unknown") and charge_id in varies_notes:
+            # The statute was read and fixes no degree. Distinct from a statute
+            # nobody has looked at yet, which leaves all three of these None.
+            degree_source = "ruleset_varies"
+            degree_citation, degree_note = varies_notes[charge_id]
         if degree in (None, "unknown") and charge_id in statutory_degrees:
             derived, degree_citation = statutory_degrees[charge_id]
             # 'unclassified' is a real classification but not a usable degree:
@@ -417,6 +454,7 @@ def load_charge_inputs(
             degree_raw=None if degree == "unknown" else degree,
             degree_source=degree_source,
             degree_citation=degree_citation,
+            degree_note=degree_note,
             is_felony_offense_of_violence=offense_of_violence,
             is_sexually_oriented_offense_under_rc_2950_01=sexually_oriented,
             is_theft_in_office_statute="theft_in_office" in charge_flags,

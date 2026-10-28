@@ -82,13 +82,16 @@ class EligibilityInputs:
     misdemeanor_degree: Optional[int] = None
     degree_raw: Optional[str] = None
     # Where degree came from: 'docket' when the court printed it, 'ruleset'
-    # when it was taken from the statute's own classification, and
-    # 'ruleset_unclassified' for a statute that carries no degree at all. None
-    # means it is still unknown. A derived degree must stay distinguishable
-    # from a printed one, because an attorney checking the work needs to know
-    # which facts came off the docket.
+    # when it was taken from the statute's own classification,
+    # 'ruleset_unclassified' for a statute that carries no degree at all, and
+    # 'ruleset_varies' for a statute that derives degree from case facts. None
+    # means nobody has read the statute yet. A derived degree must stay
+    # distinguishable from a printed one, because an attorney checking the work
+    # needs to know which facts came off the docket.
     degree_source: Optional[str] = None
     degree_citation: Optional[str] = None
+    # For 'ruleset_varies', the fact the statute's degree turns on.
+    degree_note: Optional[str] = None
 
     # Offense classification, read from offense_flags for the selected ruleset.
     is_felony_offense_of_violence: Optional[bool] = None
@@ -166,12 +169,20 @@ class EligibilityInputs:
                 )
             )
         if self.degree_raw is None or self.degree_raw == "unknown":
+            prompt = (
+                "Offense degree is unknown; it sets both the exclusions and "
+                "the waiting period."
+            )
+            # Where the statute has been read and fixes no degree, say what
+            # would settle it. Otherwise the reviewer is told a degree is
+            # needed with no indication of where to get it.
+            if self.degree_note:
+                prompt += f" The statute derives it: {self.degree_note}"
             gaps.append(
                 Missing(
                     "degree",
-                    "Offense degree is unknown; it sets both the exclusions and "
-                    "the waiting period.",
-                    "R.C. 2953.32(A)(1), (B)(1)",
+                    prompt,
+                    self.degree_citation or "R.C. 2953.32(A)(1), (B)(1)",
                 )
             )
         if not self.offense_mapped:
