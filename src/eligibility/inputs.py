@@ -159,6 +159,29 @@ class EligibilityInputs:
         """
         gaps: list[Missing] = []
 
+        # R.C. 2953.32's inputs do not bear on a charge R.C. 2953.32 does not
+        # govern. `evaluate` returns out-of-scope for a non-conviction before
+        # it ever consults this method, so listing them changed no verdict and
+        # only asked a reviewer to answer questions that could not matter: on
+        # the demo record, 25 of the 27 questions on screen sat on charges
+        # already ruled out of scope, against 2 on the eleven convictions.
+        #
+        # The one gap named here is the real blocker, and it is ours, not the
+        # reviewer's. R.C. 2953.33 needs different facts anyway (dismissal
+        # with or without prejudice, statute-of-limitations expiry, the no-bill
+        # report date), so these prompts would not be reusable once it is
+        # implemented. See docs/eligibility-validation.md.
+        if not self.is_conviction:
+            return [
+                Missing(
+                    "non_conviction_path",
+                    f"Charge outcome is {self.outcome!r}. Sealing a "
+                    "non-conviction runs under R.C. 2953.33, which is not yet "
+                    "implemented, so no determination is available here.",
+                    "R.C. 2953.33",
+                )
+            ]
+
         if self.statute_chapter is None or self.statute_section is None:
             gaps.append(
                 Missing(

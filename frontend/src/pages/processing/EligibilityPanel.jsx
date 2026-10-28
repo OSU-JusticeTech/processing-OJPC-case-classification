@@ -189,7 +189,17 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
                   </button>
                 </div>
               ) : (
-                <span className="gap-note">Data task</span>
+                /*
+                  Not everything outstanding is a question for the reviewer.
+                  A data task is ours to go and collect; out of scope means no
+                  determination is available at all, and calling that a data
+                  task would imply someone could clear it by typing something.
+                */
+                <span className="gap-note">
+                  {gap.field === 'non_conviction_path'
+                    ? 'Out of scope'
+                    : 'Data task'}
+                </span>
               )}
             </li>
           )

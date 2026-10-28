@@ -1029,6 +1029,64 @@ def test_a_statute_that_varies_is_never_derived(db):
     assert "value of the property" in gaps["degree"].prompt
 
 
+def test_a_non_conviction_is_not_asked_rc_2953_32_questions(db):
+    """R.C. 2953.32's inputs do not bear on a charge it does not govern.
+
+    `evaluate` returns out-of-scope for a non-conviction before it consults
+    missing(), so these prompts changed no verdict and only asked a reviewer
+    to answer questions that could not matter. What is named instead is the
+    real blocker, which is ours: R.C. 2953.33 is not implemented.
+    """
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-ACQUITTED",
+        statute="2913-02",
+        degree="M1",
+        discharge=None,
+        outcome="acquitted",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    gaps = inputs.missing()
+    assert [g.field for g in gaps] == ["non_conviction_path"]
+    assert gaps[0].citation == "R.C. 2953.33"
+    # The prompts a reviewer could have answered are gone, and so are the ones
+    # that would have sent us collecting data for a determination we cannot make.
+    assert "victim_under_13" not in {g.field for g in gaps}
+    assert "final_discharge_date" not in {g.field for g in gaps}
+
+    # And the determination itself is untouched: still out of scope, with the
+    # reason naming the section that governs.
+    # Periods are irrelevant here: the out-of-scope return happens first.
+    result = evaluate(inputs, [])
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert result.expunge.outcome is Outcome.NEEDS_REVIEW
+    assert any(r.code == "not_a_conviction" for r in result.seal.reasons)
+
+
+def test_a_conviction_still_gets_the_full_question_set(db):
+    """The suppression must be confined to non-convictions."""
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-CONVICTED",
+        statute="2913-02",
+        degree="M1",
+        discharge=None,
+        outcome="convicted",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    fields = {g.field for g in inputs.missing()}
+    assert "non_conviction_path" not in fields
+    assert {"final_discharge_date", "victim_under_13"} <= fields
+
+
 def test_an_unread_statute_is_distinguishable_from_one_that_varies(db):
     """Nobody-read-it and read-and-it-derives must not look the same.
 
