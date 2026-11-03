@@ -100,7 +100,7 @@ function RemedyBlock({ title, result }) {
   )
 }
 
-function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
+function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
   const [busyField, setBusyField] = useState(null)
   const [error, setError] = useState(null)
   const [dateDrafts, setDateDrafts] = useState({})
@@ -128,6 +128,12 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
   return (
     <div className="gaps">
       <h4 className="gaps-title">Outstanding questions ({gaps.length})</h4>
+      {readOnly && (
+        <p className="hint">
+          Locked to what was signed. Unanswered items stay needs review on
+          export — go back through Validate to change them.
+        </p>
+      )}
       {error && (
         <p className="banner banner--error" role="alert">
           {error}
@@ -146,7 +152,13 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
                   <span className="reason-citation">{gap.citation}</span>
                 )}
               </div>
-              {prompt?.type === 'date' ? (
+              {readOnly ? (
+                <span className="gap-note">
+                  {prompt ? 'Unanswered at signing' : gap.field === 'non_conviction_path'
+                    ? 'Out of scope'
+                    : 'Data task'}
+                </span>
+              ) : prompt?.type === 'date' ? (
                 <div className="gap-actions">
                   <input
                     type="date"
@@ -209,7 +221,7 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled }) {
   )
 }
 
-function ChargeCard({ entry, onResolved, disabled }) {
+function ChargeCard({ entry, onResolved, disabled, readOnly }) {
   const scenarios = entry.scenarios
   return (
     <div className="charge-card">
@@ -279,12 +291,18 @@ function ChargeCard({ entry, onResolved, disabled }) {
         gaps={entry.missing_facts}
         onResolved={onResolved}
         disabled={disabled}
+        readOnly={readOnly}
       />
     </div>
   )
 }
 
-export default function EligibilityPanel({ payload, onRefresh, busy = false }) {
+export default function EligibilityPanel({
+  payload,
+  onRefresh,
+  busy = false,
+  readOnly = false,
+}) {
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
   // own, and a broken assessment is not worth losing them for.
@@ -355,8 +373,9 @@ export default function EligibilityPanel({ payload, onRefresh, busy = false }) {
           <ChargeCard
             key={entry.charge_id}
             entry={entry}
-            onResolved={onRefresh}
-            disabled={busy}
+            onResolved={readOnly ? () => {} : onRefresh}
+            disabled={busy || readOnly}
+            readOnly={readOnly}
           />
         ))
       )}

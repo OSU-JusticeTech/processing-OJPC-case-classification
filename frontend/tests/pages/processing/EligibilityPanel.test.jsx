@@ -181,6 +181,43 @@ describe('EligibilityPanel', () => {
     expect(screen.getByText(/court may decline/i)).toBeInTheDocument()
   })
 
+  it('hides yes/no controls when readOnly so a signed determination cannot move', () => {
+    render(
+      <EligibilityPanel
+        readOnly
+        onRefresh={vi.fn()}
+        payload={payload({
+          charges: [
+            {
+              charge_id: 14,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'victim_under_13',
+                  prompt: 'Unknown whether the victim was under 13.',
+                  citation: 'R.C. 2953.32(A)(1)(d)',
+                },
+              ],
+              default: {
+                charge_id: 14,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText(/outstanding questions \(1\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/unanswered at signing/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument()
+  })
+
   it('offers yes/no buttons for an unresolved boolean fact and posts the answer', async () => {
     const refreshed = payload()
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({

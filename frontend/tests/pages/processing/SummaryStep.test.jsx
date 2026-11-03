@@ -172,4 +172,36 @@ describe('SummaryStep eligibility results', () => {
     // The case itself is still on screen.
     expect(screen.getByText('SYN-1001')).toBeTruthy()
   })
+
+  it('locks outstanding fact buttons after a signature', () => {
+    const withGap = {
+      ...eligibility,
+      charges: [
+        {
+          ...eligibility.charges[0],
+          missing_facts: [
+            {
+              field: 'victim_under_13',
+              prompt: 'Unknown whether the victim was under 13.',
+              citation: 'R.C. 2953.32(A)(1)(d)',
+            },
+          ],
+        },
+        eligibility.charges[1],
+      ],
+    }
+
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={withGap}
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/unanswered at signing/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'No' })).toBeNull()
+  })
 })

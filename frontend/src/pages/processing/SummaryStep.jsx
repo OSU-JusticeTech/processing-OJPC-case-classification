@@ -180,7 +180,10 @@ export default function SummaryStep({
 
       <EligibilityPanel
         payload={eligibility}
-        onRefresh={onEligibilityRefresh}
+        // After sign, freeze the assessment so Download cannot ship a newer
+        // evaluation than the one tied to the signature.
+        readOnly={Boolean(signature?.signedBy)}
+        onRefresh={signature?.signedBy ? undefined : onEligibilityRefresh}
       />
 
       <div className="action-row result-actions">

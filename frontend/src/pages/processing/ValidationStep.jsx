@@ -193,6 +193,9 @@ export default function ValidationStep({
       }
     }
     for (const charge of charges) {
+      // R.C. 2953.32 facts only matter for convictions; skip the rest so a
+      // leftover answer from before the disposition changed does not go in.
+      if (charge.outcome !== 'convicted') continue
       const answers = chargeFacts[charge.id] || {}
       for (const fact of CHARGE_FACTS) {
         const value = answers[fact.name]
@@ -499,42 +502,56 @@ export default function ValidationStep({
                         />
                       </div>
 
-                      <div className="charge-facts">
-                        <p className="hint">
-                          Required by the eligibility rules. Leave blank if
-                          unknown — an unanswered question is reported as
-                          needing review, never assumed.
-                        </p>
-                        <TriStateField
-                          label="Fine or fee from the sentence still outstanding?"
-                          citation="R.C. 2953.32(B)(1) — court costs are not part of a sentence"
-                          value={boolToTri(charge.money_owed)}
-                          onChange={(v) =>
-                            updateCharge(index, { money_owed: triToBool(v) })
-                          }
-                        />
-                        {CHARGE_FACTS.map((fact) => (
+                      {/*
+                        Same gate as the engine / EligibilityPanel: R.C. 2953.32
+                        inputs do not bear on a non-conviction, so asking them
+                        here only creates busywork that cannot change a verdict.
+                      */}
+                      {charge.outcome === 'convicted' && (
+                        <div className="charge-facts">
+                          <p className="hint">
+                            Required by the eligibility rules. Leave blank if
+                            unknown — an unanswered question is reported as
+                            needing review, never assumed.
+                          </p>
                           <TriStateField
-                            key={fact.name}
-                            label={fact.question}
-                            citation={fact.citation}
-                            value={chargeFacts[charge.id]?.[fact.name] ?? ''}
+                            label="Fine or fee from the sentence still outstanding?"
+                            citation="R.C. 2953.32(B)(1) — court costs are not part of a sentence"
+                            value={boolToTri(charge.money_owed)}
                             onChange={(v) =>
-                              updateChargeFact(charge.id, fact.name, v)
+                              updateCharge(index, { money_owed: triToBool(v) })
                             }
                           />
-                        ))}
-                        {chargeFacts[charge.id]?.registry_subject === 'true' && (
-                          <LabeledInput
-                            label="Date Chapter 2950 requirements end"
-                            value={chargeFacts[charge.id]?.registry_end_date || ''}
-                            onChange={(v) =>
-                              updateChargeFact(charge.id, 'registry_end_date', v)
-                            }
-                            placeholder="YYYY-MM-DD"
-                          />
-                        )}
-                      </div>
+                          {CHARGE_FACTS.map((fact) => (
+                            <TriStateField
+                              key={fact.name}
+                              label={fact.question}
+                              citation={fact.citation}
+                              value={chargeFacts[charge.id]?.[fact.name] ?? ''}
+                              onChange={(v) =>
+                                updateChargeFact(charge.id, fact.name, v)
+                              }
+                            />
+                          ))}
+                          {chargeFacts[charge.id]?.registry_subject ===
+                            'true' && (
+                            <LabeledInput
+                              label="Date Chapter 2950 requirements end"
+                              value={
+                                chargeFacts[charge.id]?.registry_end_date || ''
+                              }
+                              onChange={(v) =>
+                                updateChargeFact(
+                                  charge.id,
+                                  'registry_end_date',
+                                  v,
+                                )
+                              }
+                              placeholder="YYYY-MM-DD"
+                            />
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
