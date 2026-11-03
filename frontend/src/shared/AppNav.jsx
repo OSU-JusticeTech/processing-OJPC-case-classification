@@ -31,6 +31,15 @@ export default function AppNav() {
           <NavLink to="/upload" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Upload Spreadsheet
           </NavLink>
+          <NavLink to="/client-info" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+            Client Info
+          </NavLink>
+          <NavLink to="/applications" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+            Applications
+          </NavLink>
+          <NavLink to="/download" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
+            Download
+          </NavLink>
         </nav>
         <div className="app-nav-user">
           {user?.email && <span className="app-nav-email">{user.email}</span>}

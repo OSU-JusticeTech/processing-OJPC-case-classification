@@ -1,0 +1,115 @@
+.client-info-form .card-title {
+  margin-bottom: 20px;
+}
+
+.client-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 20px;
+}
+
+.form-field {
+  min-width: 0;
+}
+
+.form-field--wide {
+  grid-column: 1 / -1;
+}
+
+.form-field > input,
+.form-field > textarea {
+  display: block;
+  width: 100%;
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-white);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.form-field > textarea {
+  resize: vertical;
+}
+
+.form-field > input:focus-visible,
+.form-field > textarea:focus-visible {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 1px;
+}
+
+.field-hint {
+  margin: 6px 0 0;
+  color: var(--color-text-muted);
+  font-size: 13px;
+}
+
+.field-error {
+  margin: 6px 0 0;
+  color: var(--color-error);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.form-field > [aria-invalid='true'] {
+  border-color: var(--color-error);
+}
+
+.validation-summary p {
+  margin: 0;
+}
+
+.validation-summary ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  font-weight: 400;
+}
+
+.validation-summary li + li {
+  margin-top: 3px;
+}
+
+.form-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+}
+
+.form-check {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.form-check input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 2px 0 0;
+  accent-color: var(--color-navy);
+}
+
+.other-reason-field {
+  margin-top: 16px;
+}
+
+@media (max-width: 600px) {
+  .client-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .form-field--wide {
+    grid-column: auto;
+  }
+}

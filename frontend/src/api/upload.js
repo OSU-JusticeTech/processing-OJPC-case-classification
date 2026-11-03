@@ -1,3 +1,5 @@
+import { mockUploadResponse } from './mocks/uploadMock.js'
+
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
 // The spreadsheet's court column is free text, e.g. "HamCo CP", "HamCo Muni",
@@ -17,7 +19,7 @@ function filingAction(eligibility, eligible) {
   return null
 }
 
-export async function uploadSpreadsheet(file) {
+async function postSpreadsheet(file) {
   const body = new FormData()
   body.append('file', file)
 
@@ -31,7 +33,12 @@ export async function uploadSpreadsheet(file) {
     throw new Error(error?.detail || error?.message || 'Upload failed. Please try again.')
   }
 
-  const result = await response.json()
+  return response.json()
+}
+
+export async function uploadSpreadsheet(file) {
+  // frontend testing run with mock data
+  const result = import.meta.env.MODE === 'mock' ? mockUploadResponse : await postSpreadsheet(file)
   return {
     ...result,
     cases: result.cases.map((item) => ({

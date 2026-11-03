@@ -1,0 +1,6 @@
+package com.ojpc.backend.model.enums;
+
+public enum CourtDivision {
+    HAMILTON_COUNTY_COMMON_PLEAS_COURT_CRIMINAL_DIVISION,
+    HAMILTON_COUNTY_MUNICIPAL_COURT_CRIMINAL_DIVISION
+}

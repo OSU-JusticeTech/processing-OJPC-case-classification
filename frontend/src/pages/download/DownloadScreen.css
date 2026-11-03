@@ -1,0 +1,118 @@
+/* Attorney sign-off */
+
+.sign-off-acknowledge {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 16px;
+  font-size: 14px;
+}
+
+.sign-off-acknowledge input {
+  margin: 2px 0 0;
+}
+
+.sign-off input {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.sign-off-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 16px;
+}
+
+/* One court's applications */
+
+.download-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.download-header .card-title {
+  margin: 0;
+}
+
+/* Each court's form, separated by a line */
+.download-court + .download-court {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.download-court-title {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.download-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.download-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.download-list li:last-child {
+  border-bottom: none;
+}
+
+.download-case-number {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* Icon-only download button */
+
+.button-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  background: var(--color-white);
+  color: var(--color-navy);
+  border: 1px solid var(--color-navy);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.button-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.button-icon:hover:not(:disabled) {
+  background: var(--color-navy-bg);
+}
+
+.button-icon:disabled,
+.download-header .button-back:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.download-header .button-back:disabled:hover {
+  background: var(--color-white);
+}

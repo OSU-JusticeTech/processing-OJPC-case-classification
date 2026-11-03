@@ -6,7 +6,10 @@
   "scripts": {
     "dev": "vite",
     "dev:processing-api": "node ../scripts/run-processing-api.js",
-    "dev:all": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
+    "dev:backend": "node -e \"const { spawn } = require('child_process'); const cmd = process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'; const args = ['spring-boot:run', '-Dspring-boot.run.profiles=dev']; const child = spawn(cmd, args, { cwd: '../backend', stdio: 'inherit', shell: process.platform === 'win32' }); child.on('exit', code => process.exit(code ?? 0));\"",
+    "dev:all": "concurrently -k -n processing,submission,web -c blue,magenta,green \"npm:dev:processing-api\" \"npm:dev:backend\" \"npm:dev\"",
+    "dev:processing": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
+    "dev:submission": "concurrently -k -n api,web -c magenta,green \"npm:dev:backend\" \"npm:dev\"",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest",

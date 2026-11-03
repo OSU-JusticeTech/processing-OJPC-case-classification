@@ -1,0 +1,150 @@
+/* Court tabs */
+
+.court-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.court-tab {
+  margin-bottom: -1px;
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  border-bottom: 3px solid transparent;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.court-tab[aria-selected='true'] {
+  color: var(--color-navy);
+  border-bottom-color: var(--color-navy);
+}
+
+/* Numbered application tabs, green when the form is complete */
+
+.application-tabs {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 20px;
+}
+
+.application-tab {
+  width: 40px;
+  height: 40px;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.application-tab.is-complete {
+  background: var(--color-success-bg);
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.application-tab.client-tab {
+  width: auto;
+  padding: 0 14px;
+}
+
+.application-tab[aria-selected='true'] {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 2px;
+}
+
+/* Case information, one line per item */
+
+.case-info-list {
+  margin: 0;
+}
+
+.case-info-list div {
+  display: flex;
+  gap: 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--color-border);
+  font-size: 14px;
+}
+
+.case-info-list div:last-child {
+  border-bottom: none;
+}
+
+.case-info-list dt {
+  flex: 0 0 180px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+/* Formatted Client Info uses the court forms' long labels, but never more than half on small screens */
+.case-info-list.wide-labels dt {
+  flex-basis: min(320px, 45%);
+}
+
+.case-info-list dd {
+  margin: 0;
+}
+
+.required-missing {
+  font-weight: 600;
+  color: var(--color-error);
+}
+
+/* Read by screen readers only */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Sits close under the heading, with room before the list.
+   .hint.preview-note so it wins over the shared .hint margin in utils.css. */
+.hint.preview-note {
+  margin: -8px 0 20px;
+}
+
+.client-info-edit {
+  margin-top: 12px;
+}
+
+/* Court form fields */
+
+.application-form input:not([type='radio']):not([type='checkbox']) {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font: inherit;
+}
+
+.application-form fieldset {
+  margin: 16px 0;
+  padding: 0;
+  border: none;
+}
+
+.application-form fieldset label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0;
+  font-size: 14px;
+}
+
+/* Checkbox options side by side on one row */
+.application-form fieldset.inline-options {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 24px;
+}

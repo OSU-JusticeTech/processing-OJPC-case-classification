@@ -14,8 +14,7 @@ export default function LoginScreen() {
     // TODO(auth): login is bypassed for the MVP. To restore it, pull `login`
     // from useAuth(), make this async, and add:
     //   try { await login(email, password) } catch { return }
-    // After login, Processing/Classification is the landing page; Upload remains
-    // available from the app nav for the Submission workflow.
+    // Case Search is the landing page; Upload / form-fill stay on the shared nav.
     navigate('/processing')
   }
 
