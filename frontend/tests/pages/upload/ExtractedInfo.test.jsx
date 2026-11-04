@@ -65,6 +65,7 @@ describe('ExtractedInfo', () => {
     renderInfo({ data: { ...data, client: { ...data.client, aliases: ['Jim T.', 'J. T.'] } } })
 
     expect(fieldValue('Aliases')).toBe('Jim T.; J. T.')
+    expect(fieldValue('Aliases')).toBe('Jim T., J. T.')
   })
 
   it('shows warnings from the spreadsheet', () => {

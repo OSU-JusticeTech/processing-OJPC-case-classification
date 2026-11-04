@@ -12,6 +12,7 @@ const ACTION_LABELS = {
 // Currently assumes YYYY-MM-DD format, format should match the spreadsheet's
 // Splits the string instead of using Date so the timezone can't shift the day
 export function formatDate(iso) {
+function formatDate(iso) {
   if (!iso) return '—'
   if (!iso.includes('-')) return iso
   const [year, month, day] = iso.split('-')
@@ -59,6 +60,7 @@ export default function ExtractedInfo({ data, selectedCaseIds, onToggleCase }) {
         <Field
           label="Aliases"
           value={client.aliases.length ? client.aliases.join('; ') : 'None'}
+          value={client.aliases.length ? client.aliases.join(', ') : 'None'}
         />
       </div>
 

@@ -10,6 +10,7 @@
     "dev:all": "concurrently -k -n processing,submission,web -c blue,magenta,green \"npm:dev:processing-api\" \"npm:dev:backend\" \"npm:dev\"",
     "dev:processing": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
     "dev:submission": "concurrently -k -n api,web -c magenta,green \"npm:dev:backend\" \"npm:dev\"",
+    "dev:all": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
     "build": "vite build",
     "preview": "vite preview",
     "test": "vitest",

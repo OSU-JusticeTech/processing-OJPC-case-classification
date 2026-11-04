@@ -15,6 +15,8 @@ export default function LoginScreen() {
     // from useAuth(), make this async, and add:
     //   try { await login(email, password) } catch { return }
     // Case Search is the landing page; Upload / form-fill stay on the shared nav.
+    // After login, Processing/Classification is the landing page; Upload remains
+    // available from the app nav for the Submission workflow.
     navigate('/processing')
   }
 
