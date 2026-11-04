@@ -20,7 +20,6 @@ function filingAction(eligibility, eligible) {
 }
 
 async function postSpreadsheet(file) {
-export async function uploadSpreadsheet(file) {
   const body = new FormData()
   body.append('file', file)
 
@@ -40,7 +39,6 @@ export async function uploadSpreadsheet(file) {
 export async function uploadSpreadsheet(file) {
   // frontend testing run with mock data
   const result = import.meta.env.MODE === 'mock' ? mockUploadResponse : await postSpreadsheet(file)
-  const result = await response.json()
   return {
     ...result,
     cases: result.cases.map((item) => ({

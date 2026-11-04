@@ -14,9 +14,6 @@ function renderScreen() {
           <UploadScreen />
         </MemoryRouter>
       </WorkflowProvider>
-      <MemoryRouter>
-        <UploadScreen />
-      </MemoryRouter>
     </AuthProvider>,
   )
   return { input: container.querySelector('input[type="file"]') }
@@ -53,11 +50,6 @@ describe('UploadScreen', () => {
 
     expect(totalApplications()).toBe('0')
     expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
-  it('starts with nothing selected and "Review and edit" disabled', () => {
-    renderScreen()
-
-    expect(totalApplications()).toBe('0')
-    expect(screen.getByRole('button', { name: /review and edit/i })).toBeDisabled()
   })
 
   it('shows uploaded cases with only eligible ones pre-selected', async () => {
@@ -72,7 +64,6 @@ describe('UploadScreen', () => {
     expect(screen.getByRole('checkbox', { name: 'Select case C-21-TRD-000000' })).not.toBeChecked()
     expect(totalApplications()).toBe('2')
     expect(screen.getByRole('button', { name: /next/i })).toBeEnabled()
-    expect(screen.getByRole('button', { name: /review and edit/i })).toBeEnabled()
   })
 
   it('updates the summary when cases are unchecked', async () => {
@@ -87,7 +78,6 @@ describe('UploadScreen', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select case C-18-CRB-000000' }))
     expect(totalApplications()).toBe('0')
     expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
-    expect(screen.getByRole('button', { name: /review and edit/i })).toBeDisabled()
   })
 
   it('shows the server error when the upload fails', async () => {

@@ -93,7 +93,7 @@ class PdfFormServiceTests {
     @ParameterizedTest
     @EnumSource(CourtDivision.class)
     void documentsEveryFieldInEachTemplate(CourtDivision court) throws Exception {
-        String inventory = Files.readString(Path.of("..", "docs", "PDF_FIELDS.md"));
+        String inventory = Files.readString(Path.of("..", "docs", "submission", "PDF_FIELDS.md"));
         String section = isCommonPleas(court)
                 ? inventory.split("## Common Pleas: all 36 fields")[1].split("### Common Pleas template defects")[0]
                 : inventory.split("## Municipal Court: all 31 fields")[1].split("## Shared fill service")[0];

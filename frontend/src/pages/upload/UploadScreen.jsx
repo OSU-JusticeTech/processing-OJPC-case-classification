@@ -25,19 +25,6 @@ export default function UploadScreen() {
       forms: null,
       signature: null,
     }))
-import './UploadScreen.css'
-
-export default function UploadScreen() {
-  const [fileName, setFileName] = useState(null)
-  const [error, setError] = useState(null)
-  const [data, setData] = useState(null)
-  const [selectedCaseIds, setSelectedCaseIds] = useState([])
-
-  function clearUpload() {
-    setFileName(null)
-    setError(null)
-    setData(null)
-    setSelectedCaseIds([])
   }
 
   async function handleFileSelected(file) {
@@ -51,10 +38,6 @@ export default function UploadScreen() {
         upload: { fileName: file.name, data: result, selectedCaseIds: selected },
         client: clientFromSpreadsheet(result.client),
       }))
-      setData(result)
-      // Eligible cases start checked, but allow users to uncheck any the client isn't filing
-      setSelectedCaseIds(result.cases.filter((c) => c.eligible).map((c) => c.id))
-      setFileName(file.name)
     } catch (err) {
       setError(err.message || 'Upload failed. Please try again.')
     }
@@ -96,16 +79,12 @@ export default function UploadScreen() {
       }))
     setWorkflow((current) => ({ ...current, cases, forms: null, signature: null }))
     navigate('/client-info')
-    setSelectedCaseIds((ids) =>
-      ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id],
-    )
   }
 
   return (
     <>
       <AppNav />
-    <main className="page">
-      <main className="upload-page">
+    <main className="page upload-page">
       <p className="breadcrumb">Dashboard / New Case</p>
       <h1>Start a New Application</h1>
 
@@ -141,7 +120,6 @@ export default function UploadScreen() {
             cases={data?.cases ?? []}
             selectedCaseIds={selectedCaseIds}
           />
-          {/* TODO: navigate to the review & edit page once it exists */}
           <button
             type="button"
             className="button-next"
@@ -149,8 +127,6 @@ export default function UploadScreen() {
             onClick={goToClientInfo}
           >
             Next
-          >
-            Review and edit
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M5 12h14m0 0-6-6m6 6-6 6" />
             </svg>

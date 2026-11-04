@@ -27,14 +27,6 @@ function App() {
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </WorkflowProvider>
-        <Routes>
-          <Route path="/login" element={<LoginScreen />} />
-          <Route path="/processing" element={<ProcessingScreen />} />
-          <Route path="/stored" element={<StoredScreen />} />
-          <Route path="/laws" element={<LawRulesScreen />} />
-          <Route path="/upload" element={<UploadScreen />} />
-          <Route path="*" element={<Navigate to="/login" replace />} />
-        </Routes>
       </BrowserRouter>
     </AuthProvider>
   )
