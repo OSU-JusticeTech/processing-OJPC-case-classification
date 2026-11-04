@@ -1,0 +1,173 @@
+const API_URL = import.meta.env.VITE_API_URL ?? ''
+
+/**
+ * Pull a readable message out of a failed response.
+ *
+ * Exported because the law-rules endpoints answer with the same FastAPI error
+ * shapes, and a second copy of this would drift the moment one of them started
+ * returning a different field.
+ */
+export async function readError(response) {
+  const error = await response.json().catch(() => null)
+  if (typeof error?.detail === 'string') return error.detail
+  if (Array.isArray(error?.detail)) {
+    return error.detail.map((d) => d.msg || JSON.stringify(d)).join('; ')
+  }
+  return error?.message || `Request failed (${response.status}).`
+}
+
+export async function searchAndStoreCase(caseNumber, { forceRefresh = false } = {}) {
+  const response = await fetch(`${API_URL}/api/processing/search`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ case_number: caseNumber, force_refresh: forceRefresh }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function lookupStoredCase(caseNumber) {
+  const params = new URLSearchParams({ case_number: caseNumber })
+  const response = await fetch(`${API_URL}/api/processing/cases/lookup?${params}`)
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function listStoredCases() {
+  const response = await fetch(`${API_URL}/api/processing/cases`)
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/**
+ * Sealing / expungement eligibility for stored convictions.
+ *
+ * Pass a case number to scope the display to one case. The felony count in
+ * R.C. 2953.32(A)(1)(i) is a record-level question, so the engine always
+ * counts across the whole client record regardless.
+ */
+export async function fetchEligibility(caseNumber, asOfDate) {
+  const params = new URLSearchParams()
+  if (caseNumber) params.set('case_number', caseNumber)
+  if (asOfDate) params.set('as_of_date', asOfDate)
+  const query = params.toString()
+  const response = await fetch(
+    `${API_URL}/api/processing/eligibility${query ? `?${query}` : ''}`,
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/**
+ * Record one reviewer-supplied fact and get the re-evaluated record back.
+ *
+ * Facts are append-only, so this never overwrites an earlier answer; the
+ * latest row wins and the previous one stays as provenance.
+ */
+export async function recordFact({
+  factName,
+  value,
+  chargeId = null,
+  status = 'staff_confirmed',
+  sourceNote = null,
+  recordedBy = 'ui',
+}) {
+  const response = await fetch(`${API_URL}/api/processing/facts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      fact_name: factName,
+      value,
+      charge_id: chargeId,
+      status,
+      source_note: sourceNote,
+      recorded_by: recordedBy,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function listCourtDocuments(caseNumber) {
+  const params = new URLSearchParams({ case_number: caseNumber })
+  const response = await fetch(
+    `${API_URL}/api/processing/cases/documents?${params}`,
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function fetchCourtDocumentBlob(docId) {
+  const response = await fetch(
+    `${API_URL}/api/processing/cases/documents/${encodeURIComponent(docId)}`,
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  const blob = await response.blob()
+  return {
+    blob,
+    contentType: response.headers.get('content-type') || blob.type,
+    cache: response.headers.get('x-document-cache') || 'UNKNOWN',
+  }
+}
+
+export async function saveValidation(payload) {
+  const response = await fetch(`${API_URL}/api/processing/cases/validate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function downloadCaseWorkbook({ caseId, signedBy }) {
+  const response = await fetch(`${API_URL}/api/processing/cases/export`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ case_id: caseId, signed_by: signedBy }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  const blob = await response.blob()
+  const disposition = response.headers.get('content-disposition') || ''
+  const match = /filename="?([^"]+)"?/i.exec(disposition)
+  return {
+    blob,
+    filename: match?.[1] || `CHS_case_${caseId}.xlsx`,
+  }
+}

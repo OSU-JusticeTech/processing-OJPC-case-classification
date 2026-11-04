@@ -6,6 +6,25 @@ determination with the reasoning behind it.
 
 Structure gets filled in as components are built. Major components each get a `core-*` branch.
 
+Current pieces:
+
+- `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
+  (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
+  The core schema mirrors the conviction history spreadsheet: `clients` holds the header,
+  `charges` holds every count, and the `conviction_sheet` / `non_conviction_sheet` views
+  return the two Excel tables column-for-column. The future rules engine tables live in
+  `rules_schema.sql` and are only applied via `apply_rules_schema()`.
+- `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
+  thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
+  separate in `db.ingest`.
+- `processing_workflow.py` — shared search/store/view helpers used by the CLI and API
+  (including smart Search: load stored case or Clerk → store).
+- `api_server.py` — FastAPI app exposing `/api/processing/*` for the React Case Search UI
+  (search, documents, validation save, CHS export).
+- `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
+- `chs_export.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.
+- `testing_cli.py` — temporary interactive CLI (same core search/store path as the UI).
+
 ## Two things that shape everything here
 
 **The tool does not make the legal decision.** An attorney does. Every eligibility output has to

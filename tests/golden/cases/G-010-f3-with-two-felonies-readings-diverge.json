@@ -1,0 +1,114 @@
+{
+  "id": "G-010",
+  "description": "An F3 on a record holding exactly two felonies, where the two readings of (A)(1)(h) disagree. The tool must report the disagreement rather than pick a side. The F5 on the same record is unaffected, which is the control. Theft is used deliberately: R.C. 2901.01(A)(9)(a) does not name it, so no offence-of-violence bar fires first and the count rule is actually reached.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.32(A)(1)(h) excludes an F3 'if the offender has more than one other conviction of any felony'. Read literally, two felonies in total means one OTHER felony, which is not more than one, so no bar. A broader reading in circulation counts any two felonies and bars it. OJPC told us in writing that they do not know which governs and neither do the practitioners they asked. So the engine must answer only where the readings agree (one felony: no bar; three or more: barred) and report review required at exactly two. This fixture pins that refusal. The F5 forgery is not a third degree felony, so (A)(1)(h) does not reach it and it resolves normally. Theft at F3 is used because R.C. 2901.01(A)(9)(a) does not enumerate R.C. 2913.02, so (A)(1)(b) cannot fire and mask the count rule. An earlier draft of this fixture used burglary under 2911.12(A)(3) and was barred by (A)(1)(b) before reaching (A)(1)(h), which is how the 2911.12 flag discrepancy was found. On expungement the F3 clock runs to 2028-01-15 under (B)(1)(b)(iii), so the verdict is definite that it cannot be applied for yet. The (A)(1)(h) question still has to appear in the explanation next to that date, or the date reads as a promise the statute has not made. This fixture found that the unresolved question was being dropped whenever a waiting period was still running."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-010 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-010-A",
+      "charges": [
+        {
+          "key": "theft_f3",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "F3",
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    },
+    {
+      "case_number": "GOLD-010-B",
+      "charges": [
+        {
+          "key": "forgery_f5",
+          "count_number": 1,
+          "raw_offense_text": "FORGERY 2913-31 ORCN",
+          "statute": "2913-31",
+          "degree": "F5",
+          "outcome": "convicted",
+          "disposition_date": "2013-05-20",
+          "final_discharge_date": "2014-02-01",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "theft_f3",
+      "fact_name": "victim_under_13",
+      "value": "false"
+    },
+    {
+      "charge": "forgery_f5",
+      "fact_name": "victim_under_13",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "forgery_f5": {
+      "degree": "F5",
+      "degree_source": "docket",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_eligible",
+        "earliest_date": "2015-02-01",
+        "reason_codes": [
+          "no_modeled_bar"
+        ],
+        "reason_codes_absent": [
+          "third_degree_felony_count_excluded_unknown"
+        ]
+      },
+      "expunge": {
+        "outcome": "likely_eligible",
+        "earliest_date": "2025-02-01",
+        "reason_codes": [
+          "no_modeled_bar"
+        ]
+      }
+    },
+    "theft_f3": {
+      "degree": "F3",
+      "degree_source": "docket",
+      "seal": {
+        "outcome": "needs_review",
+        "reason_codes": [
+          "third_degree_felony_count_excluded_unknown"
+        ],
+        "citations": [
+          "R.C. 2953.32(A)(1)(h); R.C. 2953.32(A)(3)"
+        ],
+        "earliest_date": "2018-01-15"
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": "2028-01-15",
+        "reason_codes": [
+          "waiting_period_not_elapsed",
+          "third_degree_felony_count_excluded_unknown"
+        ],
+        "citations": [
+          "R.C. 2953.32(A)(1)(h); R.C. 2953.32(A)(3)"
+        ]
+      }
+    }
+  }
+}

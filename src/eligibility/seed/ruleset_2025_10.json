@@ -1,0 +1,1346 @@
+{
+  "version": "2025-10",
+  "effective_from": "2025-09-30",
+  "effective_to": null,
+  "source_citation": "R.C. 2953.32 (eff. 2025-09-30, HB 96 of the 136th GA), 2953.33, 2953.34, 2901.01(A)(9) (eff. 2023-10-03), 2950.01(A) (eff. 2025-03-21)",
+  "status": "in_review",
+  "notes": "Built against the current statutory text on codes.ohio.gov: R.C. 2953.32 effective 2025-09-30 (HB 96, 136th General Assembly), R.C. 2901.01(A)(9) effective 2023-10-03 (HB 33, 135th), R.C. 2950.01(A) effective 2025-03-21. The subdivision lettering and every waiting period in the current R.C. 2953.32 match the downloaded PDFs, so nothing here depends on which of the two texts is used. Offence-of-violence flags are the R.C. 2901.01(A)(9)(a) enumeration. Sexually-oriented flags are the R.C. 2950.01(A) enumeration at its own subsection scope, with needs_fact_check set from that section's own conditions. Offences with an empty `flags` object are verified against every statute-identity exclusion in R.C. 2953.32 - the (A)(9)(a) and 2950.01(A) enumerations, the named sections 2921.41, 2919.25, 2919.27 and 2921.43, and the (A)(1)(a) chapters - and are caught by none. A statute absent from this list is reported as needs_review rather than assumed unflagged. REMAINING LEGAL QUESTION, cross-cutting rather than per-statute: R.C. 2901.01(A)(9)(c) also makes an offence of violence out of any non-traffic offence under a law of this state 'committed purposely or knowingly, and involving physical harm to persons or a risk of serious physical harm to persons', and (A)(9)(b) and (d) reach equivalent municipal and out-of-state offences and attempt, conspiracy and complicity. Those turn on case facts and are not enumerable, so no flag here can represent them. The OJPC client handout is not a basis for any classification. Not attorney-approved: promote to status='published' only after review.",
+  "offenses": [
+    {
+      "section": "2903.01",
+      "subsection": "",
+      "name": "Aggravated murder",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "unclassified",
+      "degree_citation": "R.C. 2903.01(F)",
+      "degree_note": "Carries no degree: punished as provided in R.C. 2929.02."
+    },
+    {
+      "section": "2903.02",
+      "subsection": "",
+      "name": "Murder",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "unclassified",
+      "degree_citation": "R.C. 2903.02(D)",
+      "degree_note": "Carries no degree: punished as provided in R.C. 2929.02."
+    },
+    {
+      "section": "2903.03",
+      "subsection": "",
+      "name": "Voluntary manslaughter",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2903.03(C)"
+    },
+    {
+      "section": "2903.03",
+      "subsection": "B",
+      "name": "Voluntary manslaughter",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2903.03(C)",
+      "degree_note": "(C) assigns one degree to any violation of the section, so (B) takes it too."
+    },
+    {
+      "section": "2903.04",
+      "subsection": "",
+      "name": "Involuntary manslaughter",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2901.01 covers all of R.C. 2903.04 as an offence of violence; it is not limited to subsection (A). Only 2903.04(A) can be a sexually oriented offence. Source: OJPC answer to question 4."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.04(C)",
+      "degree_note": "Which division was violated: (A) is F1, (B) is F3."
+    },
+    {
+      "section": "2903.04",
+      "subsection": "A",
+      "name": "Involuntary manslaughter",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2903.04(C)"
+    },
+    {
+      "section": "2903.11",
+      "subsection": "",
+      "name": "Felonious assault",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.11(D)(1)",
+      "degree_note": "F2 by default; F1 if the victim is a peace officer or BCII investigator."
+    },
+    {
+      "section": "2903.12",
+      "subsection": "",
+      "name": "Aggravated assault",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.12(B)",
+      "degree_note": "F4 by default; F3 if the victim is a peace officer or BCII investigator."
+    },
+    {
+      "section": "2903.13",
+      "subsection": "",
+      "name": "Assault",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.13(C)",
+      "degree_note": "M1 by default; F3, F4 or F5 depending on the victim's occupation and any prior conviction (C)(2)-(C)(9)."
+    },
+    {
+      "section": "2903.15",
+      "subsection": "",
+      "name": "Permitting child abuse",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.15(C)",
+      "degree_note": "F3 if the violation caused serious physical harm to the child; F1 if it caused the child's death."
+    },
+    {
+      "section": "2903.18",
+      "subsection": "",
+      "name": "Strangulation",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.18(C)",
+      "degree_note": "Which division of (B) was violated: (B)(1) is F2, (B)(2) is F3, (B)(3) is F5 and rises to F4 or F3 on the victim relationship, pregnancy, or prior violent felony."
+    },
+    {
+      "section": "2903.21",
+      "subsection": "",
+      "name": "Aggravated menacing",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.21(B)",
+      "degree_note": "M1 by default; F5, or F4 with a qualifying prior, if the victim is a child services agency officer or employee and the offence related to their duties."
+    },
+    {
+      "section": "2903.211",
+      "subsection": "",
+      "name": "Menacing by stalking",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.211(B)",
+      "degree_note": "M1 by default; F4 under (B)(2) on any of eight aggravators; F5 or F4 under (B)(3) where the victim is a child services employee."
+    },
+    {
+      "section": "2903.211",
+      "subsection": "A3",
+      "name": "Menacing by stalking",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.211(B)",
+      "degree_note": "(A)(3) adds sexual motivation to the (A)(1)/(A)(2) conduct and does not set its own degree, so the (B) structure governs."
+    },
+    {
+      "section": "2903.22",
+      "subsection": "",
+      "name": "Menacing",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.22(B)",
+      "degree_note": "M4 by default; M1 if the victim is a child services agency officer or employee or an emergency service responder acting in their duties; F4 with a qualifying prior offence of violence against such a person."
+    },
+    {
+      "section": "2903.34",
+      "subsection": "A1",
+      "name": "Patient abuse or neglect",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2903.34(C)",
+      "degree_note": "F4 for a first offence; F3 if the offender has a prior conviction under this section."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "",
+      "name": "Kidnapping",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. R.C. 2950.01 reaches this section only at specific subsections (A)(7)-(9). The charge carries no subsection, so which subdivision applies is unknown and must be confirmed."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. (C)(1) sets one structure for all of (A)(1)-(A)(5) and (B); the subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A1",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A2",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A3",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A4",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional (subdivision (A)(8))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "A5",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Sexual motivation required (subdivision (A)(7))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.01",
+      "subsection": "B",
+      "name": "Kidnapping",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Victim under eighteen and offender not the parent (subdivision (A)(9))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.01(C)(1)",
+      "degree_note": "F1 by default; F2 if the victim is released in a safe place unharmed. The subsections do not differ on degree."
+    },
+    {
+      "section": "2905.02",
+      "subsection": "",
+      "name": "Abduction",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2901.01(A)(9)(a), effective 2023-10-03 (HB 33, 135th GA)."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.02(C)",
+      "degree_note": "Which conduct was involved: (A)(1) or (A)(2) is F3, (A)(3) involuntary servitude is F2."
+    },
+    {
+      "section": "2905.02",
+      "subsection": "B",
+      "name": "Abduction",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.02(C)",
+      "degree_note": "(B) takes the degree of the underlying conduct: F3 where it is of the (A)(1) or (A)(2) type, F2 where it is of the (A)(3) type."
+    },
+    {
+      "section": "2905.03",
+      "subsection": "B",
+      "name": "Unlawful restraint",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "M3",
+      "degree_citation": "R.C. 2905.03(C)",
+      "degree_note": "(C) assigns one degree to any violation of the section, so (B) takes it too."
+    },
+    {
+      "section": "2905.05",
+      "subsection": "B",
+      "name": "Criminal child enticement",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.05(E)",
+      "degree_note": "M1 by default; F5 if the offender has a prior conviction under this section."
+    },
+    {
+      "section": "2905.11",
+      "subsection": "",
+      "name": "Extortion",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2905.11(C), (E)",
+      "degree_note": "Extortion under (B) is F3 per (C). Sexual extortion is F3 per (E)(1), F2 per (E)(2) on a prior or a victim under 18, elderly or disabled, and F1 per (E)(3) on two or more priors."
+    },
+    {
+      "section": "2905.32",
+      "subsection": "",
+      "name": "Trafficking in persons",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2905.32(E)"
+    },
+    {
+      "section": "2907.02",
+      "subsection": "",
+      "name": "Rape",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2907.02(B)",
+      "degree_note": "Flat F1. The sentencing consequences differ sharply by division and victim age, but the degree does not."
+    },
+    {
+      "section": "2907.03",
+      "subsection": "",
+      "name": "Sexual battery",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.03(B)",
+      "degree_note": "Sexual conduct is F3, rising to F2 where the victim is 13 to 17. Sexual contact is F5, rising to F4 where the victim is under 18."
+    },
+    {
+      "section": "2907.04",
+      "subsection": "",
+      "name": "Unlawful sexual conduct with a minor",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01 extended definition: sexually oriented only where the case facts establish sexual motivation or a qualifying victim age. Source: OJPC answer to question 4, OJPC_Questions_Partially Answered.docx."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.04(B)",
+      "degree_note": "F4 by default; M1 if the offender is less than four years older than the other person; F3 if ten or more years older; F2 with a qualifying prior."
+    },
+    {
+      "section": "2907.05",
+      "subsection": "",
+      "name": "Gross sexual imposition",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        },
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.05(C)",
+      "degree_note": "F4 for a violation of (A)(1), (2), (3) or (5); F3 for (A)(4) or (B), and F3 where a controlled substance was administered under (A)(2)."
+    },
+    {
+      "section": "2907.06",
+      "subsection": "",
+      "name": "Sexual imposition",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.06(C)",
+      "degree_note": "M3 by default; M1 with a prior conviction under 2907.02, 2907.03, 2907.04, 2907.05 or former 2907.12."
+    },
+    {
+      "section": "2907.07",
+      "subsection": "",
+      "name": "Importuning",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.07(G)",
+      "degree_note": "F3 on a first offence under (A), (C) or (D), rising to F2 with a prior sexually oriented or child-victim offence. F5 on a first offence under (B) or (E), rising to F4 with such a prior."
+    },
+    {
+      "section": "2907.08",
+      "subsection": "",
+      "name": "Voyeurism",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.08(E)",
+      "degree_note": "Which division was violated: (A) is M3, (B) is M2, (D) is M1, (C) is F5."
+    },
+    {
+      "section": "2907.09",
+      "subsection": "",
+      "name": "Public indecency",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. R.C. 2950.01 reaches this section only at specific subsections (A)(12). The charge carries no subsection, so which subdivision applies is unknown and must be confirmed."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.09(C)",
+      "degree_note": "Turns on which division was violated and the victim's age, and rises a level on a prior conviction under the section."
+    },
+    {
+      "section": "2907.09",
+      "subsection": "B4",
+      "name": "Public indecency",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 1,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Only division (B)(4), and only where the sentencing court classifies the offender as a tier I sex offender/child-victim offender (subdivision (A)(12))."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.09(C)",
+      "degree_note": "M1 by default; F5 if the offender has a prior conviction under this section."
+    },
+    {
+      "section": "2907.12",
+      "subsection": "",
+      "name": "Felonious sexual penetration (former)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree_note": "Repealed: codes.ohio.gov has no section 2907.12, and R.C. 2907.06 refers to it as 'former 2907.12'. No current text assigns a degree, so this row stays unclassified and any charge on it goes to review. The row is kept because a conviction under the former section can still sit on an old record."
+    },
+    {
+      "section": "2907.21",
+      "subsection": "",
+      "name": "Compelling prostitution",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.21(C)",
+      "degree_note": "F3 by default; F2 if the compelled person is 16 or 17; F1 if under 16."
+    },
+    {
+      "section": "2907.22",
+      "subsection": "",
+      "name": "Promoting prostitution",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.22(B)",
+      "degree_note": "F4 under (B)(1); F3 under (B)(2) where the victim is a minor, the offender has a prior under this section, or there is a 2925.03 trafficking conviction; F2 under (B)(3) with two or more priors."
+    },
+    {
+      "section": "2907.32",
+      "subsection": "",
+      "name": "Pandering obscenity",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.32(C)",
+      "degree_note": "F5 by default; F4 with a prior conviction under this section or 2907.31."
+    },
+    {
+      "section": "2907.321",
+      "subsection": "",
+      "name": "Pandering obscenity involving a minor",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.321(C)",
+      "degree_note": "F2 where the matter involves a minor and F3 where it involves an impaired person, for (A)(1)-(4) and (6); (A)(5) is F4, rising to F3 with a prior under this section, 2907.322 or 2907.323."
+    },
+    {
+      "section": "2907.322",
+      "subsection": "",
+      "name": "Pandering sexually oriented matter involving a minor",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.322(C)",
+      "degree_note": "F2 where the matter involves a minor and F3 where it involves an impaired person, for (A)(1)-(4), (6) and (7); (A)(5) is F4, rising to F3 with a prior under this section, 2907.321 or 2907.323."
+    },
+    {
+      "section": "2907.323",
+      "subsection": "",
+      "name": "Illegal use of a minor in nudity-oriented material",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2907.323(B)",
+      "degree_note": "(A)(1) or (A)(2) is F2 where a minor is involved and F3 where an impaired person is; (A)(3) is F5, rising to F4 with a prior."
+    },
+    {
+      "section": "2909.02",
+      "subsection": "",
+      "name": "Aggravated arson",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2909.02(B)",
+      "degree_note": "Which division was violated: (A)(1) or (A)(3) is F1, (A)(2) is F2."
+    },
+    {
+      "section": "2909.03",
+      "subsection": "",
+      "name": "Arson",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2909.03(D)",
+      "degree_note": "(A)(1) or (B)(1) is M1, rising to F4 where the property value or physical harm is $1,000 or more; (A)(2), (3), (5), (6) or (B)(3) is F4; (A)(4) or (B)(2), done for hire, is F3."
+    },
+    {
+      "section": "2909.06",
+      "subsection": "",
+      "name": "Criminal damaging or endangering",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2909.06(B)",
+      "degree_note": "M2 by default; M1 where the violation creates a risk of physical harm to a person; F5 or F4 where aircraft or aircraft equipment is involved."
+    },
+    {
+      "section": "2909.07",
+      "subsection": "",
+      "name": "Criminal mischief",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2909.07(C)",
+      "degree_note": "M3 by default for (A)(1)-(A)(5), rising to M1, F5 or F4 on risk of harm or aircraft involvement; (A)(6) computer tampering is M1, rising to F5 or F4 by loss amount; (A)(7) critical infrastructure is F3."
+    },
+    {
+      "section": "2909.24",
+      "subsection": "",
+      "name": "Terrorism",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2909.24(B)(2)",
+      "degree_note": "Derived, not fixed: terrorism is one degree higher than the most serious underlying specified offence. Cannot be classified without knowing that offence."
+    },
+    {
+      "section": "2911.01",
+      "subsection": "",
+      "name": "Aggravated robbery",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2911.01(C)"
+    },
+    {
+      "section": "2911.02",
+      "subsection": "",
+      "name": "Robbery",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2911.02(B)",
+      "degree_note": "Which division of (A) was violated: (A)(1) or (A)(2) is F2, (A)(3) is F3."
+    },
+    {
+      "section": "2911.11",
+      "subsection": "",
+      "name": "Aggravated burglary",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F1",
+      "degree_citation": "R.C. 2911.11(B)"
+    },
+    {
+      "section": "2911.12",
+      "subsection": "A1",
+      "name": "Burglary",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.12(D)"
+    },
+    {
+      "section": "2911.12",
+      "subsection": "A2",
+      "name": "Burglary",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.12(D)"
+    },
+    {
+      "section": "2911.12",
+      "subsection": "A3",
+      "name": "Burglary",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F3",
+      "degree_citation": "R.C. 2911.12(D)"
+    },
+    {
+      "section": "2911.21",
+      "subsection": "",
+      "name": "Criminal trespass",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2911.21(D)(1)",
+      "degree_note": "M4 for a violation of (A)(1)-(A)(4); M1 for (A)(5), which covers a critical infrastructure facility."
+    },
+    {
+      "section": "2913.02",
+      "subsection": "",
+      "name": "Theft",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.02(B)",
+      "degree_note": "The value of the property or services: M1 under $1,000, then F5 at $1,000, F4 at $7,500, F3 at $150,000, F2 at $750,000, F1 at $1.5M. Prior felony theft within three years, a victim who is elderly, a disabled adult or an active-duty service member, and property type (firearm, motor vehicle, dangerous drug, police dog, anhydrous ammonia, catalytic converter) each raise it further."
+    },
+    {
+      "section": "2913.03",
+      "subsection": "",
+      "name": "Unauthorized use of a vehicle",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.03(D)",
+      "degree_note": "(A) is M1 and (B) is F5; where the victim is an elderly person or disabled adult the degree rises with the loss, F5 up to F2 at $37,500 or more."
+    },
+    {
+      "section": "2913.11",
+      "subsection": "",
+      "name": "Passing bad checks",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.11(E)",
+      "degree_note": "M1 by default, rising with the amount of the instrument: F5 at $1,000, F4 at $7,500, F3 at $150,000 or more."
+    },
+    {
+      "section": "2913.21",
+      "subsection": "",
+      "name": "Misuse of credit cards",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.21(D)",
+      "degree_note": "M1 for (A), (B)(1) or (C); for (B)(2)-(B)(4) the degree rises with the cumulative value in 90 days, F5 at $1,000 through F3 at $150,000; higher again where the victim is elderly or disabled."
+    },
+    {
+      "section": "2913.31",
+      "subsection": "",
+      "name": "Forgery",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.31(C)",
+      "degree_note": "Forgery under (A) is F5, rising to F4 at $7,500 and F3 at $150,000, with lower thresholds and a higher ceiling of F2 where the victim is elderly or a disabled adult. Forged identification cards under (B) are M1."
+    },
+    {
+      "section": "2913.43",
+      "subsection": "",
+      "name": "Securing writings by deception",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.43(B)",
+      "degree_note": "M1 by default, rising with the value: F5 at $1,000, F4 at $7,500, F3 at $150,000. Where the victim is elderly, a disabled adult, or an active-duty service member or spouse, the floor is F5 and it rises to F2 at $37,500."
+    },
+    {
+      "section": "2913.47",
+      "subsection": "",
+      "name": "Insurance fraud",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.47(C)",
+      "degree_note": "M1 by default, rising with the false claim amount: F5 at $1,000, F4 at $7,500, F3 at $150,000 or more."
+    },
+    {
+      "section": "2913.51",
+      "subsection": "",
+      "name": "Receiving stolen property",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2913.51(D)",
+      "degree_note": "The value and type of property: M1 by default, F5 at $1,000 or for property listed in R.C. 2913.71, F4 at $7,500 or for a motor vehicle, dangerous drug, firearm or dangerous ordnance, F3 at $150,000."
+    },
+    {
+      "section": "2917.01",
+      "subsection": "",
+      "name": "Inciting to violence",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2917.01(B)",
+      "degree_note": "Derived from the offence incited: M1 where that offence is a misdemeanour, F3 where it is a felony."
+    },
+    {
+      "section": "2917.02",
+      "subsection": "",
+      "name": "Aggravated riot",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2917.02(C)",
+      "degree_note": "Which division was violated: (A)(1) or (A)(3) is F5, (A)(2) or (B)(1) is F4, (B)(2) is F3."
+    },
+    {
+      "section": "2917.03",
+      "subsection": "",
+      "name": "Riot",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "M1",
+      "degree_citation": "R.C. 2917.03(C)"
+    },
+    {
+      "section": "2917.11",
+      "subsection": "",
+      "name": "Disorderly conduct",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2917.11(E)",
+      "degree_note": "Minor misdemeanour by default under (E)(2); M4 under (E)(3) where the offender persisted after warning, was in a school safety zone, or acted in the presence of responders, and under (E)(4) with three or more priors."
+    },
+    {
+      "section": "2917.31",
+      "subsection": "",
+      "name": "Inducing panic",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2917.31(C)",
+      "degree_note": "M1 by default; F4 on physical harm; F5 to F3 by economic harm from $1,000 to $150,000; F2 where a school or institution of higher education is involved; F4 to F3 on a weapon of mass destruction."
+    },
+    {
+      "section": "2917.321",
+      "subsection": "",
+      "name": "Swatting",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2917.321(D)",
+      "degree_note": "F4 by default; F2 if the violation results in serious physical harm to any person."
+    },
+    {
+      "section": "2919.21",
+      "subsection": "",
+      "name": "Nonsupport of dependents",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.21(G)",
+      "degree_note": "M1 by default; F5 on a prior under (A)(2) or (B) or on failure to support for 26 of 104 consecutive weeks; F4 on a prior felony under this section."
+    },
+    {
+      "section": "2919.22",
+      "subsection": "B1",
+      "name": "Endangering children",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.22(E)(2)",
+      "degree_note": "M1 by default, rising as far as F2 on a prior conviction or serious physical harm."
+    },
+    {
+      "section": "2919.22",
+      "subsection": "B2",
+      "name": "Endangering children",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.22(E)(3)",
+      "degree_note": "F3 by default; F2 if serious physical harm results or the offender has a qualifying prior."
+    },
+    {
+      "section": "2919.22",
+      "subsection": "B3",
+      "name": "Endangering children",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.22(E)(3)",
+      "degree_note": "F3 by default; F2 if serious physical harm results or the offender has a qualifying prior."
+    },
+    {
+      "section": "2919.22",
+      "subsection": "B4",
+      "name": "Endangering children",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.22(E)(3)",
+      "degree_note": "F3 by default; F2 if serious physical harm results or the offender has a qualifying prior."
+    },
+    {
+      "section": "2919.22",
+      "subsection": "B5",
+      "name": "Endangering children",
+      "flags": {
+        "sexually_oriented": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2950.01(A), effective 2025-03-21. Unconditional under subdivision (A)(6) or (A)(10); confirmed against the official code text, superseding the handout."
+        }
+      },
+      "degree": "F2",
+      "degree_citation": "R.C. 2919.22(E)(4)"
+    },
+    {
+      "section": "2919.25",
+      "subsection": "",
+      "name": "Domestic violence",
+      "flags": {
+        "domestic_violence": {
+          "needs_fact_check": 0,
+          "note": "Drives both the M1/M2 exclusion in R.C. 2953.32(A)(1)(g) and the M3/M4 sealing-only rule in R.C. 2953.32(A)(2)(a)."
+        },
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.25(D)",
+      "degree_note": "Which division was violated and the number of prior domestic violence convictions: (A) or (B) is M1, F4 with one prior, F3 with two or more; (C) is M4, M2 with one prior, M1 with two or more. Knowing the victim was pregnant raises each by one level."
+    },
+    {
+      "section": "2919.27",
+      "subsection": "",
+      "name": "Violating a protection order",
+      "flags": {
+        "protection_order_violation": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2919.27(B)",
+      "degree_note": "M1 by default; F5 on a prior protection-order violation or two or more prior assault or harassment offences against the same protected person; F3 where the offender committed a felony while violating the order."
+    },
+    {
+      "section": "2921.03",
+      "subsection": "",
+      "name": "Intimidation",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F3",
+      "degree_citation": "R.C. 2921.03(B)"
+    },
+    {
+      "section": "2921.04",
+      "subsection": "",
+      "name": "Intimidation of a victim or witness",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2921.04(D)",
+      "degree_note": "Which division was violated: (A) is M1, (B) is F3."
+    },
+    {
+      "section": "2921.13",
+      "subsection": "",
+      "name": "Falsification",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2921.13(F)",
+      "degree_note": "M1 for most violations; in a theft offence the degree rises with the property value, F5 at $1,000 through F3 at $150,000; F5 to purchase a firearm, F4 for a concealed handgun licence, F3 in removal proceedings."
+    },
+    {
+      "section": "2921.31",
+      "subsection": "",
+      "name": "Obstructing official business",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2921.31(D)",
+      "degree_note": "M2 by default; M1 where the victim is an emergency service responder who gave a warning; F5 where the violation creates a risk of physical harm to anyone else; F4 where that risk is to an emergency service responder."
+    },
+    {
+      "section": "2921.34",
+      "subsection": "",
+      "name": "Escape",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2921.34(C)",
+      "degree_note": "Derived from the offence the person was held for: F2 where that is aggravated murder, murder or an F1 or F2; F3 where it is an F3 to F5 or unclassified; F5 or M1 where it is a misdemeanour."
+    },
+    {
+      "section": "2921.41",
+      "subsection": "",
+      "name": "Theft in office",
+      "flags": {
+        "theft_in_office": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 2921.41(B)",
+      "degree_note": "F5 by default, rising with the value of what was stolen: F4 at $1,000, F3 at $7,500, F2 at $150,000, F1 at $750,000 or more."
+    },
+    {
+      "section": "2921.43",
+      "subsection": "",
+      "name": "Unlawful compensation of a public servant",
+      "flags": {
+        "rc_2921_43": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "M1",
+      "degree_citation": "R.C. 2921.43(D)",
+      "degree_note": "Flat M1 across (A), (B) and (C). Worth noting against R.C. 2953.32(B)(1)(a)(iii): the seven-year rule keyed to this section attaches to a first-degree misdemeanour."
+    },
+    {
+      "section": "2923.161",
+      "subsection": "",
+      "name": "Improperly discharging a firearm at or into a habitation",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      },
+      "degree": "F2",
+      "degree_citation": "R.C. 2923.161(C)",
+      "degree_note": "Flat F2 across (A)(1), (A)(2) and (A)(3)."
+    },
+    {
+      "section": "2925.03",
+      "subsection": "",
+      "name": "Trafficking in drugs",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2925.03(C)",
+      "degree_note": "Drug schedule and quantity set the degree, from minor misdemeanour marijuana up to F1, with location near a school or juvenile and prior drug felonies as aggravators."
+    },
+    {
+      "section": "2925.11",
+      "subsection": "",
+      "name": "Possession of controlled substances",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2925.11(C)",
+      "degree_note": "The controlled substance's schedule and the quantity against the bulk-amount thresholds, from minor misdemeanour for small amounts of hashish up to F1 at major-drug-offender quantities."
+    },
+    {
+      "section": "2925.14",
+      "subsection": "",
+      "name": "Illegal use or possession of drug paraphernalia",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2925.14(F)",
+      "degree_note": "Which conduct was involved: use or possession is M4, dealing is M2, selling to a juvenile is M1, illegal advertising is M2."
+    },
+    {
+      "section": "2925.23",
+      "subsection": "",
+      "name": "Illegal processing of drug documents",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2925.23(F)",
+      "degree_note": "F5 for (B)(2), (4), (5) and (C)(2), (4), (5), (6). For (A), (B)(1) or (3), (C)(1) or (3) and (D) the drug schedule decides: F4 for schedule I or II other than marijuana, F5 for a dangerous drug, schedule III to V, or marijuana."
+    },
+    {
+      "section": "2927.02",
+      "subsection": "",
+      "name": "Illegal distribution of cigarettes",
+      "flags": {},
+      "degree": "varies",
+      "degree_citation": "R.C. 2927.02(G), (I)",
+      "degree_note": "M4 by default for both illegal distribution under (G) and permitting use by a person under 21 under (I); M3 with a prior conviction for the same violation."
+    },
+    {
+      "section": "4511.19",
+      "subsection": "",
+      "name": "Operating a vehicle under the influence",
+      "flags": {
+        "traffic": {
+          "needs_fact_check": 0,
+          "note": "Chapter 4511 is named in R.C. 2953.32(A)(1)(a). The engine also derives the chapter-level exclusion independently of this flag."
+        }
+      },
+      "degree": "varies",
+      "degree_citation": "R.C. 4511.19(G)",
+      "degree_note": "M1 for a first offence under (G)(1)(a). Becomes F4 under (G)(1)(d) on three or four priors within ten years, or five or more within twenty, and F3 under (G)(1)(e) with any prior felony OVI. Note this is in an excluded traffic chapter under R.C. 2953.32(A)(1)(a) regardless of degree."
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A1",
+      "name": "Robbery",
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      }
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A2",
+      "name": "Robbery",
+      "degree": "F2",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      }
+    },
+    {
+      "section": "2911.02",
+      "subsection": "A3",
+      "name": "Robbery",
+      "degree": "F3",
+      "degree_citation": "R.C. 2911.02(B)",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": null
+        }
+      }
+    }
+  ],
+  "waiting_periods": [
+    {
+      "remedy": "seal",
+      "level": "MM",
+      "months": 6,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(a)"
+    },
+    {
+      "remedy": "seal",
+      "level": "M",
+      "months": 12,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(a)"
+    },
+    {
+      "remedy": "seal",
+      "level": "F4_F5",
+      "months": 12,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(a)"
+    },
+    {
+      "remedy": "seal",
+      "level": "F3",
+      "months": 36,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(a)"
+    },
+    {
+      "remedy": "seal",
+      "level": "registry",
+      "months": 60,
+      "measured_from": "registry_end",
+      "citation": "R.C. 2953.32(B)(1)(a); Ch. 2950"
+    },
+    {
+      "remedy": "seal",
+      "level": "rc_2921_43",
+      "months": 84,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(a)"
+    },
+    {
+      "remedy": "expunge",
+      "level": "MM",
+      "months": 6,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(b)"
+    },
+    {
+      "remedy": "expunge",
+      "level": "M",
+      "months": 12,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(b)"
+    },
+    {
+      "remedy": "expunge",
+      "level": "F4_F5",
+      "months": 132,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(b)"
+    },
+    {
+      "remedy": "expunge",
+      "level": "F3",
+      "months": 156,
+      "measured_from": "discharge",
+      "citation": "R.C. 2953.32(B)(1)(b)"
+    }
+  ]
+}

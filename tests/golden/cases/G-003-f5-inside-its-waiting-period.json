@@ -1,0 +1,53 @@
+{
+  "id": "G-003",
+  "description": "An F5 forgery with nothing barring it, assessed while the clock is still running. Not barred, not yet eligible, and the suite exists partly to keep those two apart.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "No exclusion in R.C. 2953.32(A)(1) reaches an F5 forgery on these facts. (B)(1)(a)(ii) sets one year from final discharge for a fourth or fifth degree felony, so sealing opens 2027-01-15, after the assessment date. (B)(1)(b)(iii) sets felony expungement at ten years after the time specified in (B)(1)(a), so expungement opens 2037-01-15. Both are therefore 'not yet', not a bar, and the tool must report a date rather than a refusal."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-003 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-003",
+      "charges": [
+        {
+          "key": "forgery",
+          "count_number": 1,
+          "raw_offense_text": "FORGERY 2913-31 ORCN",
+          "statute": "2913-31",
+          "degree": "F5",
+          "outcome": "convicted",
+          "disposition_date": "2025-10-02",
+          "final_discharge_date": "2026-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "forgery", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "forgery": {
+      "degree": "F5",
+      "degree_source": "docket",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_ineligible",
+        "earliest_date": "2027-01-15",
+        "reason_codes": ["waiting_period_not_elapsed"],
+        "citations": ["R.C. 2953.32(B)(1)(a)"]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": "2037-01-15",
+        "reason_codes": ["waiting_period_not_elapsed"],
+        "citations": ["R.C. 2953.32(B)(1)(b)(iii)"]
+      }
+    }
+  }
+}

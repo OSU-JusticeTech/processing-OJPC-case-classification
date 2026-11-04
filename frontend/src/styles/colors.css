@@ -1,0 +1,28 @@
+/* 
+ * Color variables for the frontend.
+ * Reference these variables everywhere instead of hardcoding hex values.
+ */
+
+:root {
+  /* OJPC brand colors, sampled from ohiojpc.org. */
+  --color-navy: #434b9b;   /* logo ring, nav links, primary buttons */
+  --color-navy-bg: #e9eaf6; /* light navy tint for highlights */
+  --color-gold: #f7cc47;   /* logo ring, button accents/borders */
+  --color-sky: #98d0e5;    /* logo ring */
+  --color-black: #000000;  /* logo ring, headings, body text */
+  --color-white: #ffffff;
+
+  /* Text and status global colors  */
+  --color-bg: #f4f5f9;
+  --color-text: #1f2333;
+  --color-text-muted: #6b7280;
+  --color-border: #d1d5db;
+  --color-surface-subtle: #f9fafb;
+  --color-surface-selected: #f1f2f4;
+  --color-success: #15803d;
+  --color-success-bg: #e8f5ec;
+  --color-error: #b91c1c;
+  --color-error-bg: #fdecec;
+  --color-warning: #8a6500;
+  --color-warning-bg: #fdf5dc;
+}

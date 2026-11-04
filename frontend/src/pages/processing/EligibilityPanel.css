@@ -1,0 +1,329 @@
+/*
+ * Eligibility assessment panel.
+ *
+ * Audience is attorneys, so the register is a legal memo rather than a
+ * dashboard: squared tags, typographic emphasis, restrained colour used for
+ * scanning a long record. Units are px and type scale follows
+ * ProcessingScreen.css; colors come from styles/colors.css - never hardcode
+ * hex values here.
+ */
+
+/* Standing notices, not transient feedback, so they are set as ruled notes
+   rather than filled blocks. .banner--success and .banner--error keep their
+   tinted treatment: those appear briefly in response to an action, where the
+   fill is doing useful work. */
+.banner--warning {
+  margin: 12px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: 0;
+  background: none;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.banner--warning strong {
+  font-weight: 700;
+  color: var(--color-text);
+}
+
+/* ---- record summary ---- */
+
+.summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 16px 0 0;
+}
+
+.stat {
+  flex: 1 1 140px;
+  padding: 10px 14px;
+  border: 1px solid var(--color-border);
+  border-left-width: 3px;
+  border-radius: 2px;
+  background: var(--color-white);
+}
+
+.stat-value {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat-label {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.stat--ok {
+  border-left-color: var(--color-success);
+}
+
+.stat--no {
+  border-left-color: var(--color-error);
+}
+
+.stat--review {
+  border-left-color: var(--color-warning);
+}
+
+.summary-note {
+  margin-top: 8px;
+}
+
+/* ---- one charge ---- */
+
+.charge-card {
+  margin-top: 16px;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+}
+
+.charge-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.charge-statute {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.charge-meta {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+
+/* A degree taken from the statute rather than printed on the docket. An
+   attorney checking the work has to be able to tell the two apart. */
+.degree-source {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+
+.degree-note {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+.remedy-grid,
+.scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.remedy {
+  padding: 12px 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 2px;
+  background: var(--color-white);
+}
+
+.remedy-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.remedy-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.remedy-date {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.remedy-date strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- determination ----
+   No fill and no box. The finding is set as text in the body colour, with a
+   square colour rule in the margin carrying the scan. A tinted pill reads as a
+   product status badge; this reads as an annotation on a record. */
+
+.verdict {
+  padding: 1px 0 1px 9px;
+  border-left: 3px solid;
+  border-radius: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  color: var(--color-text);
+}
+
+.verdict--likely-eligible {
+  border-left-color: var(--color-success);
+}
+
+.verdict--likely-ineligible {
+  border-left-color: var(--color-error);
+}
+
+.verdict--needs-review {
+  border-left-color: var(--color-warning);
+}
+
+/* ---- cited reasoning ---- */
+
+.reason-list {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reason {
+  padding: 7px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.reason-text {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.reason-citation {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-navy);
+}
+
+/* ---- clumping scenarios ---- */
+
+.scenario-note {
+  margin: 12px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--color-navy);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--color-text-muted);
+}
+
+.scenario {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scenario-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+/* ---- outstanding questions ---- */
+
+.gaps {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.gaps-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+}
+
+.gap-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.gap-copy {
+  flex: 1 1 280px;
+}
+
+.gap-prompt {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.gap-detail {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.gap-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.gap-actions input[type='date'] {
+  padding: 9px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  font-size: 14px;
+  color: var(--color-text);
+}
+
+.gap-actions input[type='date']:focus {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 1px;
+  border-color: var(--color-navy);
+}
+
+.gap-note {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+@media (max-width: 640px) {
+  .remedy-grid,
+  .scenario-grid {
+    grid-template-columns: 1fr;
+  }
+}

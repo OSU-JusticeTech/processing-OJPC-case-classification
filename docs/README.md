@@ -15,6 +15,13 @@ encode Ohio statute, and the mapping from R.C. 2953.32 through 2953.54 to the lo
 implements it needs to be written down somewhere an attorney can follow. That mapping belongs
 here.
 
+## What is here
+
+- **`changing-the-law.md`** — how a statutory change gets into the tool, from the Law Rules tab
+  through the exported seed file to attorney sign-off. Start here when Ohio amends R.C. 2953.32.
+- **`eligibility-validation.md`** — what has been checked against the statute, what has not, and
+  the open legal questions. The record of where the encoding is known to be uncertain.
+
 ## No client data
 
 Screenshots, examples, and sample outputs use synthetic data only. A real case number in a

@@ -1,0 +1,56 @@
+{
+  "id": "G-004",
+  "description": "Aggravated robbery with no degree printed on the docket. Locks two things at once: that the degree is taken from the statute, and that an F1 offence of violence is barred twice over.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2911.01(C) makes aggravated robbery a felony of the first degree; the docket here prints no F/M token, so the degree comes from the statute and must be recorded as derived rather than printed. R.C. 2953.32(A)(1)(f) excludes first and second degree felonies. R.C. 2953.32(A)(1)(b) separately excludes a felony offence of violence, and R.C. 2901.01(A)(9)(a) names aggravated robbery. Both bars fire, and neither depends on the waiting period."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-004 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-004",
+      "charges": [
+        {
+          "key": "agg_robbery",
+          "count_number": 1,
+          "raw_offense_text": "AGGRAVATED ROBBERY 2911-01A1 ORCN",
+          "statute": "2911-01A1",
+          "degree": null,
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "agg_robbery", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "agg_robbery": {
+      "degree": "F1",
+      "degree_source": "ruleset",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": ["felony_degree_excluded", "violence_excluded"],
+        "citations": [
+          "R.C. 2953.32(A)(1)(f)",
+          "R.C. 2953.32(A)(1)(b); R.C. 2901.01"
+        ]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": ["felony_degree_excluded", "violence_excluded"],
+        "citations": ["R.C. 2953.32(A)(1)(f)"]
+      }
+    }
+  }
+}

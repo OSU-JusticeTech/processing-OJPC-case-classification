@@ -1,0 +1,393 @@
+import { useState } from 'react'
+import { recordFact } from '../../api/processing.js'
+import './EligibilityPanel.css'
+
+/**
+ * What the engine actually determined, stated as such.
+ *
+ * The stored values (likely_eligible / likely_ineligible / needs_review) are
+ * the evaluation_results.outcome enum and do not change. These are the labels
+ * an attorney reads. "Likely eligible" both hedged and overclaimed: the engine
+ * does not assess eligibility, it checks for a statutory bar and whether the
+ * waiting period has run. Saying that plainly is more accurate and leaves the
+ * determination where it belongs.
+ */
+const OUTCOME_LABEL = {
+  likely_eligible: 'No statutory bar',
+  likely_ineligible: 'Statutory bar',
+  needs_review: 'Review required',
+}
+
+/*
+ * A pending waiting period and a permanent bar share the likely_ineligible
+ * value, and calling both a statutory bar is wrong in the direction that does
+ * damage: it reads as "can never apply" when the answer is "not yet". The
+ * earliest date separates them, because the engine computes one only where
+ * nothing bars the remedy outright. Mirrors outcome_label in src/chs_export.py.
+ */
+export function outcomeLabel(outcome, earliestDate) {
+  if (outcome === 'likely_ineligible' && earliestDate) return 'Not yet eligible'
+  return OUTCOME_LABEL[outcome] || outcome
+}
+
+// Tiles count the raw outcome enum, so this one bucket holds both a permanent
+// bar and a waiting period that has not run. The label has to cover both.
+const SUMMARY_LABEL = {
+  likely_eligible: 'No statutory bar',
+  likely_ineligible: 'Barred or not yet eligible',
+  needs_review: 'Review required',
+}
+
+// Prompts for the facts a reviewer can resolve from this screen. Anything not
+// listed here is a data-collection or statute-mapping task, not a yes/no.
+const FACT_PROMPTS = {
+  victim_under_13: {
+    question: 'Did the offence circumstances involve a victim under 13?',
+    scope: 'charge',
+  },
+  registry_subject: {
+    question: 'Is the applicant subject to Chapter 2950 registration?',
+    scope: 'charge',
+  },
+  pending_charges_elsewhere: {
+    question: 'Does the applicant have pending criminal charges?',
+    scope: 'client',
+  },
+  registry_end_date: {
+    question: 'When do the Chapter 2950 requirements end?',
+    scope: 'charge',
+    type: 'date',
+  },
+}
+
+function Outcome({ result }) {
+  const label = outcomeLabel(result.outcome, result.earliest_date)
+  return (
+    <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
+      {label}
+    </span>
+  )
+}
+
+function Reasons({ result }) {
+  if (!result.reasons?.length) return null
+  return (
+    <ul className="reason-list">
+      {result.reasons.map((reason) => (
+        <li key={reason.code} className="reason">
+          <span className="reason-text">{reason.text}</span>
+          <span className="reason-citation">{reason.citation}</span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+function RemedyBlock({ title, result }) {
+  return (
+    <div className="remedy">
+      <div className="remedy-head">
+        <h4 className="remedy-title">{title}</h4>
+        <Outcome result={result} />
+      </div>
+      {result.earliest_date && (
+        <p className="remedy-date">
+          Earliest date: <strong>{result.earliest_date}</strong>
+        </p>
+      )}
+      <Reasons result={result} />
+    </div>
+  )
+}
+
+function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
+  const [busyField, setBusyField] = useState(null)
+  const [error, setError] = useState(null)
+  const [dateDrafts, setDateDrafts] = useState({})
+
+  async function submit(factName, value) {
+    const prompt = FACT_PROMPTS[factName]
+    setBusyField(factName)
+    setError(null)
+    try {
+      const payload = await recordFact({
+        factName,
+        value,
+        chargeId: prompt.scope === 'client' ? null : chargeId,
+      })
+      onResolved(payload)
+    } catch (err) {
+      setError(err.message || 'Could not record that answer.')
+    } finally {
+      setBusyField(null)
+    }
+  }
+
+  if (!gaps?.length) return null
+
+  return (
+    <div className="gaps">
+      <h4 className="gaps-title">Outstanding questions ({gaps.length})</h4>
+      {readOnly && (
+        <p className="hint">
+          Locked to what was signed. Unanswered items stay needs review on
+          export — go back through Validate to change them.
+        </p>
+      )}
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+      <ul className="gap-list">
+        {gaps.map((gap) => {
+          const prompt = FACT_PROMPTS[gap.field]
+          const busy = busyField === gap.field
+          return (
+            <li key={gap.field} className="gap">
+              <div className="gap-copy">
+                <p className="gap-prompt">{prompt?.question || gap.prompt}</p>
+                {!prompt && <p className="gap-detail">{gap.prompt}</p>}
+                {gap.citation && (
+                  <span className="reason-citation">{gap.citation}</span>
+                )}
+              </div>
+              {readOnly ? (
+                <span className="gap-note">
+                  {prompt ? 'Unanswered at signing' : gap.field === 'non_conviction_path'
+                    ? 'Out of scope'
+                    : 'Data task'}
+                </span>
+              ) : prompt?.type === 'date' ? (
+                <div className="gap-actions">
+                  <input
+                    type="date"
+                    aria-label={prompt.question}
+                    value={dateDrafts[gap.field] || ''}
+                    disabled={disabled || busy}
+                    onChange={(e) =>
+                      setDateDrafts((prev) => ({
+                        ...prev,
+                        [gap.field]: e.target.value,
+                      }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy || !dateDrafts[gap.field]}
+                    onClick={() => submit(gap.field, dateDrafts[gap.field])}
+                  >
+                    Save
+                  </button>
+                </div>
+              ) : prompt ? (
+                <div className="gap-actions">
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy}
+                    onClick={() => submit(gap.field, 'true')}
+                  >
+                    Yes
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy}
+                    onClick={() => submit(gap.field, 'false')}
+                  >
+                    No
+                  </button>
+                </div>
+              ) : (
+                /*
+                  Not everything outstanding is a question for the reviewer.
+                  A data task is ours to go and collect; out of scope means no
+                  determination is available at all, and calling that a data
+                  task would imply someone could clear it by typing something.
+                */
+                <span className="gap-note">
+                  {gap.field === 'non_conviction_path'
+                    ? 'Out of scope'
+                    : 'Data task'}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </div>
+  )
+}
+
+function ChargeCard({ entry, onResolved, disabled, readOnly }) {
+  const scenarios = entry.scenarios
+  return (
+    <div className="charge-card">
+      <div className="charge-head">
+        <div>
+          <p className="charge-statute">
+            R.C. {entry.statute || '—'}
+            {entry.degree ? ` · ${entry.degree}` : ''}
+            {entry.degree && entry.degree_source !== 'docket' && (
+              <span className="degree-source"> (from statute)</span>
+            )}
+          </p>
+          <p className="charge-meta">
+            Charge {entry.charge_id} · Disposition: {entry.outcome}
+          </p>
+          {/*
+            Where the docket printed no degree, say what the statute does about
+            it rather than leaving the reviewer with a bare blank. 'varies'
+            carries the fact that decides the degree, which is the research
+            that makes the gap actionable.
+          */}
+          {entry.degree_note && (
+            <p className="degree-note">
+              {entry.degree_source === 'ruleset_varies'
+                ? 'The statute derives the degree: '
+                : ''}
+              {entry.degree_note}
+              {entry.degree_citation && (
+                <span className="reason-citation"> {entry.degree_citation}</span>
+              )}
+            </p>
+          )}
+        </div>
+      </div>
+
+      {scenarios ? (
+        <>
+          <p className="scenario-note">{entry.scenario_note}</p>
+          <div className="scenario-grid">
+            <div className="scenario">
+              <h4 className="scenario-title">If grouped as one conviction</h4>
+              <RemedyBlock title="Sealing" result={scenarios.clumped.seal} />
+              <RemedyBlock
+                title="Expungement"
+                result={scenarios.clumped.expunge}
+              />
+            </div>
+            <div className="scenario">
+              <h4 className="scenario-title">If counted separately</h4>
+              <RemedyBlock title="Sealing" result={scenarios.not_clumped.seal} />
+              <RemedyBlock
+                title="Expungement"
+                result={scenarios.not_clumped.expunge}
+              />
+            </div>
+          </div>
+        </>
+      ) : (
+        <div className="remedy-grid">
+          <RemedyBlock title="Sealing" result={entry.default.seal} />
+          <RemedyBlock title="Expungement" result={entry.default.expunge} />
+        </div>
+      )}
+
+      <MissingFacts
+        chargeId={entry.charge_id}
+        gaps={entry.missing_facts}
+        onResolved={onResolved}
+        disabled={disabled}
+        readOnly={readOnly}
+      />
+    </div>
+  )
+}
+
+export default function EligibilityPanel({
+  payload,
+  onRefresh,
+  busy = false,
+  readOnly = false,
+}) {
+  // Render only a well-formed assessment. A partial or unexpected payload must
+  // not take the case view down with it — the case details are useful on their
+  // own, and a broken assessment is not worth losing them for.
+  if (
+    !payload ||
+    !payload.summary ||
+    !payload.ruleset ||
+    !Array.isArray(payload.charges)
+  ) {
+    return null
+  }
+
+  const { summary, ruleset, charges } = payload
+
+  return (
+    <section className="card">
+      <h2 className="card-title">Sealing &amp; Expungement Assessment</h2>
+
+      <p className="banner banner--warning" role="note">
+        {payload.advisory}
+      </p>
+
+      {payload.legal_validation_pending && (
+        <p className="banner banner--warning" role="alert">
+          Ruleset <strong>{ruleset.version}</strong> is{' '}
+          <strong>{ruleset.status}</strong> and has no recorded attorney
+          approval. Outcomes below are provisional and must not be relied on
+          until the ruleset is reviewed and published.
+        </p>
+      )}
+
+      <div className="summary-row">
+        <Stat
+          label={SUMMARY_LABEL.likely_eligible}
+          value={summary.likely_eligible}
+          tone="ok"
+        />
+        <Stat
+          label={SUMMARY_LABEL.likely_ineligible}
+          value={summary.likely_ineligible}
+          tone="no"
+        />
+        <Stat
+          label={SUMMARY_LABEL.needs_review}
+          value={summary.needs_review}
+          tone="review"
+        />
+      </div>
+      <p className="hint summary-note">
+        Counted per remedy, so each charge contributes two determinations.
+      </p>
+
+      {payload.law_basis && <p className="hint">{payload.law_basis}</p>}
+
+      <p className="hint">
+        Ruleset {ruleset.version} ({ruleset.source_citation}) · engine{' '}
+        {payload.engine_version} · assessed as of {payload.as_of_date} · inputs{' '}
+        <code>{payload.input_sha256?.slice(0, 12)}</code>
+        {payload.evaluation_id ? ` · evaluation #${payload.evaluation_id}` : ''}
+      </p>
+
+      {charges.length === 0 ? (
+        <p className="hint empty-state">
+          No charges stored for this client yet.
+        </p>
+      ) : (
+        charges.map((entry) => (
+          <ChargeCard
+            key={entry.charge_id}
+            entry={entry}
+            onResolved={readOnly ? () => {} : onRefresh}
+            disabled={busy || readOnly}
+            readOnly={readOnly}
+          />
+        ))
+      )}
+    </section>
+  )
+}
+
+function Stat({ label, value, tone }) {
+  return (
+    <div className={`stat stat--${tone}`}>
+      <p className="stat-value">{value}</p>
+      <p className="stat-label">{label}</p>
+    </div>
+  )
+}

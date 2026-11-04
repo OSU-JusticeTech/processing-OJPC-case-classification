@@ -1,0 +1,53 @@
+{
+  "id": "G-005",
+  "description": "Domestic violence at M1. Barred from both remedies by degree, and paired with G-006 which is the same statute two degrees down and NOT barred from sealing.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "OJPC's answer to question 1: a domestic violence conviction under R.C. 2919.25 at M1 or M2 is excluded outright by R.C. 2953.32(A)(1)(g), while M3 and M4 fall into the sealing-only category in (A)(2)(a). This fixture is the barred half of that pair. The degree is what decides it, which is why G-006 exists."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": { "full_name": "GOLDEN-005 Synthetic" },
+  "cases": [
+    {
+      "case_number": "GOLD-005",
+      "charges": [
+        {
+          "key": "dv_m1",
+          "count_number": 1,
+          "raw_offense_text": "DOMESTIC VIOLENCE 2919-25 ORCN",
+          "statute": "2919-25",
+          "degree": "M1",
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    { "charge": "dv_m1", "fact_name": "victim_under_13", "value": "false" },
+    { "charge": null, "fact_name": "pending_charges_elsewhere", "value": "false" }
+  ],
+  "expected": {
+    "dv_m1": {
+      "degree": "M1",
+      "degree_source": "docket",
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": ["domestic_violence_degree_excluded"],
+        "citations": ["R.C. 2953.32(A)(1)(g)"]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": ["domestic_violence_degree_excluded"],
+        "citations": ["R.C. 2953.32(A)(1)(g)"]
+      }
+    }
+  }
+}

@@ -1,0 +1,400 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import EligibilityPanel from '../../../src/pages/processing/EligibilityPanel.jsx'
+
+function remedy(remedyName, outcome, overrides = {}) {
+  return {
+    remedy: remedyName,
+    outcome,
+    reasons: [
+      {
+        code: 'no_modeled_bar',
+        citation: 'R.C. 2953.32',
+        text: 'No modeled statutory bar was identified.',
+        decisive: false,
+      },
+    ],
+    earliest_date: null,
+    waiting_period_citation: 'R.C. 2953.32(B)(1)',
+    ...overrides,
+  }
+}
+
+function payload(overrides = {}) {
+  return {
+    client_id: 1,
+    as_of_date: '2026-10-23',
+    engine_version: 'python-mirror-0.1',
+    evaluation_id: 7,
+    input_sha256: 'abcdef0123456789',
+    ruleset: {
+      id: 1,
+      version: '2025-10',
+      status: 'published',
+      source_citation: 'R.C. 2953.32, 2953.34',
+      approved_by: 'Counsel',
+    },
+    legal_validation_pending: false,
+    advisory: 'Decision support only. The attorney makes the final determination.',
+    summary: { likely_eligible: 1, likely_ineligible: 0, needs_review: 0 },
+    charges: [
+      {
+        charge_id: 11,
+        statute: '2913.02',
+        degree: 'M1',
+        outcome: 'convicted',
+        missing_facts: [],
+        default: {
+          charge_id: 11,
+          scenario: 'default',
+          seal: remedy('seal', 'likely_eligible'),
+          expunge: remedy('expunge', 'likely_eligible'),
+        },
+      },
+    ],
+    ...overrides,
+  }
+}
+
+describe('EligibilityPanel', () => {
+  it('renders nothing without a payload', () => {
+    const { container } = render(<EligibilityPanel payload={null} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('renders nothing for a malformed payload instead of crashing', () => {
+    const { container } = render(
+      <EligibilityPanel payload={{ case_number: 'SYN-1', status: 'found' }} />,
+    )
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('shows the advisory that the attorney decides', () => {
+    render(<EligibilityPanel payload={payload()} />)
+    expect(screen.getByText(/attorney makes the final determination/i)).toBeInTheDocument()
+  })
+
+  it('shows verdicts for both remedies with their citations', () => {
+    render(<EligibilityPanel payload={payload()} />)
+    expect(screen.getByText('Sealing')).toBeInTheDocument()
+    expect(screen.getByText('Expungement')).toBeInTheDocument()
+    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('R.C. 2953.32').length).toBeGreaterThan(0)
+  })
+
+  it('warns loudly when the ruleset is not attorney approved', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          legal_validation_pending: true,
+          ruleset: {
+            id: 1,
+            version: '2025-10',
+            status: 'in_review',
+            source_citation: 'R.C. 2953.32',
+            approved_by: null,
+          },
+        })}
+      />,
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent(/provisional/i)
+    expect(screen.getByRole('alert')).toHaveTextContent(/in_review/i)
+  })
+
+  it('shows the earliest date when a waiting period has not elapsed', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          summary: { likely_eligible: 0, likely_ineligible: 2, needs_review: 0 },
+          charges: [
+            {
+              charge_id: 12,
+              statute: '2913.31',
+              degree: 'F5',
+              outcome: 'convicted',
+              missing_facts: [],
+              default: {
+                charge_id: 12,
+                scenario: 'default',
+                seal: remedy('seal', 'likely_ineligible', {
+                  earliest_date: '2027-06-01',
+                  reasons: [
+                    {
+                      code: 'waiting_period_not_elapsed',
+                      citation: 'R.C. 2953.32(B)(1)(a)',
+                      text: 'The waiting period runs until 2027-06-01.',
+                    },
+                  ],
+                }),
+                expunge: remedy('expunge', 'likely_ineligible', {
+                  earliest_date: '2037-06-01',
+                }),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+    expect(screen.getByText('2027-06-01')).toBeInTheDocument()
+    expect(screen.getByText('2037-06-01')).toBeInTheDocument()
+  })
+
+  it('renders both scenarios when a discretionary clump makes the count ambiguous', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 13,
+              statute: '2913.02',
+              degree: 'F3',
+              outcome: 'convicted',
+              missing_facts: [],
+              default: {
+                charge_id: 13,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+              scenario_note: 'The court may decline to apply the grouping.',
+              scenarios: {
+                clumped: {
+                  charge_id: 13,
+                  scenario: 'clumped',
+                  seal: remedy('seal', 'likely_eligible'),
+                  expunge: remedy('expunge', 'likely_eligible'),
+                },
+                not_clumped: {
+                  charge_id: 13,
+                  scenario: 'not_clumped',
+                  seal: remedy('seal', 'likely_ineligible'),
+                  expunge: remedy('expunge', 'likely_ineligible'),
+                },
+              },
+            },
+          ],
+        })}
+      />,
+    )
+    expect(screen.getByText(/if grouped as one conviction/i)).toBeInTheDocument()
+    expect(screen.getByText(/if counted separately/i)).toBeInTheDocument()
+    expect(screen.getByText(/court may decline/i)).toBeInTheDocument()
+  })
+
+  it('hides yes/no controls when readOnly so a signed determination cannot move', () => {
+    render(
+      <EligibilityPanel
+        readOnly
+        onRefresh={vi.fn()}
+        payload={payload({
+          charges: [
+            {
+              charge_id: 14,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'victim_under_13',
+                  prompt: 'Unknown whether the victim was under 13.',
+                  citation: 'R.C. 2953.32(A)(1)(d)',
+                },
+              ],
+              default: {
+                charge_id: 14,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText(/outstanding questions \(1\)/i)).toBeInTheDocument()
+    expect(screen.getByText(/unanswered at signing/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'No' })).not.toBeInTheDocument()
+  })
+
+  it('offers yes/no buttons for an unresolved boolean fact and posts the answer', async () => {
+    const refreshed = payload()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => refreshed,
+    })
+    const onRefresh = vi.fn()
+
+    render(
+      <EligibilityPanel
+        onRefresh={onRefresh}
+        payload={payload({
+          charges: [
+            {
+              charge_id: 14,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'victim_under_13',
+                  prompt: 'Unknown whether the victim was under 13.',
+                  citation: 'R.C. 2953.32(A)(1)(d)',
+                },
+              ],
+              default: {
+                charge_id: 14,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.getByText(/outstanding questions \(1\)/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+
+    await waitFor(() => expect(onRefresh).toHaveBeenCalledWith(refreshed))
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body).toMatchObject({
+      fact_name: 'victim_under_13',
+      value: 'false',
+      charge_id: 14,
+    })
+    fetchSpy.mockRestore()
+  })
+
+  it('posts a client-scoped fact with a null charge id', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => payload(),
+    })
+
+    render(
+      <EligibilityPanel
+        onRefresh={vi.fn()}
+        payload={payload({
+          charges: [
+            {
+              charge_id: 15,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'pending_charges_elsewhere',
+                  prompt: 'Unknown whether charges are pending.',
+                  citation: 'R.C. 2953.32',
+                },
+              ],
+              default: {
+                charge_id: 15,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Yes' }))
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body.charge_id).toBeNull()
+    fetchSpy.mockRestore()
+  })
+
+  it('labels a non-answerable gap as a data task rather than a yes/no', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 16,
+              statute: null,
+              degree: null,
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'degree',
+                  prompt: 'Offence degree is unknown.',
+                  citation: 'R.C. 2953.32(A)(1)',
+                },
+              ],
+              default: {
+                charge_id: 16,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+    expect(screen.getByText(/data task/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+  })
+
+  it('surfaces an error when recording a fact fails', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 400,
+      json: async () => ({ detail: 'value is required unless status is unknown.' }),
+    })
+
+    render(
+      <EligibilityPanel
+        onRefresh={vi.fn()}
+        payload={payload({
+          charges: [
+            {
+              charge_id: 17,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'victim_under_13',
+                  prompt: 'Unknown.',
+                  citation: 'R.C. 2953.32(A)(1)(d)',
+                },
+              ],
+              default: {
+                charge_id: 17,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+    await waitFor(() => {
+      expect(screen.getByRole('alert')).toHaveTextContent(/value is required/i)
+    })
+  })
+
+  it('shows an empty state when the client has no charges', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [],
+          summary: { likely_eligible: 0, likely_ineligible: 0, needs_review: 0 },
+        })}
+      />,
+    )
+    expect(screen.getByText(/no charges stored/i)).toBeInTheDocument()
+  })
+})

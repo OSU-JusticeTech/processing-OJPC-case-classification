@@ -1,0 +1,33 @@
+{
+  "name": "ojpc-capstone-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:processing-api": "node ../scripts/run-processing-api.js",
+    "dev:all": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "vitest",
+    "test:run": "vitest run",
+    "coverage": "vitest run --coverage"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-router-dom": "^7.18.4"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^7.0.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.7",
+    "@vitejs/plugin-react": "^6.1.2",
+    "@vitest/coverage-v8": "^4.1.11",
+    "concurrently": "^9.2.4",
+    "jsdom": "^29.1.1",
+    "vite": "^8.3.2",
+    "vitest": "^4.1.11"
+  }
+}

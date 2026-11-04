@@ -1,0 +1,74 @@
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useAuth } from './AuthContext.jsx'
+import './LoginScreen.css'
+
+export default function LoginScreen() {
+  const { isAuthenticating, authError } = useAuth()
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    // TODO(auth): login is bypassed for the MVP. To restore it, pull `login`
+    // from useAuth(), make this async, and add:
+    //   try { await login(email, password) } catch { return }
+    // After login, Processing/Classification is the landing page; Upload remains
+    // available from the app nav for the Submission workflow.
+    navigate('/processing')
+  }
+
+  return (
+    <div className="login-page">
+      <div className="login-card">
+        <div className="login-brand">
+          <div className="login-logo" aria-hidden="true" />
+          <h1>OJPC</h1>
+          <p className="login-subtitle">Application Prep Tool</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="login-form" noValidate>
+          <label htmlFor="email">OJPC Email</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="jessica.r@ohiojpc.org"
+            autoComplete="username"
+          />
+
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+
+          <a
+            href="#"
+            className="login-forgot"
+            onClick={(e) => e.preventDefault()}
+          >
+            Forgot password?
+          </a>
+
+          {authError && <p className="login-error">{authError}</p>}
+
+          <button type="submit" disabled={isAuthenticating}>
+            {isAuthenticating ? 'Signing In…' : 'Sign In'}
+          </button>
+        </form>
+
+        <p className="login-footer">
+          Access is restricted to authorized OJPC accounts.
+          <br />
+          Contact your administrator if you need access.
+        </p>
+      </div>
+    </div>
+  )
+}

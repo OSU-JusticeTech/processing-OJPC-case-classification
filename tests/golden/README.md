@@ -34,3 +34,35 @@ template has a section for this.
 
 Check the explanation the tool produces, not just the verdict. An eligibility answer an attorney
 cannot check is an answer they cannot use.
+
+## How to add a case
+
+Fixtures live in `cases/`, one JSON file per record, run by `tests/test_golden_suite.py`.
+
+**Derive the expected outcome from the statute, not from the engine.** Capturing what the code
+currently returns and calling it expected makes the suite circular: it would lock in a bug as
+correct and could never catch one. Write down what the law says should happen, then run it. If
+the engine disagrees, one of you is wrong and that is the whole value of the exercise. Both
+findings recorded in `docs/eligibility-validation.md` on 2026-10-28 came out of a fixture
+disagreeing with the code.
+
+Record where the expectation came from in `legal_validation.derivation`, citing divisions. That
+field is what a reviewer reads to check the expectation itself, and a test enforces its presence.
+
+**`as_of_date` and `ruleset_version` are pinned in every fixture and must stay pinned.** Waiting
+periods are arithmetic on the assessment date, so a suite running against today's date would
+change its own answers as time passed: a case written to sit inside its waiting period would
+quietly become eligible one day, and the suite would stay green having stopped testing the thing
+it was written for. Pinning the ruleset is what makes a law change show up here as a failure
+before it reaches an attorney.
+
+State `earliest_date` explicitly on every remedy, `null` included. It is the field that separates
+"not yet eligible" from "barred", and an omitted key asserting nothing is how an expectation goes
+quietly vacuous.
+
+## What a green run does and does not mean
+
+It means the engine still answers the way it did when each expectation was written, and that each
+answer carries its citations. It does **not** mean the answers are legally correct. Every fixture
+carries its own `legal_validation` block and **none is attorney-confirmed yet**, so a passing run
+is not sign-off. Correctness is the third testing layer, not this one.
