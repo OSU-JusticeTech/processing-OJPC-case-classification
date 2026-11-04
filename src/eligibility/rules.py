@@ -637,7 +637,7 @@ def _evaluate_remedy(
         blockers.append(
             Reason(
                 "pending_charges",
-                "R.C. 2953.32",
+                "R.C. 2953.32(D)(1)(b), (D)(2)",
                 "The applicant has pending criminal charges.",
             )
         )
@@ -645,7 +645,7 @@ def _evaluate_remedy(
         unknown_exclusions.append(
             Reason(
                 "pending_charges_unknown",
-                "R.C. 2953.32",
+                "R.C. 2953.32(D)(1)(b), (D)(2)",
                 "Unknown whether the applicant has pending criminal charges.",
             )
         )

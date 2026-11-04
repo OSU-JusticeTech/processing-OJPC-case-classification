@@ -241,7 +241,7 @@ class EligibilityInputs:
                 Missing(
                     "pending_charges_elsewhere",
                     "Unknown whether the applicant has pending criminal charges.",
-                    "R.C. 2953.32",
+                    "R.C. 2953.32(D)(1)(b), (D)(2)",
                 )
             )
         if self.victim_under_13_in_offense_circumstances is None and not self.is_nonsupport_statute:

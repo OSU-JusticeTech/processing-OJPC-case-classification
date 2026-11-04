@@ -120,7 +120,7 @@ def test_an_edit_returns_the_whole_ruleset_back(client):
             "present": True,
         },
     ).json()
-    assert len(body["offenses"]) == 96
+    assert len(body["offenses"]) == 97
     assert len(body["waiting_periods"]) == 10
 
 
@@ -173,7 +173,7 @@ def test_the_export_is_a_downloadable_seed_file(client):
     seed = json.loads(response.content)
     assert seed["version"] == draft
     assert seed["status"] == "in_review"
-    assert len(seed["offenses"]) == 96
+    assert len(seed["offenses"]) == 97
 
 
 def test_a_draft_can_be_discarded_and_the_seeded_one_cannot(client):

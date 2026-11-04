@@ -81,7 +81,7 @@ def test_detail_returns_every_offence_not_only_the_flagged_ones(connection):
     needs_review, so an unflagged row carries real meaning.
     """
     detail = rules_admin.ruleset_detail(connection, SEEDED)
-    assert len(detail["offenses"]) == 96
+    assert len(detail["offenses"]) == 97
     assert any(not o["flags"] for o in detail["offenses"])
     assert len(detail["waiting_periods"]) == 10
 
@@ -390,7 +390,7 @@ def test_the_export_round_trips_through_the_seeder(connection, draft, tmp_path):
     # would load and then never be used.
     assert seed["status"] == "in_review"
     assert seed["version"] == draft
-    assert len(seed["offenses"]) == 96
+    assert len(seed["offenses"]) == 97
 
     fresh = sqlite3.connect(":memory:")
     fresh.row_factory = sqlite3.Row
