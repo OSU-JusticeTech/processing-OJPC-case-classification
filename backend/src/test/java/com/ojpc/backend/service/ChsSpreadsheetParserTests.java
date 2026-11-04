@@ -22,7 +22,7 @@ class ChsSpreadsheetParserTests {
 
     @Test
     void acceptsCheckedInBlankChsTemplate() throws Exception {
-        try (var input = Files.newInputStream(Path.of("..", "docs", "templates", "Blank CHS.xlsx"))) {
+        try (var input = Files.newInputStream(Path.of("..", "docs", "submission", "templates", "Blank CHS.xlsx"))) {
             UploadResponse result = parser.parse(input);
 
             assertNull(result.client().fullName());

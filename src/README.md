@@ -4,23 +4,28 @@ The Processing team's tool: collects and organizes case data from county blue sh
 Clerk of Courts website, and produces a record sealing and expungement eligibility
 determination with the reasoning behind it.
 
-Structure gets filled in as components are built. Major components each get a `core-*` branch.
-
 Current pieces:
 
 - `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
   (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
   The core schema mirrors the conviction history spreadsheet: `clients` holds the header,
   `charges` holds every count, and the `conviction_sheet` / `non_conviction_sheet` views
-  return the two Excel tables column-for-column. The future rules engine tables live in
-  `rules_schema.sql` and are only applied via `apply_rules_schema()`.
+  return the two Excel tables column-for-column. The rules engine tables live in
+  `rules_schema.sql` (applied via `apply_rules_schema()`); `migrate.py` handles schema
+  upgrades. Initialize with `python -m db` from `src/`.
 - `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
   thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
   separate in `db.ingest`.
+- `eligibility/` — the eligibility engine. `rules.py` evaluates sealing/expungement under
+  R.C. 2953.32 et seq. with cited reasoning; `loader.py` loads a versioned ruleset from the
+  DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `seed/` holds the
+  committed ruleset JSON. See `docs/changing-the-law.md`.
+- `Decision_Logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec the
+  eligibility engine is checked against (the Python helpers here are the original prototype).
 - `processing_workflow.py` — shared search/store/view helpers used by the CLI and API
   (including smart Search: load stored case or Clerk → store).
-- `api_server.py` — FastAPI app exposing `/api/processing/*` for the React Case Search UI
-  (search, documents, validation save, CHS export).
+- `api_server.py` — FastAPI app exposing `/api/processing/*` for the React UI
+  (search, documents, validation save, eligibility, CHS export, rulesets for Law Rules).
 - `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
 - `chs_export.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.
 - `testing_cli.py` — temporary interactive CLI (same core search/store path as the UI).

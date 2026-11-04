@@ -23,8 +23,8 @@ here.
   the open legal questions. The record of where the encoding is known to be uncertain.
 - **`submission/`** — Submission Team docs, blank CHS templates, court PDF templates, and the
   integrated source SHA (`SOURCE.md`). Spring Boot packages the court PDFs from
-  `submission/templates/`.
-- **`AGENT_HANDOFF.md`** — grounding for agents working in this repo.
+  `submission/templates/`. Also holds the requirements list (`REQUIREMENTS.md`), the court PDF
+  field inventory (`PDF_FIELDS.md`), block diagrams, and UI mockups.
 
 ## No client data
 

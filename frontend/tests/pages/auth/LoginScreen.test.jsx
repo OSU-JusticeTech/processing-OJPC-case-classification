@@ -11,7 +11,6 @@ function renderLogin() {
         <Routes>
           <Route path="/login" element={<LoginScreen />} />
           <Route path="/processing" element={<p>Case Search page</p>} />
-          <Route path="/processing" element={<p>Processing page</p>} />
           <Route path="/upload" element={<p>Upload page</p>} />
         </Routes>
       </MemoryRouter>
@@ -41,13 +40,10 @@ describe('LoginScreen', () => {
   // Login is bypassed for the MVP (see TODO(auth) in LoginScreen.jsx).
   // Update this test when the real credential check is restored.
   it('goes to Case Search on sign in', async () => {
-  // After sign-in, land on Processing/Classification; Upload stays in the nav.
-  it('goes to the processing page on sign in', async () => {
     renderLogin()
 
     await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
 
     expect(screen.getByText('Case Search page')).toBeInTheDocument()
-    expect(screen.getByText('Processing page')).toBeInTheDocument()
   })
 })

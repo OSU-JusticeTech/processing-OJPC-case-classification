@@ -14,7 +14,6 @@ function renderNav(pathname = '/laws') {
 }
 
 describe('AppNav', () => {
-  it('lists Processing and Submission destinations in order', () => {
   it('orders the tabs with Law Rules between Stored and Upload Spreadsheet', () => {
     // The order is the requirement, not an accident of markup, so it is
     // asserted as a sequence rather than by each link existing.

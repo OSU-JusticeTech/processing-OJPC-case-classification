@@ -5,7 +5,7 @@ capstone (CSE 5911-0040, Autumn 2026, The Ohio State University).
 
 This repository is the **single source of truth** for the combined app. Staff search
 and classify cases (Processing), export a CHS workbook, then upload that workbook
-and fill court PDFs (Submission) — all from one UI.
+and prepare court applications (Submission) — all from one UI.
 
 Submission Team `main` was integrated from
 [`khraweshtk/OJPC-Sub-Team`](https://github.com/khraweshtk/OJPC-Sub-Team)
@@ -20,94 +20,31 @@ checkable reasoning. The attorney decides.
 
 | Layer | Tech | Port |
 |---|---|---|
-| Frontend | React 18 + Vite + React Router | `5173` |
-| Processing API | Python 3.11, FastAPI, uvicorn, SQLite | `8000` |
-| Submission API | Spring Boot (Java **25**), PDFBox | `8080` |
+| Frontend | React 18 + Vite + React Router 7 | `5173` |
+| Processing API | Python 3.11+, FastAPI, uvicorn, SQLite | `8000` |
+| Submission API | Spring Boot 4.1 (Java **25**), Apache POI, PDFBox | `8080` |
 
 Handoff between halves is the CHS `.xlsx` (Processing export → Submission upload).
-The two backends stay separate for the MVP; they are not one shared database.
+The two backends stay separate for the MVP; they do not share a database.
+
+Vite proxies API calls so the browser only talks to `:5173`:
+
+- `/api/processing/*` → Processing API `http://localhost:8000`
+- every other `/api/*` → Submission API `http://localhost:8080`
+
+Leave `VITE_API_URL` unset so the browser uses relative `/api/...` paths.
 
 ---
 
 ## Run locally
-- **Processing backend:** Python (FastAPI) + SQLite + Hamilton County Clerk scraper
-- **UI:** React (Vite) — Submission Team login/upload, Processing Team case search
-- **Testing:** pytest (Python), Vitest (frontend)
-- **Database:** SQLite (`data/ojpc.sqlite`, gitignored)
-- **Documentation:** UML
 
----
-
-## Integrated app (login → case search)
-
-This repository vendors the Submission Team’s React UI (login, auth context, upload
-workflow, OJPC brand styles) and adds a Processing/Classification page that talks to
-our existing scraper and SQLite ingest path.
-
-| Owner | Responsibility |
-|---|---|
-| Submission Team | Login screen, auth stubs, spreadsheet upload UI |
-| Processing Team | Case search, Clerk scrape, DB storage/retrieval, classification workflow |
-
-After sign-in, users land on **Case Search**. The upload page remains reachable from
-the shared nav. Upload still expects the Submission Team’s Spring Boot API on
-`:8080` when that backend is running; Processing API runs on `:8000`.
-
-### Run locally
-
-```bash
-# Python deps (from repo root)
-py -3.11 -m pip install -r requirements.txt
-
-# Frontend deps
-cd frontend
-npm install
-
-# Both Processing API + Vite UI
-npm run dev:all
-```
-
-Open http://localhost:5173 — Sign In (MVP bypasses credentials) → Case Search.
-
-Or run the pieces separately:
-
-```bash
-# Terminal 1 — Processing API
-cd src
-set PYTHONPATH=.
-py -3.11 -m uvicorn api_server:app --reload --port 8000
-
-# Terminal 2 — UI
-cd frontend
-npm run dev
-```
-
-The temporary CLI remains available for headless testing:
-
-```bash
-set PYTHONPATH=src
-py -3.11 -m testing_cli
-```
-
-### Tests
-
-```bash
-# Python
-set PYTHONPATH=src
-py -3.11 -m pytest tests -q
-
-# Frontend
-cd frontend
-npm run test:run
-```
-
----
-
-Requirements: **Python 3.11**, **Node.js**, and **Java 25** (for Submission).
+Requirements: **Python 3.11+**, **Node.js**, and **Java 25** (Submission API only).
+On Windows, `winget install EclipseAdoptium.Temurin.25.JDK` installs a suitable JDK;
+make sure `JAVA_HOME` points at it (`.\mvnw.cmd -v` must report Java 25).
 
 ```powershell
 # From repo root
-py -3.11 -m pip install -r requirements.txt
+py -3 -m pip install -r requirements.txt
 cd frontend
 npm install
 
@@ -118,33 +55,30 @@ copy ..\backend\.env.example ..\backend\.env
 npm run dev:all
 ```
 
-Open http://localhost:5173 → Sign In (MVP bypasses credentials) → **Case Search**.
+Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
+the MVP: there are no accounts, and any email/password is accepted (see
+`TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx`).
 
-Useful script variants (from `frontend/`):
+Script variants (from `frontend/`):
 
 | Script | What it starts |
 |---|---|
 | `npm run dev:all` | Processing `:8000` + Submission `:8080` + UI |
-| `npm run dev:processing` | Processing API + UI only |
-| `npm run dev:submission` | Spring Boot + UI only |
-| `npm run dev` | Vite only |
+| `npm run dev:processing` | Processing API + UI (no upload / PDF features) |
+| `npm run dev:submission` | Submission API + UI (no case search) |
+| `npm run dev` | Vite UI only |
 
-Vite proxies:
-
-- `/api/processing/*` → `http://localhost:8000`
-- other `/api/*` → `http://localhost:8080`
-
-Leave `VITE_API_URL` unset so the browser uses relative `/api/...` paths.
+Without the Submission API running, **Upload Spreadsheet fails** (the proxy returns
+502), because `/api/upload` is served by Spring Boot, not the Python API.
 
 ### Pieces separately
 
 ```powershell
-# Processing API
-cd src
-$env:PYTHONPATH = "."
-py -3.11 -m uvicorn api_server:app --reload --port 8000
+# Processing API (from repo root)
+$env:PYTHONPATH = "src"
+py -3 -m uvicorn api_server:app --app-dir src --reload --port 8000
 
-# Submission API (needs Java 25)
+# Submission API (Java 25)
 cd backend
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 
@@ -153,29 +87,33 @@ cd frontend
 npm run dev
 ```
 
+Optional headless Processing smoke test (same search/store path as the API):
+
+```powershell
+$env:PYTHONPATH = "src"
+py -3 -m testing_cli
+```
+
 ---
 
 ## App routes
 
-| Path | Screen |
-|---|---|
-| `/login` | Auth stub (bypassed for MVP) |
-| `/processing` | Case Search → validate → eligibility → CHS export |
-| `/stored` | Browse stored cases |
-| `/laws` | Eligibility ruleset editor |
-| `/upload` | Upload CHS spreadsheet |
-| `/client-info` | Client details for forms |
-| `/applications` | Review / edit court applications |
-| `/download` | Sign-off and PDF download |
+| Path | Screen | Status |
+|---|---|---|
+| `/login` | Sign in | Stub — credentials not checked |
+| `/processing` | Case Search → validate → eligibility → CHS export | Working |
+| `/stored` | Browse stored cases | Working |
+| `/laws` | Eligibility ruleset editor | Working |
+| `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
+| `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
+| `/applications` | Review / edit each court application | Working (UI only) |
+| `/download` | Attorney sign-off, then PDF download | Sign-off works; **PDF download buttons not wired yet** (MR-17) |
 
-Shared nav links all of the above after login.
-
-```bash
-git clone https://github.com/scala-anon/processing-OJPC-case-classification.git
-cd processing-OJPC-case-classification
-py -3.11 -m pip install -r requirements.txt
-cd frontend && npm install
-```
+Submission wizard state (upload → client info → applications → download) lives in
+memory in `WorkflowContext`; a page refresh starts the wizard over. The Submission
+API can already fill both court PDFs with synthetic data via
+`GET /api/pdf-demo/common-pleas` and `GET /api/pdf-demo/municipal`
+(see [`backend/README.md`](backend/README.md)).
 
 ---
 
@@ -184,29 +122,32 @@ cd frontend && npm install
 ```powershell
 # Processing (Python)
 $env:PYTHONPATH = "src"
-py -3.11 -m pytest tests -q
+py -3 -m pytest tests -q
 
 # Frontend
 cd frontend
 npm run test:run
+npm run build        # catches syntax errors the dev server can hide
 
-# Submission (Java 25 required)
+# Submission (Java 25)
 cd backend
 .\mvnw.cmd test
 ```
 
-Optional headless Processing smoke (same search/store path as the API; UI is primary):
+---
 
-```powershell
-$env:PYTHONPATH = "src"
-py -3.11 -m testing_cli
-frontend/       React UI (Submission login/upload + Processing case search)
-src/            Python application code (db, scraper, API, CLI)
-scripts/        helpers (e.g. Processing API launcher for npm)
-tests/          unit tests
-tests/golden/   golden suite fixtures (synthetic or de-identified only)
-docs/           technical documentation
-data/           local working files, never committed
+## Layout
+
+```
+frontend/            Unified React UI
+backend/             Submission Spring Boot API (upload parsing, PDF filling)
+src/                 Processing Python (API, DB, scraper, eligibility engine)
+scripts/             helpers (Processing API launcher, demo data seeding)
+tests/               Processing pytest suite
+tests/golden/        golden-suite eligibility cases (synthetic only)
+docs/                Processing docs (eligibility, changing the law)
+docs/submission/     Submission docs, CHS + court PDF templates, samples, mockups
+data/                local working files and SQLite DB (never committed)
 ```
 
 ---
@@ -218,29 +159,16 @@ This repository is private and covered by attorney-client confidentiality.
 **No client data goes in it.** Keep real files in `data/` (gitignored). Use synthetic
 fixtures and public Clerk demo case numbers only.
 
-**No client data into third-party AI tools.** Agent config (`.cursor/`, `AGENTS.md`,
-etc.) is gitignored — run `git status` before committing; prefer not `git add -A`.
-
----
-
-## Layout
-
-```
-frontend/            Unified React UI
-backend/             Submission Spring Boot API
-src/                 Processing Python (API, DB, scraper, eligibility)
-scripts/             helpers (Processing API launcher)
-tests/               Processing pytest suite
-docs/                Processing docs
-docs/submission/     Submission docs, templates, samples
-data/                local working files (never committed)
-```
+**No client data into third-party AI tools.** Agent config (`.cursor/`, `.claude/`,
+`AGENTS.md`, etc.) is gitignored — run `git status` before committing; prefer not
+`git add -A`.
 
 ---
 
 ## Team process
 
 - Prefer feature branches + PRs; `main` is demo/handoff.
+- Before merging, run all three test suites and `npm run build`.
 - Every PR links a Trello card when your team uses that convention.
 
 Sponsor: Lindsay Baruffa, Senior Attorney, Ohio Justice & Policy Center.
