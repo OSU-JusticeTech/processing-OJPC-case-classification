@@ -881,7 +881,7 @@
       "flags": {},
       "degree": "varies",
       "degree_citation": "R.C. 2913.51(D)",
-      "degree_note": "The value and type of property: M1 by default, F5 at $1,000 or for property listed in R.C. 2913.71, F4 at $7,500 or for a motor vehicle, dangerous drug, firearm or dangerous ordnance, F3 at $150,000."
+      "degree_note": "The value and type of property: M1 by default, F5 at $1,000 or for property listed in R.C. 2913.71, F4 at $7,500 or for a motor vehicle, dangerous drug, firearm or dangerous ordnance, F3 at $150,000. Special purchase articles, bulk merchandise containers and catalytic converters are F5 under (E) and (F) (as amended by HB 210, 136th GA, eff. 2026-10-06)."
     },
     {
       "section": "2917.01",
@@ -1147,7 +1147,7 @@
     {
       "section": "2921.43",
       "subsection": "",
-      "name": "Unlawful compensation of a public servant",
+      "name": "Soliciting or accepting improper compensation",
       "flags": {
         "rc_2921_43": {
           "needs_fact_check": 0,
@@ -1269,6 +1269,20 @@
           "note": null
         }
       }
+    },
+    {
+      "section": "959.131",
+      "subsection": "C",
+      "name": "Prohibitions concerning companion animals",
+      "flags": {
+        "offense_of_violence": {
+          "needs_fact_check": 0,
+          "note": "R.C. 2901.01(A)(9)(e) names a violation of R.C. 959.131(C) (knowingly causing serious physical harm to a companion animal) as an offence of violence. Being a felony, it is excluded by R.C. 2953.32(A)(1)(b)."
+        }
+      },
+      "degree": "F5",
+      "degree_citation": "R.C. 959.99(E)(2)",
+      "degree_note": "Flat F5: R.C. 959.99(E)(2) assigns one degree to any violation of 959.131(C)."
     }
   ],
   "waiting_periods": [

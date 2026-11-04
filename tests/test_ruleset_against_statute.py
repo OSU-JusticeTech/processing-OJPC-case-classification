@@ -21,6 +21,12 @@ SEED_PATH = SRC_DIR / "eligibility" / "seed" / "ruleset_2025_10.json"
 # R.C. 2901.01(A)(9)(a), transcribed from codes.ohio.gov (effective 2023-10-03,
 # HB 33 of the 135th GA). This is the enumeration R.C. 2953.32(A)(1)(b) turns
 # on. Transcribe, do not paraphrase: the list is the rule.
+#
+# The sentence has three parts, and all three are the list. An earlier
+# transcription stopped after the first, which made four correct flags look
+# unauthorised.
+#
+# 1. Whole sections: "A violation of section 2903.01, ... or 2923.161".
 RC_2901_01_A9A = frozenset({
     "2903.01", "2903.02", "2903.03", "2903.04", "2903.11", "2903.12",
     "2903.13", "2903.15", "2903.18", "2903.21", "2903.211", "2903.22",
@@ -30,29 +36,27 @@ RC_2901_01_A9A = frozenset({
     "2919.25", "2921.03", "2921.04", "2921.34", "2923.161",
 })
 
-# Sections the seed flags as an offence of violence that (A)(9)(a) does not
-# name. Each is a bar the tool currently applies without statutory authority
-# at the section level, and each is recorded here rather than quietly removed,
-# because removing the flag asserts the opposite (that the offence is NOT one
-# of violence) and R.C. 2901.01(A)(9)(c) can still catch any of them on the
-# facts of the case. Changing a legal rule needs the law students and OJPC,
-# not a unilateral edit. See docs/eligibility-validation.md.
-#
-# This set must only ever shrink. A new entry means a new wrong bar.
-KNOWN_UNAUTHORISED_VIOLENCE_FLAGS = frozenset({
-    # Patient abuse. Not enumerated. Degree is F4, or F3 with a prior.
-    "2903.34",
-    # Repealed; no current text to check against. Convictions under the former
-    # section can still sit on an old record.
-    "2907.12",
-    # Burglary. (A)(9)(a) names 2911.01, 2911.02 and 2911.11, not 2911.12.
-    # Only (A)(3) is affected in practice: (A)(1) and (A)(2) are F2 and so are
-    # barred by R.C. 2953.32(A)(1)(f) regardless.
-    "2911.12",
-    # Endangering children. Not enumerated. (B)(2)-(B)(4) are felonies, so the
-    # flag changes the answer there.
-    "2919.22",
-})
+# 2. Named divisions only: "of division (A)(1) of section 2903.34, of division
+# (A)(1), (2), or (3) of section 2911.12, or of division (B)(1), (2), (3), or
+# (4) of section 2919.22". Other divisions of these sections are not
+# enumerated, so the flag must sit on the subsection rows, never the section.
+RC_2901_01_A9A_DIVISIONS = {
+    "2903.34": frozenset({"A1"}),
+    "2911.12": frozenset({"A1", "A2", "A3"}),
+    "2919.22": frozenset({"B1", "B2", "B3", "B4"}),
+}
+
+# 3. "or felonious sexual penetration in violation of former section 2907.12".
+RC_2901_01_A9A_FORMER = frozenset({"2907.12"})
+
+# R.C. 2901.01(A)(9)(e): "A violation of division (C) of section 959.131".
+# A separate lettered division, but just as much a statute-identity rule.
+RC_2901_01_A9E_DIVISIONS = {"959.131": frozenset({"C"})}
+
+ENUMERATED_DIVISIONS = {**RC_2901_01_A9A_DIVISIONS, **RC_2901_01_A9E_DIVISIONS}
+ENUMERATED_SECTIONS = (
+    RC_2901_01_A9A | RC_2901_01_A9A_FORMER | frozenset(ENUMERATED_DIVISIONS)
+)
 
 
 def _seed() -> dict:
@@ -67,24 +71,46 @@ def _flagged_sections(flag: str) -> set[str]:
     }
 
 
-def test_no_new_offence_of_violence_flag_lacks_statutory_authority():
+def _flagged_rows(flag: str) -> set[tuple[str, str]]:
+    return {
+        (offense["section"], offense.get("subsection") or "")
+        for offense in _seed()["offenses"]
+        if flag in (offense.get("flags") or {})
+    }
+
+
+def test_no_offence_of_violence_flag_lacks_statutory_authority():
     """A flag the statute does not authorise is a bar the law does not impose.
 
     R.C. 2953.32(A)(1)(b) excludes a felony offence of violence, and
-    R.C. 2901.01(A)(9)(a) is the list it means. Flagging a section the list
-    does not name tells an attorney their client is permanently barred when
-    the statute does not say so, which is the worst direction for this tool
-    to be wrong in.
+    R.C. 2901.01(A)(9)(a) and (e) are the statute-identity lists it means.
+    Flagging a section the lists do not name tells an attorney their client is
+    permanently barred when the statute does not say so, which is the worst
+    direction for this tool to be wrong in. (A)(9)(c) can still reach other
+    offences on the facts, but no flag can represent that.
     """
-    flagged = _flagged_sections("offense_of_violence")
-    unauthorised = flagged - RC_2901_01_A9A
-    unexpected = unauthorised - KNOWN_UNAUTHORISED_VIOLENCE_FLAGS
-    assert not unexpected, (
+    unauthorised = _flagged_sections("offense_of_violence") - ENUMERATED_SECTIONS
+    assert not unauthorised, (
         "these sections are flagged as an offence of violence but are not "
-        f"named in R.C. 2901.01(A)(9)(a): {sorted(unexpected)}. Either the "
-        "flag is wrong or the enumeration in this file is out of date. Do not "
-        "add to KNOWN_UNAUTHORISED_VIOLENCE_FLAGS to make this pass."
+        f"named in R.C. 2901.01(A)(9)(a) or (e): {sorted(unauthorised)}. Either "
+        "the flag is wrong or the enumeration in this file is out of date."
     )
+
+
+def test_division_limited_sections_are_flagged_only_on_named_divisions():
+    """2903.34, 2911.12, 2919.22 and 959.131 are enumerated by division.
+
+    A whole-section flag would bar the divisions the statute leaves out, for
+    example child endangering under 2919.22(B)(5), which is a sexually oriented
+    offence and not an enumerated offence of violence.
+    """
+    rows = _flagged_rows("offense_of_violence")
+    for section, divisions in ENUMERATED_DIVISIONS.items():
+        flagged = {sub for sec, sub in rows if sec == section}
+        assert flagged == set(divisions), (
+            f"R.C. 2901.01(A)(9) names {section} divisions {sorted(divisions)}; "
+            f"the ruleset flags {sorted(flagged)}"
+        )
 
 
 def test_every_enumerated_offence_of_violence_is_flagged():
@@ -93,17 +119,11 @@ def test_every_enumerated_offence_of_violence_is_flagged():
     This direction is the dangerous one for a client, since it would report a
     charge as clear when R.C. 2953.32(A)(1)(b) bars it.
     """
-    flagged = _flagged_sections("offense_of_violence")
-    missed = RC_2901_01_A9A - flagged
+    missed = ENUMERATED_SECTIONS - _flagged_sections("offense_of_violence")
     assert not missed, (
-        "R.C. 2901.01(A)(9)(a) names these sections as offences of violence "
+        "R.C. 2901.01(A)(9) names these sections as offences of violence "
         f"and the ruleset does not flag them: {sorted(missed)}"
     )
-
-
-def test_the_known_exception_list_has_not_grown():
-    """Pins the size, so an addition cannot slip in with an unrelated change."""
-    assert len(KNOWN_UNAUTHORISED_VIOLENCE_FLAGS) == 4
 
 
 def test_theft_in_office_is_only_rc_2921_41():

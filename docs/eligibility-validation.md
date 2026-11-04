@@ -26,13 +26,13 @@ shows which cases that affected.
 
 ## Degree is now read for every statute in the ruleset
 
-All 96 offence rows have been read against the current text on codes.ohio.gov,
+All 97 offence rows have been read against the current text on codes.ohio.gov,
 with the division that sets the degree recorded in `offenses.degree_citation`
 and, where the degree is derived, the deciding fact in `offenses.degree_note`.
 
 | Result | Rows |
 |---|---|
-| A fixed degree the engine can use | 15 |
+| A fixed degree the engine can use | 16 |
 | `varies` — statute derives degree from case facts | 74 |
 | `unclassified` — statute carries no degree | 2 |
 | Unreadable (repealed section) | 1 |
@@ -65,49 +65,55 @@ Two data errors surfaced during the read and are worth separate attention:
    current text assigns it a degree so it stays unclassified and any charge on
    it goes to review. **Open:** what degree it carried, and whether to keep it.
 
+**Currency check, 2026-11-04.** Every section in the seed was re-fetched from
+codes.ohio.gov. Four were amended after the ruleset's 2025-09-30 baseline, all
+effective 2026-10-06: R.C. 2903.22 and 2921.31 (HB 20, 136th GA) and R.C.
+2913.02 and 2913.51 (HB 210, 136th GA). None changes a degree the seed records:
+2903.22 adds probation officers to "emergency service responder" in (D)(1), and
+2913.51 gains F5 divisions (E) and (F), now noted on the row. One name was
+wrong: R.C. 2921.43 is headed "Soliciting or accepting improper compensation",
+which is also how R.C. 2953.32(B)(1)(a)(iii) describes it, not "Unlawful
+compensation of a public servant". Other seed names are abbreviations of the
+official headings and match on the section number, which is what maps.
+
 What still needs a lawyer here is validation rather than research: the division
-cites on the 15 fixed degrees, since a wrong one flips a verdict, and whether
+cites on the 16 fixed degrees, since a wrong one flips a verdict, and whether
 the deciding fact recorded for each `varies` statute is the one that actually
 governs in practice.
 
-## Four offence-of-violence flags the statute does not authorise
+## The four "unauthorised" offence-of-violence flags are authorised
 
-Found by the golden suite, 2026-10-28. R.C. 2953.32(A)(1)(b) excludes a felony
-offence of violence, and R.C. 2901.01(A)(9)(a) is the closed list it means.
-Transcribed from codes.ohio.gov (effective 2023-10-03, HB 33 of the 135th GA),
-it names 35 sections. The ruleset flags **four sections that are not in it**:
+*Corrected 2026-11-04.* An earlier version of this section reported that the
+ruleset flags four sections R.C. 2901.01(A)(9)(a) does not name: 2903.34,
+2907.12, 2911.12 and 2919.22. That came from a transcription that stopped after
+the first part of the sentence. The full division reads, after the list of 35
+whole sections:
 
-| Section | Offence | Effect of the wrong flag |
-|---|---|---|
-| 2903.34 | Patient abuse | F4, or F3 with a prior. Wrongly barred. |
-| 2907.12 | Repealed | No current text to check. See the repealed-section note. |
-| 2911.12 | Burglary | Only (A)(3) is affected: (A)(1) and (A)(2) are F2 and barred by (A)(1)(f) anyway. |
-| 2919.22 | Endangering children | (B)(2)-(B)(4) are felonies, so the flag decides those. |
+> ... of division (A)(1) of section 2903.34, of division (A)(1), (2), or (3) of
+> section 2911.12, or of division (B)(1), (2), (3), or (4) of section 2919.22 of
+> the Revised Code or felonious sexual penetration in violation of former
+> section 2907.12 of the Revised Code;
 
-Nothing is flagged in the other direction: every one of the 35 enumerated
-sections does carry the flag, so no bar is being missed. The error is only
-over-barring, which is still the worse direction for a client, because the
-tool reports a permanent bar where the statute imposes none.
+So all four are enumerated, and the seed already flags exactly the named
+divisions: 2903.34(A)(1), 2911.12(A)(1)-(A)(3), 2919.22(B)(1)-(B)(4), and the
+former 2907.12. 2919.22(B)(5) is correctly left unflagged here; it is a
+sexually oriented offence under R.C. 2950.01(A)(10) instead. **No flag should
+be removed.** Removing them, as this section used to propose, would have
+reported felony child endangering and burglary of an occupied structure as
+clear when R.C. 2953.32(A)(1)(b) bars them.
 
-**The flags have not been removed, deliberately.** Removing one asserts the
-opposite, that the offence is *not* one of violence, and R.C. 2901.01(A)(9)(c)
-can still catch any of these on the facts of the case: any non-traffic offence
-committed purposely or knowingly involving physical harm or a risk of serious
-physical harm. Burglary of an occupied structure, patient abuse and child
-endangering causing serious harm are each plausible there. So the honest
-engine answer is `needs_review`, not `False`, and reaching it means teaching
-the loader to respect `needs_fact_check` on `offense_of_violence` the way it
-already does on `sexually_oriented`. That is a legal-rule change and needs the
-law students and OJPC, not a unilateral edit.
+The same check found the one **missing** statute-identity offence of violence:
+R.C. 2901.01(A)(9)(e), "a violation of division (C) of section 959.131"
+(knowingly causing serious physical harm to a companion animal). R.C.
+959.99(E)(2) makes it a flat F5, so it is a felony offence of violence and
+barred by (A)(1)(b). It is now a seed row.
 
-`tests/test_ruleset_against_statute.py` holds the enumeration and the four
-known exceptions, so no fifth can be added without the test failing. The set
-is only allowed to shrink.
+`tests/test_ruleset_against_statute.py` now transcribes all three parts of
+(A)(9)(a) plus (A)(9)(e), checks that the division-limited sections are flagged
+on exactly the named divisions, and has no exception list.
 
-**For the law students:** confirm the four against R.C. 2901.01(A)(9)(a), and
-say for each whether (A)(9)(c) is expected to reach it in practice. If it is,
-these become `needs_fact_check` and we add the question to the intake screen.
-If it is not, the flag comes off.
+**For OJPC (confirmation only):** the 959.131(C) row, and that (A)(9)(c), the
+facts-based catch-all, stays a reviewer question rather than a flag.
 
 ## An unresolved bar used to disappear behind a running clock
 
@@ -132,7 +138,7 @@ Every statute-**identity** exclusion in R.C. 2953.32 names a finite set:
 | Provision | Set |
 |---|---|
 | (A)(1)(a) | Chapters 4506, 4507, 4510, 4511, 4549 |
-| (A)(1)(b) | the R.C. 2901.01(A)(9)(a) enumeration |
+| (A)(1)(b) | the R.C. 2901.01(A)(9)(a) enumeration, plus 959.131(C) under (A)(9)(e) |
 | (A)(1)(c) | the R.C. 2950.01(A) enumeration |
 | (A)(1)(e) | R.C. 2921.41 |
 | (A)(1)(g), (A)(2)(a) | R.C. 2919.25 |
@@ -192,9 +198,19 @@ matches it exactly — **eight** statutes:
 
 Six statutes previously carried the marker on the handout's authority alone and
 are **not** in OJPC's list: `2903.03(B)`, `2903.211(A3)`, `2905.02(B)`,
-`2905.03(B)`, `2905.05(B)`, `2919.22(B5)`. Their `needs_fact_check` is now 0 and
-each is marked `needs_legal_validation` — the engine asserts neither that they
-are fact-dependent nor that they are settled. Confirm against the statute.
+`2905.03(B)`, `2905.05(B)`, `2919.22(B5)`. **Resolved against the text
+(2026-11-04):** all six are sexually oriented offences *unconditionally*.
+R.C. 2950.01(A)(6) names "division (A)(3) of section 2903.211", and (A)(10)
+names division (B) of 2903.03, 2905.02, 2905.03 and 2905.05 and division (B)(5)
+of 2919.22, with no sexual-motivation or victim-age condition. That is why they
+are absent from OJPC's list, which is the *extended-definition* (fact-dependent)
+offences, and it is why `needs_fact_check: 0` with the `sexually_oriented` flag
+is correct for each. The text also confirms the fact-dependence of OJPC's
+eight: (A)(4) 2903.01/.02/.11 and (A)(5) 2903.04(A) need sexual motivation;
+(A)(7) 2905.01(A)(1)-(3), (5) need sexual motivation while (A)(8) 2905.01(A)(4)
+is unconditional and (A)(9) 2905.01(B) turns on victim age; (A)(2)-(A)(3)
+2907.04 turn on the age gap, consent and priors; (A)(11) 2905.32 on the purpose;
+(A)(12) 2907.09(B)(4) on a tier I classification. The seed matches all of it.
 
 OJPC also resolved the 2903.04 subsection question: R.C. 2901.01 covers **all**
 of 2903.04 as an offence of violence and is not limited to subsection (A), but
@@ -236,6 +252,17 @@ OJPC's questions 11 and 12 are the same issue from their side and remain
 unanswered: where the fine/cost line sits, and whether a case can be
 discharged with court costs outstanding.
 
+**Related case law, for the attorneys (2026-11-04).** Hamilton County is in
+the First Appellate District, which treats sentence obligations in *other*
+cases as not blocking: *State v. Floyd*, 2018-Ohio-5107, ¶ 11 (1st Dist.)
+(community control is not a pending proceeding once sentence is imposed) and
+*State v. Quinn*, 2026 Ohio App. LEXIS 1340 (1st Dist.) ("unpaid fines in
+unrelated offenses are not pending criminal proceedings; they are criminal
+sanctions"), both as described in *State v. K.N.*, 2026-Ohio-3536, ¶ 23
+(8th Dist.). That is the (D)(1)(b) pending-proceedings question, not the
+final-discharge question for the conviction being sealed, so it does not
+settle questions 11 and 12, but it narrows them.
+
 Still open, and OJPC's questions 11 and 12 are the same issue from their side:
 where the line sits between a fine or fee that is a "penalty for the
 conviction" and a court cost, and whether a case can be discharged with court
@@ -259,6 +286,14 @@ OJPC's answer to question 2: *"This seemingly contradictory language was not
 written by OJPC for the handout; it is taken directly from the statute ... We
 don't know exactly what to make of it, either, and neither do other
 practitioners we've spoken with."*
+
+One appellate decision is close but not on point: *State v. K.O.*,
+2024-Ohio-2582 (8th Dist.) held three third-degree felonies in three separate
+cases ineligible, refusing to read "per case" into the **April 2023** text,
+"more than two felonies of the third degree" (former (A)(5)). The current
+(A)(1)(h) wording arrived with HB 33 on 2023-10-03 and has not been
+construed in anything found. *K.O.* does support counting convictions across
+cases rather than per case.
 
 So the engine does not pick a reading. It answers only where the candidate
 readings agree, and returns **review required**, stating both, where they
@@ -372,6 +407,32 @@ changes and its effective date, whether eligibility is assessed under current
 law or the law at conviction, pre-2023 "expungements", and certificates of
 qualification.
 
+Researched 2026-11-04; each still wants an attorney's yes, but no longer an
+open-ended answer:
+
+- **Q15, pending charges elsewhere.** (D)(1)(b) says "whether criminal
+  proceedings are pending against the applicant" with no limit to Ohio courts,
+  and *State v. K.N.*, 2026-Ohio-3536, ¶ 17-18 (8th Dist.) treated a federal
+  district court case and a municipal case as "criminal proceedings" under it.
+  On *what* counts as pending, the districts split on supervision: pending per
+  *J.M.S.* (10th), *Jones* (7th) and *C.S.* (2d); not pending per *Floyd* and
+  *Baston* (1st, which covers Hamilton County) and now *K.N.* (8th). The engine
+  cites (D)(1)(b) and (D)(2) and leaves the fact to the reviewer.
+- **Q17, which bill.** The 2023 rewrite was **SB 288 (134th GA)**, effective
+  2023-04-04 (codes.ohio.gov dates the section version 2023-04-06, with HB 343
+  of the 134th). R.C. 2953.32 was then amended by HB 33 (135th, 2023-10-03),
+  HB 234 (135th, 2025-03-20) and HB 96 (136th, 2025-09-30), the current text.
+  R.C. 2953.32(D)(1)(h) itself refers to the law "as it existed prior to April
+  4, 2023".
+- **Q18, which law applies.** Settled by the Supreme Court: "the statutory law
+  in effect at the time of the filing of an R.C. 2953.32 application to seal a
+  record of conviction is controlling." *State v. LaSalle*, 96 Ohio St.3d 178,
+  2002-Ohio-4009, ¶ 19, applied in *K.O.*, 2024-Ohio-2582, ¶ 5. That matches
+  OJPC's 2026-10-23 decision for an application filed now; for one filed in
+  the past, the ruleset in force on the **filing** date governs.
+
+Still genuinely open: questions 11-13, 16, 19 and 20.
+
 Question 14 is answerable from the text: (A)(3) opens "For purposes of division
 (A)(1)(h) of this section", so the grouping rule is confined to the
 third-degree felony limit. The engine applies it only there.
@@ -424,7 +485,7 @@ The ruleset is built against the current text on codes.ohio.gov:
 | Section | Effective | Act |
 |---|---|---|
 | R.C. 2953.32 | 2025-09-30 | HB 96, 136th GA |
-| R.C. 2950.01 | 2025-03-21 | — |
+| R.C. 2950.01 | 2025-03-21 | SB 109 and HB 289, 135th GA |
 | R.C. 2901.01 | 2023-10-03 | HB 33, 135th GA |
 
 The current R.C. 2953.32 was compared against the downloaded PDFs
@@ -435,7 +496,9 @@ division: the subdivision lettering of (A)(1)(a)-(h), (A)(2)(a)-(b) and
 texts is used.
 
 **Eligibility is assessed under current law**, not the law as it stood at the
-time of conviction (OJPC question 18, decided 2026-10-23).
+time of conviction (OJPC question 18, decided 2026-10-23). This is the
+Supreme Court's rule too: the law in effect when the application is *filed*
+controls (*State v. LaSalle*, 2002-Ohio-4009, ¶ 19).
 
 That separates two things the engine previously conflated. `as_of_date` is the
 date eligibility is assessed *for*, and it drives the waiting-period
