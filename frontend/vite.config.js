@@ -5,6 +5,7 @@ export default defineConfig({
   plugins: [react()],
   server: {
     port: 5173,
+    // Processing API (Python) and Submission API (Spring Boot) share /api.
     // Processing API (Python) and Submission upload API (Spring Boot) share /api.
     // More specific /api/processing must come first.
     proxy: {

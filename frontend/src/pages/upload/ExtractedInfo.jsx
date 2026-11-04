@@ -11,11 +11,19 @@ const ACTION_LABELS = {
 // Display Date as MM/DD/YYYY
 // Currently assumes YYYY-MM-DD format, format should match the spreadsheet's
 // Splits the string instead of using Date so the timezone can't shift the day
+export function formatDate(iso) {
 function formatDate(iso) {
   if (!iso) return '—'
   if (!iso.includes('-')) return iso
   const [year, month, day] = iso.split('-')
   return `${month}/${day}/${year}`
+}
+
+// Pairs each charge with its degree, e.g. "Theft (M1); Trespass (M4)"
+export function formatCharges(charges, degrees) {
+  return charges
+    .map((charge, i) => (degrees[i] ? `${charge} (${degrees[i]})` : charge))
+    .join('; ')
 }
 
 function formatEligible(eligible) {
@@ -51,6 +59,7 @@ export default function ExtractedInfo({ data, selectedCaseIds, onToggleCase }) {
         <Field label="Date of birth" value={formatDate(client.dateOfBirth)} />
         <Field
           label="Aliases"
+          value={client.aliases.length ? client.aliases.join('; ') : 'None'}
           value={client.aliases.length ? client.aliases.join(', ') : 'None'}
         />
       </div>

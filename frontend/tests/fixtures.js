@@ -41,12 +41,40 @@ export function uiCase(overrides = {}) {
     court: 'HamCo CP',
     courtForm: 'COMMON_PLEAS',
     caseNumber: 'B-1900000',
+    charges: ['Possession of a Controlled Substance'],
+    degrees: ['F5'],
     charge: 'Possession of a Controlled Substance',
     degree: 'F5',
     resultDate: '2020-03-14',
     judgeName: 'Hon. A. Martinez',
     eligible: true,
     action: 'SEAL',
+    ...overrides,
+  }
+}
+
+// A client with every field the court forms print filled in
+export function fullClient(overrides = {}) {
+  return {
+    fullName: 'James T.',
+    firstName: 'James',
+    lastName: 'T.',
+    dateOfBirth: '1989-04-12',
+    aliases: ['Jimmy T.'],
+    ssn: '900-00-1234',
+    phoneNumber: '(513) 555-0142',
+    email: 'james.t@example.com',
+    address: {
+      street: '123 Elm St',
+      city: 'Cincinnati',
+      state: 'OH',
+      zipCode: '45202',
+      futureAddressNote: '',
+    },
+    residentialHistory: ['Cincinnati, OH', 'Dayton, OH'],
+    employment: { isEmployed: true, currentEmployer: 'Example Co.', incomeSourcesIfUnemployed: '' },
+    primaryReason: 'EMPLOYMENT',
+    otherReasonExplanation: '',
     ...overrides,
   }
 }

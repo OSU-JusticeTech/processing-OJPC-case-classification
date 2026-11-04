@@ -32,6 +32,11 @@ scratch/
 !tests/golden/**/*.csv
 !tests/golden/**/*.json
 
+# Allow Submission Team blank templates / synthetic samples / form PDFs.
+!docs/submission/**/*.csv
+!docs/submission/**/*.xlsx
+!docs/submission/**/*.pdf
+
 # Local databases
 *.db
 *.sqlite
@@ -209,3 +214,5 @@ desktop.ini
 logs/
 tmp/
 temp/
+
+docs/AGENT_HANDOFF.md

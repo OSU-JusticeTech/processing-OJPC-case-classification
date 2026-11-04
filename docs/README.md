@@ -21,6 +21,10 @@ here.
   through the exported seed file to attorney sign-off. Start here when Ohio amends R.C. 2953.32.
 - **`eligibility-validation.md`** — what has been checked against the statute, what has not, and
   the open legal questions. The record of where the encoding is known to be uncertain.
+- **`submission/`** — Submission Team docs, blank CHS templates, court PDF templates, and the
+  integrated source SHA (`SOURCE.md`). Spring Boot packages the court PDFs from
+  `submission/templates/`.
+- **`AGENT_HANDOFF.md`** — grounding for agents working in this repo.
 
 ## No client data
 
