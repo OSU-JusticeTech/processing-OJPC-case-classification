@@ -1,8 +1,8 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
-import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import ApplicationsScreen from '../../../src/pages/applications/ApplicationsScreen.jsx'
+import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import { municipalFormFromCase } from '../../../src/pages/applications/MunicipalForm.jsx'
 import DownloadScreen from '../../../src/pages/download/DownloadScreen.jsx'
 import { WorkflowProvider } from '../../../src/state/WorkflowContext.jsx'
@@ -82,6 +82,8 @@ async function sign(name = 'Jessica R.') {
 }
 
 describe('DownloadScreen', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
   it('goes back to Upload when opened without data', () => {
     render(
       <WorkflowProvider>
@@ -161,6 +163,133 @@ describe('DownloadScreen', () => {
 
       expect(screen.getByRole('button', { name: 'Download PDF for B-1900001' })).toBeInTheDocument()
     })
+
+    it('sends the reviewed Common Pleas data to the PDF endpoint and displays server errors', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: false,
+        text: () => Promise.resolve('{"detail":"A valid Social Security number is required."}'),
+      })
+      const forms = {
+        'cp-1': {
+          caseNumber: 'B-1900001',
+          judgeName: 'Hon. A. Martinez',
+          action: 'EXPUNGE',
+          resultType: 'CONVICTION',
+          resultDate: '2020-03-14',
+          charges: 'Possession of a Controlled Substance',
+          reasons: ['EMPLOYMENT'],
+          otherReason: '',
+        },
+      }
+      renderScreen({ cases: [commonPleasCase], forms })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for B-1900001' }))
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
+        'A valid Social Security number is required.',
+      ))
+      expect(fetch).toHaveBeenCalledWith('/api/forms', expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+        courtForm: 'COMMON_PLEAS',
+        client: fullClient(),
+        form: forms['cp-1'],
+      })
+    })
+
+    it('downloads successful PDFs with distinct case filenames and prevents overlapping requests', async () => {
+      const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+      let finishFirstRequest
+      const fetch = vi.spyOn(globalThis, 'fetch')
+        .mockImplementationOnce(() => new Promise((resolve) => { finishFirstRequest = resolve }))
+        .mockResolvedValue({ ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => Promise.resolve(pdf) })
+      const createObjectURL = vi.fn(() => 'blob:generated-pdf')
+      vi.stubGlobal('URL', class extends URL {
+        static createObjectURL = createObjectURL
+        static revokeObjectURL = vi.fn()
+      })
+      const downloads = []
+      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+        downloads.push({ filename: this.download, href: this.href })
+      })
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      downloadButtons().forEach((button) => expect(button).toBeDisabled())
+      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for C-18-CRB-000000' }))
+      expect(fetch).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        finishFirstRequest({ ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => Promise.resolve(pdf) })
+      })
+
+      await waitFor(() => expect(downloads).toEqual([
+        { filename: 'common-pleas-B-1900000.pdf', href: 'blob:generated-pdf' },
+        { filename: 'municipal-C-18-CRB-000000.pdf', href: 'blob:generated-pdf' },
+      ]))
+      expect(createObjectURL).toHaveBeenCalledWith(pdf)
+      expect(fetch).toHaveBeenCalledTimes(2)
+      downloadButtons().forEach((button) => expect(button).toBeEnabled())
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(document.querySelector('a[download]')).toBeNull()
+    })
+
+    it('keeps every case error visible when downloading all applications', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: false,
+        text: () => Promise.resolve('{"detail":"Complete the required fields."}'),
+      })
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      await waitFor(() => {
+        expect(screen.getByRole('alert')).toHaveTextContent('Case B-1900000: Complete the required fields.')
+        expect(screen.getByRole('alert')).toHaveTextContent('Case C-18-CRB-000000: Complete the required fields.')
+      })
+    })
+
+    it('shows a network error and allows a successful on-demand retry', async () => {
+      const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+      const fetch = vi.spyOn(globalThis, 'fetch')
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+        .mockResolvedValue({
+          ok: true,
+          headers: new Headers({ 'Content-Type': 'application/pdf' }),
+          blob: () => Promise.resolve(pdf),
+        })
+      vi.stubGlobal('URL', class extends URL {
+        static createObjectURL = vi.fn(() => 'blob:generated-pdf')
+        static revokeObjectURL = vi.fn()
+      })
+      const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      renderScreen({ cases: [commonPleasCase] })
+      await sign()
+      expect(fetch).not.toHaveBeenCalled()
+
+      const button = screen.getByRole('button', { name: 'Download PDF for B-1900000' })
+      await userEvent.click(button)
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(
+        'Case B-1900000: Could not reach the PDF service. Check your connection and try again.',
+      ))
+      downloadButtons().forEach((control) => expect(control).toBeEnabled())
+      expect(download).not.toHaveBeenCalled()
+      expect(fetch).toHaveBeenCalledTimes(1)
+
+      await userEvent.click(button)
+
+      await waitFor(() => expect(download).toHaveBeenCalledTimes(1))
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      downloadButtons().forEach((control) => expect(control).toBeEnabled())
+    })
   })
 
   describe('sign-off', () => {
@@ -191,8 +320,58 @@ describe('DownloadScreen', () => {
 
       await sign()
 
-      downloadButtons().forEach((button) => expect(button).toBeEnabled())
+      expect(screen.getByRole('button', { name: 'Download PDF for B-1900000' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Download PDF for C-18-CRB-000000' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Download PDF for C-21-CRB-000000' })).toBeEnabled()
       expect(screen.queryByText('Sign to confirm and download the application packets')).not.toBeInTheDocument()
+    })
+
+    it('sends the reviewed Municipal data to the Municipal PDF endpoint', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: false,
+        text: () => Promise.resolve('{"detail":"Phone number is required."}'),
+      })
+      const municipalForm = {
+        caseNumber: 'C-18-CRB-000001',
+        judgeName: 'Hon. B. Lee',
+        applicationType: 'EXPUNGE_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE',
+        resultDate: '2018-08-02',
+        charges: 'Disorderly Conduct (M4)',
+      }
+      renderScreen({ cases: [municipalCase], forms: { 'muni-1': municipalForm } })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for C-18-CRB-000001' }))
+
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Phone number is required.'))
+      expect(fetch).toHaveBeenCalledWith('/api/forms', expect.objectContaining({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      }))
+      expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({
+        courtForm: 'MUNICIPAL',
+        client: fullClient(),
+        form: municipalForm,
+      })
+    })
+
+    it('downloads each reviewed court form through the shared endpoint', async () => {
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: false,
+        text: () => Promise.resolve('{"detail":"PDF generation test response."}'),
+      })
+      renderScreen()
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      await waitFor(() => expect(fetch).toHaveBeenCalledTimes(3))
+      expect(fetch.mock.calls.map(([, options]) => JSON.parse(options.body).courtForm)).toEqual([
+        'COMMON_PLEAS',
+        'MUNICIPAL',
+        'MUNICIPAL',
+      ])
+      expect(screen.getByRole('alert')).toHaveTextContent('PDF generation test response.')
     })
 
     it('becomes read-only once signed', async () => {

@@ -1,0 +1,62 @@
+import { cleanLines } from '../pages/client-info/clientInfo.js'
+
+const API_URL = import.meta.env.VITE_API_URL ?? ''
+
+function trimFields(fields) {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [
+    key, typeof value === 'string' ? value.trim() : value,
+  ]))
+}
+
+export async function generatePdf(courtForm, client, form) {
+  // Match the values validated and displayed on Client Info / Review & Edit.
+  // Textareas retain empty lines while editing; those are not questionnaire answers.
+  const reviewedClient = {
+    ...trimFields(client),
+    address: trimFields(client.address),
+    employment: trimFields(client.employment),
+    aliases: cleanLines(client.aliases),
+    residentialHistory: cleanLines(client.residentialHistory),
+  }
+  let response
+  try {
+    response = await fetch(`${API_URL}/api/forms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ courtForm, client: reviewedClient, form: trimFields(form) }),
+    })
+  } catch {
+    throw new Error('Could not reach the PDF service. Check your connection and try again.')
+  }
+
+  if (!response.ok) {
+    const body = await response.text().catch(() => '')
+    const fallback = 'Could not generate the PDF. Please try again.'
+    let message = fallback
+    try {
+      const error = JSON.parse(body)
+      const detail = error?.detail || error?.message || error?.title
+      if (typeof detail === 'string' && detail.trim()) message = detail
+    } catch {
+      // A proxy may return an HTML error page instead of an API error.
+      if (body.trim() && !/<[!/a-z][^>]*>/i.test(body)) message = body.trim()
+    }
+    throw new Error(message)
+  }
+
+  const contentType = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  if (contentType !== 'application/pdf') {
+    throw new Error('The server did not return a PDF. Please try again.')
+  }
+
+  let pdf
+  try {
+    pdf = await response.blob()
+  } catch {
+    throw new Error('The PDF download was interrupted. Please try again.')
+  }
+  if (pdf.size === 0) {
+    throw new Error('The server returned an empty PDF. Please try again.')
+  }
+  return pdf
+}

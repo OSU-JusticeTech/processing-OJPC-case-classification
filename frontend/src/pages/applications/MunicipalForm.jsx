@@ -45,7 +45,8 @@ export function municipalClientFields(client) {
     // The form has one field for both the current address and a new one if moving
     [
       'Address (if moving before hearing date, please note new address)',
-      street && (address.futureAddressNote ? `${street} (moving to: ${address.futureAddressNote})` : street),
+      street && (address.movingBeforeHearing && address.futureAddressNote
+        ? `${street} (moving to: ${address.futureAddressNote})` : street),
     ],
     ['City', address?.city],
     ['State', address?.state],

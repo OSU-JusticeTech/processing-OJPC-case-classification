@@ -2,6 +2,10 @@ package com.ojpc.backend.service;
 
 import com.ojpc.backend.model.enums.CourtDivision;
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.contentstream.operator.Operator;
+import org.apache.pdfbox.cos.COSName;
+import org.apache.pdfbox.cos.COSNumber;
+import org.apache.pdfbox.pdfparser.PDFStreamParser;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.interactive.form.PDCheckBox;
@@ -18,6 +22,7 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import static com.ojpc.backend.model.enums.CourtDivision.HAMILTON_COUNTY_COMMON_PLEAS_COURT_CRIMINAL_DIVISION;
@@ -101,6 +106,55 @@ class PdfFormServiceTests {
             for (var field : document.getDocumentCatalog().getAcroForm().getFieldTree()) {
                 assertTrue(section.contains("| `" + field.getFullyQualifiedName() + "` |"),
                         "Missing field documentation: " + field.getFullyQualifiedName());
+            }
+        }
+    }
+
+    @Test
+    void fitsLongCommonPleasTextInPrintedAppearancesAndPreservesShortTextSizing() throws Exception {
+        var court = HAMILTON_COUNTY_COMMON_PLEAS_COURT_CRIMINAL_DIVISION;
+        var longValues = Map.of(
+                "Address", "12345 North Montgomery Road Apt 204",
+                "Text3", "Alexandra Example; Alexandra Longlastname",
+                "Employment", "Greater Cincinnati Example Community Services");
+        var shortValues = Map.of("Address", "123 Elm St", "Text3", "Alex", "Employment", "Example Co.");
+
+        for (var values : List.of(longValues, shortValues)) {
+            byte[] filled;
+            try (var input = template(court)) {
+                filled = service.fill(input, values);
+            }
+            try (PDDocument document = Loader.loadPDF(filled)) {
+                var form = document.getDocumentCatalog().getAcroForm();
+                for (var entry : values.entrySet()) {
+                    var field = form.getField(entry.getKey());
+                    assertEquals(entry.getValue(), field.getValueAsString());
+                    var widget = field.getWidgets().getFirst();
+                    var appearance = widget.getNormalAppearanceStream();
+                    var tokens = new PDFStreamParser(appearance).parse();
+                    boolean foundFont = false;
+                    for (int i = 2; i < tokens.size(); i++) {
+                        if (tokens.get(i) instanceof Operator operator && "Tf".equals(operator.getName())) {
+                            foundFont = true;
+                            var font = appearance.getResources().getFont((COSName) tokens.get(i - 2));
+                            float points = ((COSNumber) tokens.get(i - 1)).floatValue();
+                            float printedWidth = font.getStringWidth(entry.getValue()) * points / 1000;
+                            assertTrue(printedWidth <= widget.getRectangle().getWidth() - 2,
+                                    entry.getKey() + " appearance clips the printed value");
+                            if (values == longValues) {
+                                assertTrue(points > 0 && points < 12, entry.getKey());
+                            } else {
+                                assertEquals(12, points, entry.getKey());
+                            }
+                        }
+                    }
+                    assertTrue(foundFont, entry.getKey() + " must have a printable font selection");
+                }
+                form.flatten();
+                String visibleText = new PDFTextStripper().getText(document);
+                for (String value : values.values()) {
+                    assertTrue(visibleText.contains(value), value);
+                }
             }
         }
     }

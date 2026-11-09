@@ -101,7 +101,7 @@ result date. These are independent checkboxes, not a radio group.
 | `Date of dismissalacquittal` | Text | Result date for **expunging** a non-conviction (third option). |
 | `Date of dismissalacquittal_2` | Text | Result date for **sealing** a non-conviction (fourth option). |
 | `Charges` | Text | Charge(s) for the case. |
-| `Address if moving before hearing date please note new address` | Text | Applicant's street address; supply the new address if moving before the hearing. This is the form's only street-address field. |
+| `Address if moving before hearing date please note new address` | Text | Applicant's current street address, with a labeled `moving to` note containing the complete new address if moving before the hearing. City/state/ZIP remain the current address. This is the form's only street-address field. |
 | `City` | Text | Address city. |
 | `State` | Text | Address state. |
 | `Zip` | Text | Address ZIP code; capitalization differs from Common Pleas. |
@@ -121,13 +121,20 @@ result date. These are independent checkboxes, not a radio group.
 | `Text4` | Text | **Attorney's address**, bottom attorney row. |
 | `Text5` | Text | **Attorney's phone number**, bottom attorney row. |
 
+The current Municipal template is a single-page form. Its visible text and
+AcroForm inventory contain no probation questionnaire or probation-related
+fields. The reviewed-data Municipal PDF endpoint therefore leaves the
+questionnaire out; do not infer probation questions from this template.
+Municipal applicant signing fields and attorney details are left blank because
+the Review & Edit workflow does not collect those values.
+
 ## Shared fill service
 
 `PdfFormService.fill(InputStream template, Map<String, String> values)` returns
 the completed PDF as `byte[]`. Both courts call the same implementation. Court
-selection, synthetic values, and checkbox/date pairing live in
-`CourtFormDemoService`, outside the reusable fill service. Later court workflows
-can replace the synthetic maps with mappings from reviewed client/case data.
+selection and synthetic example values live in `CourtFormDemoService`; reviewed
+Common Pleas and Municipal endpoints build court-specific field maps from
+request data.
 
 ```java
 try (InputStream template = resource.getInputStream()) {
@@ -140,11 +147,11 @@ try (InputStream template = resource.getInputStream()) {
 
 The service loads a fresh document per call, generates field appearances using
 PDFBox, and keeps fields editable for review. Font and color are preserved.
-For fixed text taller than its widget (allowing four points for padding), it
-enables automatic sizing. This prevents fixed 12-point text clipping in the
-short Common Pleas city/state/ZIP widgets. Other text retains the template's
-fixed or automatic sizing. The very short DOB/SSN/phone widgets yield small
-text, and long values can overflow fields with fixed sizing; human readability
+For fixed text taller or wider than its widget (allowing four points for padding),
+it enables automatic sizing. This prevents fixed 12-point text clipping in the
+short Common Pleas city/state/ZIP widgets and longer addresses, aliases, or
+employer names. Other text retains the template's fixed or automatic sizing.
+Very small widgets or long values can still yield small text; human readability
 review is required. The service does not flatten, sign, submit,
 store, or make eligibility decisions. Omitted values are preserved; pass `""`
 to clear a text field or `"Off"` to clear a checkbox. It rejects unknown names,
@@ -158,8 +165,8 @@ Callers own the input stream and must close it.
 Templates are included in the backend classpath under `pdf-templates/` by the
 Maven resources configuration, using the originals in `docs/templates/`.
 Classpath streams work both in local development and inside the packaged JAR.
-See [backend README](../backend/README.md#pdf-fill-proof-of-concept) for demo
-downloads and verification commands.
+See the [backend README](../../backend/README.md#municipal-pdf-generation) for the
+unified PDF endpoint and Municipal request validation behavior.
 
 PDFBox implementation references: [3.0 loading and AcroForm migration guide](https://pdfbox.apache.org/3.0/migration.html)
 and [AcroForm appearance handling](https://javadoc.io/static/org.apache.pdfbox/pdfbox/3.0.8/org/apache/pdfbox/pdmodel/interactive/form/PDAcroForm.html).

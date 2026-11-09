@@ -1,6 +1,7 @@
 package com.ojpc.backend.service;
 
 import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.interactive.form.PDCheckBox;
 import org.apache.pdfbox.pdmodel.interactive.form.PDField;
@@ -17,12 +18,12 @@ import java.util.regex.Pattern;
 @Service
 public class PdfFormService {
 
-    private static final Pattern FONT_SIZE = Pattern.compile("([-+]?(?:\\d*\\.)?\\d+)\\s+Tf");
+    private static final Pattern FONT_SIZE = Pattern.compile("/(\\S+)\\s+([-+]?(?:\\d*\\.)?\\d+)\\s+Tf");
 
     /**
      * Fills text fields and checkboxes using their exact, fully qualified PDF names.
      * Checkbox values must be the template's export value (e.g. Yes or On), or Off.
-     * Fixed text too tall for a widget is automatically sized. Omitted fields
+     * Fixed text too tall or wide for a widget is automatically sized. Omitted fields
      * are preserved, and the returned PDF remains editable.
      * Processing is in memory; the caller owns and closes the template stream.
      */
@@ -55,18 +56,33 @@ public class PdfFormService {
                     if (textField.getMaxLen() > 0 && value.length() > textField.getMaxLen()) {
                         throw new IllegalArgumentException("Value exceeds the maximum length for PDF field: " + name);
                     }
-                    // Some template widgets are shorter than their fixed 12-point font.
-                    // Preserve the font/color while letting PDFBox fit text to the widget.
+                    // Preserve the font/color, but fit the printed appearance to the widget.
+                    // Stored field values alone do not reveal text clipped by a fixed font size.
                     String appearance = textField.getDefaultAppearance();
                     if (appearance != null) {
                         var fontSize = FONT_SIZE.matcher(appearance);
                         if (fontSize.find()) {
-                            float points = Float.parseFloat(fontSize.group(1));
-                            boolean tooTall = points > 0 && textField.getWidgets().stream()
+                            float points = Float.parseFloat(fontSize.group(2));
+                            float width = 0;
+                            if (points > 0 && form.getDefaultResources() != null) {
+                                var font = form.getDefaultResources().getFont(COSName.getPDFName(fontSize.group(1)));
+                                if (font != null) {
+                                    try {
+                                        for (String line : value.split("\\R", -1)) {
+                                            width = Math.max(width, font.getStringWidth(line) * points / 1000);
+                                        }
+                                    } catch (IllegalArgumentException exception) {
+                                        throw new IllegalArgumentException("Could not fill PDF field: " + name, exception);
+                                    }
+                                }
+                            }
+                            final float textWidth = width;
+                            boolean needsFitting = points > 0 && textField.getWidgets().stream()
                                     .anyMatch(widget -> widget.getRectangle() != null
-                                            && widget.getRectangle().getHeight() < points + 4);
-                            if (tooTall) {
-                                textField.setDefaultAppearance(fontSize.replaceFirst("0 Tf"));
+                                            && (widget.getRectangle().getHeight() < points + 4
+                                            || widget.getRectangle().getWidth() < textWidth + 4));
+                            if (needsFitting) {
+                                textField.setDefaultAppearance(fontSize.replaceFirst("/$1 0 Tf"));
                             }
                         }
                     }

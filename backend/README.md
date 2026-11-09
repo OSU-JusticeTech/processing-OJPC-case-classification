@@ -54,12 +54,105 @@ The JSON response contains `client` (`fullName`, ISO `dateOfBirth`, and `aliases
 
 The parser follows the CHS template currently checked into `docs/submission/templates/`. Workbooks exported by the Processing API (`POST /api/processing/cases/export`) parse through this endpoint, so the Case Search → export → upload handoff works end to end (MR-16).
 
-The frontend's Download page does not call the PDF fill service yet (MR-17); the demo endpoints below are the current way to see filled forms.
+## PDF generation
+
+`POST /api/forms` is the single endpoint for generating either court's PDF. Set
+`courtForm` to `COMMON_PLEAS` or `MUNICIPAL`; include the shared client object
+and that court's edited form from Review & Edit. The backend validates the
+court-specific request and returns a PDF attachment. The request is processed
+in memory only, and the response is marked `Cache-Control: no-store`.
+Invalid requests return HTTP 400 with an `application/problem+json` body whose
+`detail` identifies the fields to correct without echoing submitted values.
+PDF template/read/write failures return HTTP 500 with a safe retry message in
+the same format. Both success and error responses use `Cache-Control: no-store`.
+
+On Sign & Download, confirm the sign-off and use a case's download button or
+Download all. Each download posts the latest reviewed data to this endpoint
+and saves the response in the browser with the court and case number in its
+filename. Download all processes supported cases sequentially, retaining any
+case-specific errors while continuing the remaining downloads. Nothing is
+stored by the server. The frontend displays validation errors, connection
+failures, and generation failures without downloading an error page as a PDF.
+
+For a local check, run `npm run dev:all` from `frontend/`, upload a synthetic
+spreadsheet, complete Client Info and Review & Edit, then sign and download a
+Common Pleas and a Municipal application. After a failed download, the same
+download button can be used to retry.
+
+```json
+{
+  "courtForm": "COMMON_PLEAS",
+  "client": {
+    "fullName": "James T.",
+    "dateOfBirth": "1989-04-12",
+    "ssn": "900-00-1234",
+    "phoneNumber": "(513) 555-0142",
+    "email": "james.t@example.com",
+    "aliases": ["Jimmy T."],
+    "residentialHistory": ["Cincinnati, OH"],
+    "address": {
+      "street": "123 Elm St",
+      "city": "Cincinnati",
+      "state": "OH",
+      "zipCode": "45202",
+      "movingBeforeHearing": false,
+      "futureAddressNote": ""
+    },
+    "employment": {
+      "isEmployed": true,
+      "currentEmployer": "Example Co.",
+      "incomeSourcesIfUnemployed": ""
+    }
+  },
+  "form": {
+    "caseNumber": "B-1900000",
+    "judgeName": "Hon. A. Martinez",
+    "action": "SEAL",
+    "resultDate": "2020-03-14",
+    "charges": "Possession of a Controlled Substance",
+    "resultType": "CONVICTION",
+    "reasons": ["EMPLOYMENT"],
+    "otherReason": ""
+  }
+}
+```
+
+Required fields, dates, email, SSN, phone, state, ZIP code, and conditional
+values (new address, employment/income, and the explanation for `OTHER`) are
+validated before filling. The generated form maps the reviewed case and client
+data to the exact Common Pleas AcroForm field names documented in the
+[PDF field inventory](../docs/submission/PDF_FIELDS.md). The attorney signature and
+signing date remain blank for signing.
+
+## Municipal PDF generation
+
+For `courtForm: "MUNICIPAL"`, use the same client object and a form with
+`caseNumber`, `judgeName`, `applicationType`, `resultDate`, and `charges`. The
+server validates required fields and formats, including the required phone
+number, SSN, date of birth, state, ZIP code, and conditional new-address or
+employment/income values. For `COMMON_PLEAS`, the form contains `caseNumber`,
+`judgeName`, `action`, `resultDate`, `charges`, `resultType`, `reasons`, and
+`otherReason`; Common Pleas also requires an email.
+
+The address is split into the Municipal PDF's street, city, state, and ZIP
+fields. If the client is moving before the hearing, the complete new address
+is appended to the current street as a labeled `moving to` note, matching the
+Review & Edit preview; the city/state/ZIP still describe the current address.
+The selected application type checks exactly one of the
+four application boxes and fills only that application's matching result-date
+field. The request is processed in memory and the response uses
+`Cache-Control: no-store`. The applicant signature/date and attorney details
+remain blank. The current one-page Municipal PDF has no probation questionnaire
+questions or fields, so no separate questionnaire data is included. That part
+of the Municipal ticket remains pending a questionnaire template/specification.
+The application's existing aliases, residence history, and employment/income
+questions are filled from the reviewed client data.
 
 ## PDF fill proof of concept
 
-With the backend running under the `dev` profile, download either court form
-filled with hardcoded synthetic data:
+The dev-only endpoints below remain synthetic demonstrations of the shared
+PDFBox fill service; use the PDF generation endpoint above for reviewed client
+data:
 
 ```bash
 curl --fail http://localhost:8080/api/pdf-demo/common-pleas -o /tmp/common-pleas-synthetic-demo.pdf
