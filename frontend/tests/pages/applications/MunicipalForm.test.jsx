@@ -116,9 +116,18 @@ describe('municipalClientFields', () => {
 
   it('puts the new address in the address field when moving', () => {
     const client = fullClient()
+    client.address.movingBeforeHearing = true
     client.address.futureAddressNote = '9 Oak Ave'
 
     expect(line(municipalClientFields(client), 'Address')).toBe('123 Elm St (moving to: 9 Oak Ave)')
+  })
+
+  it('ignores a previous new address after moving is unchecked', () => {
+    const client = fullClient()
+    client.address.movingBeforeHearing = false
+    client.address.futureAddressNote = '9 Oak Ave'
+
+    expect(line(municipalClientFields(client), 'Address')).toBe('123 Elm St')
   })
 
   it('splits aliases across the two alias lines', () => {

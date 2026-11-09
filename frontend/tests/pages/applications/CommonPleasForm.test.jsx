@@ -109,6 +109,16 @@ describe('CommonPleasForm', () => {
 })
 
 describe('commonPleasClientFields', () => {
+  it('only shows the new address while moving is checked', () => {
+    const client = fullClient()
+    client.address.futureAddressNote = '9 Oak Ave'
+    client.address.movingBeforeHearing = true
+    expect(line(commonPleasClientFields(client), 'If moving')).toBe('9 Oak Ave')
+
+    client.address.movingBeforeHearing = false
+    expect(line(commonPleasClientFields(client), 'If moving')).toBe('—')
+  })
+
   it('formats the client info the way the Common Pleas form prints it', () => {
     const lines = commonPleasClientFields(fullClient())
 

@@ -43,7 +43,7 @@ export function commonPleasClientFields(client) {
     ['City', address?.city],
     ['State', address?.state],
     ['Zip', address?.zipCode],
-    ['If moving before hearing date, please note new address', address?.futureAddressNote, '—'],
+    ['If moving before hearing date, please note new address', address?.movingBeforeHearing && address.futureAddressNote, '—'],
     ['Date of Birth', client.dateOfBirth && formatDate(client.dateOfBirth)],
     ['Social Security #', maskSsn(client.ssn)],
     ['Phone #', client.phoneNumber],

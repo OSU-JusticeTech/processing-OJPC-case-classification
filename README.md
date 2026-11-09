@@ -8,8 +8,8 @@ and classify cases (Processing), export a CHS workbook, then upload that workboo
 and prepare court applications (Submission) — all from one UI.
 
 Submission Team `main` was integrated from
-[`khraweshtk/OJPC-Sub-Team`](https://github.com/khraweshtk/OJPC-Sub-Team)
-@ `852b9a6` (see [`docs/submission/SOURCE.md`](docs/submission/SOURCE.md)).
+[`cgutierrez2/OJPC-Submission-Team`](https://github.com/cgutierrez2/OJPC-Submission-Team)
+@ `4643a96` (see [`docs/submission/SOURCE.md`](docs/submission/SOURCE.md)).
 
 **The tool does not make the legal decision.** Eligibility answers always carry
 checkable reasoning. The attorney decides.
@@ -107,13 +107,14 @@ py -3 -m testing_cli
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
 | `/applications` | Review / edit each court application | Working (UI only) |
-| `/download` | Attorney sign-off, then PDF download | Sign-off works; **PDF download buttons not wired yet** (MR-17) |
+| `/download` | Attorney sign-off, then PDF download | Working (needs Submission API) |
 
 Submission wizard state (upload → client info → applications → download) lives in
-memory in `WorkflowContext`; a page refresh starts the wizard over. The Submission
-API can already fill both court PDFs with synthetic data via
-`GET /api/pdf-demo/common-pleas` and `GET /api/pdf-demo/municipal`
-(see [`backend/README.md`](backend/README.md)).
+memory in `WorkflowContext`; a page refresh starts the wizard over. Each download
+posts the reviewed data to `POST /api/forms`, which returns the filled Common Pleas
+or Municipal PDF; nothing is stored server-side. `GET /api/pdf-demo/common-pleas` and
+`GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
+`dev` profile (see [`backend/README.md`](backend/README.md)).
 
 ---
 
@@ -148,7 +149,27 @@ tests/golden/        golden-suite eligibility cases (synthetic only)
 docs/                Processing docs (eligibility, changing the law)
 docs/submission/     Submission docs, CHS + court PDF templates, samples, mockups
 data/                local working files and SQLite DB (never committed)
+.github/workflows/   CI: JUnit + Vitest on pull requests
 ```
+
+### TODO: reorganise the layout
+
+The layout grew out of two repos being combined and should be cleaned up in its own
+PR, agreed by both teams (moves and path fixes only, no behaviour changes):
+
+- [ ] Give each backend its own top-level folder, e.g. `processing-api/` (Python
+      `src/`, `tests/`, `requirements.txt`, `scripts/`) and `submission-api/`
+      (rename of `backend/`). Root-level `src/` and `tests/` read as "the whole app".
+- [ ] Move the court PDF templates out of `docs/submission/templates/` into
+      `submission-api/src/main/resources/pdf-templates/`, so the build no longer
+      reaches into `docs/` (see `backend/pom.xml`).
+- [ ] Split docs evenly: `docs/processing/` and `docs/submission/`.
+- [ ] Use one naming style in the Python package (`Decision_Logic/`, `Excel/` vs
+      `eligibility/`, `db/`).
+- [ ] Update everything that hard-codes the old paths: `PYTHONPATH=src`,
+      `scripts/run-processing-api.js`, the `dev:*` scripts in `frontend/package.json`,
+      the Vite proxy, test fixture paths, CI, and these READMEs.
+- [ ] Add the Python test suite to CI.
 
 ---
 

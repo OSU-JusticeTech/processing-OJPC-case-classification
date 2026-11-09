@@ -1,8 +1,11 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
 import { COURTS, FORM_TITLES } from '../applications/ApplicationsScreen.jsx'
+import { commonPleasFormFromCase } from '../applications/CommonPleasForm.jsx'
+import { municipalFormFromCase } from '../applications/MunicipalForm.jsx'
 import { formatDate } from '../upload/ExtractedInfo.jsx'
+import { generatePdf } from '../../api/forms.js'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import './DownloadScreen.css'
 
@@ -32,6 +35,9 @@ export default function DownloadScreen() {
   const [signedDate, setSignedDate] = useState(workflow.signature?.signedDate ?? today())
   const [confirmed, setConfirmed] = useState(false)
   const [acknowledged, setAcknowledged] = useState(false)
+  const [downloadingId, setDownloadingId] = useState(null)
+  const [downloadErrors, setDownloadErrors] = useState([])
+  const downloadInProgress = useRef(false)
 
   if (!client || cases.length === 0) {
     return <Navigate to="/upload" replace />
@@ -61,6 +67,51 @@ export default function DownloadScreen() {
   function resign() {
     setConfirmed(false)
     setAcknowledged(false)
+  }
+
+  async function downloadCase(caseInfo) {
+    const isCommonPleas = caseInfo.courtForm === 'COMMON_PLEAS'
+    const form = forms[caseInfo.id] ?? (isCommonPleas
+      ? {
+          ...commonPleasFormFromCase(caseInfo),
+          reasons: client.primaryReason ? [client.primaryReason] : [],
+          otherReason: client.otherReasonExplanation ?? '',
+        }
+      : municipalFormFromCase(caseInfo))
+    setDownloadingId(caseInfo.id)
+    try {
+      const pdf = await generatePdf(caseInfo.courtForm, client, form)
+      const url = URL.createObjectURL(pdf)
+      const link = document.createElement('a')
+      link.href = url
+      const caseNumber = (form.caseNumber || caseInfo.caseNumber).replace(/[^a-zA-Z0-9_-]/g, '-')
+      link.download = `${isCommonPleas ? 'common-pleas' : 'municipal'}-${caseNumber}.pdf`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    } catch (error) {
+      const courtName = isCommonPleas ? 'Common Pleas' : 'Municipal Court'
+      setDownloadErrors((errors) => [...errors,
+        `Case ${form.caseNumber || caseInfo.caseNumber}: ${
+          error.message || `Could not generate the ${courtName} PDF.`
+        }`,
+      ])
+    }
+  }
+
+  async function downloadCases(selectedCases) {
+    if (downloadInProgress.current) return
+    downloadInProgress.current = true
+    setDownloadErrors([])
+    try {
+      for (const caseInfo of selectedCases) {
+        await downloadCase(caseInfo)
+      }
+    } finally {
+      downloadInProgress.current = false
+      setDownloadingId(null)
+    }
   }
 
   return (
@@ -139,12 +190,23 @@ export default function DownloadScreen() {
       <section className="card">
         <div className="download-header">
           <h2 className="card-title">Download Applications</h2>
-          {/* TODO: generate and download every court's filled PDFs (MR-17) */}
-          <button type="button" className="button-back" disabled={!confirmed}>
+          <button
+            type="button"
+            className="button-back"
+            disabled={!confirmed || downloadingId !== null}
+            aria-busy={downloadingId !== null}
+            onClick={() => downloadCases(cases.filter((item) =>
+              item.courtForm === 'COMMON_PLEAS' || item.courtForm === 'MUNICIPAL'))}
+          >
             <DownloadIcon />
             Download all
           </button>
         </div>
+        {downloadErrors.length > 0 && (
+          <div className="required-missing" role="alert">
+            {downloadErrors.map((error, index) => <p key={index}>{error}</p>)}
+          </div>
+        )}
         {courts.map((court) => (
           <div key={court.courtForm} className="download-court">
             <h3 className="download-court-title">{FORM_TITLES[court.courtForm]}</h3>
@@ -157,13 +219,14 @@ export default function DownloadScreen() {
                   return (
                     <li key={c.id}>
                       <span className="download-case-number">{caseNumber}</span>
-                      {/* TODO: generate and download the filled court PDF (MR-17) */}
                       <button
                         type="button"
                         className="button-icon"
                         aria-label={label}
+                        aria-busy={downloadingId === c.id}
                         title={label}
-                        disabled={!confirmed}
+                        disabled={!confirmed || downloadingId !== null}
+                        onClick={() => downloadCases([c])}
                       >
                         <DownloadIcon />
                       </button>
