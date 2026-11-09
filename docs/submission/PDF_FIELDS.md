@@ -147,12 +147,26 @@ try (InputStream template = resource.getInputStream()) {
 
 The service loads a fresh document per call, generates field appearances using
 PDFBox, and keeps fields editable for review. Font and color are preserved.
-For fixed text taller or wider than its widget (allowing four points for padding),
-it enables automatic sizing. This prevents fixed 12-point text clipping in the
-short Common Pleas city/state/ZIP widgets and longer addresses, aliases, or
-employer names. Other text retains the template's fixed or automatic sizing.
-Very small widgets or long values can still yield small text; human readability
-review is required. The service does not flatten, sign, submit,
+
+Text sizing is the same for both templates, whatever each field's template size
+(fixed 12pt or auto):
+
+- Every filled text field prints at **12pt** when the value fits. Auto-sized
+  template fields no longer grow past 12pt in tall boxes.
+- Text that does not fit shrinks until it does. The fit is measured the way
+  PDFBox lays text out (padding, cap height and descenders, and for multi-line
+  fields every wrapped line), so nothing is clipped.
+- Single-line text that would drop below **8pt** wraps onto more lines instead,
+  when the box is tall enough for that to print larger.
+- The smallest size is 4pt. Below that, very long values could clip, so request
+  validation should keep values shorter.
+- Omitted fields keep the template's settings, so a later manual edit in a PDF
+  viewer still auto-fits.
+
+Some boxes are too small for 8pt even with short values. Common Pleas Date of
+Birth, Social Security and Phone are 9.4pt tall and print at about 6.5pt;
+City, State and ZIP print at about 7.5pt. Human readability review is still
+required. The service does not flatten, sign, submit,
 store, or make eligibility decisions. Omitted values are preserved; pass `""`
 to clear a text field or `"Off"` to clear a checkbox. It rejects unknown names,
 null entries, read-only fields, unsupported field types (including digital
@@ -163,7 +177,7 @@ supported by the template font; arbitrary Unicode may require an embedded font.
 Callers own the input stream and must close it.
 
 Templates are included in the backend classpath under `pdf-templates/` by the
-Maven resources configuration, using the originals in `docs/templates/`.
+Maven resources configuration, using the originals in `docs/submission/templates/`.
 Classpath streams work both in local development and inside the packaged JAR.
 See the [backend README](../../backend/README.md#municipal-pdf-generation) for the
 unified PDF endpoint and Municipal request validation behavior.

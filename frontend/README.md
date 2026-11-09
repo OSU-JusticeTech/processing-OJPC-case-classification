@@ -63,7 +63,7 @@ handy for UI work without Java installed.
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal) |
-| `/download` | `pages/download/` | Attorney sign-off, then per-case or Download all PDFs via `POST /api/forms` (MR-17) |
+| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.

@@ -67,10 +67,14 @@ PDF template/read/write failures return HTTP 500 with a safe retry message in
 the same format. Both success and error responses use `Cache-Control: no-store`.
 
 On Sign & Download, confirm the sign-off and use a case's download button or
-Download all. Each download posts the latest reviewed data to this endpoint
-and saves the response in the browser with the court and case number in its
-filename. Download all processes supported cases sequentially, retaining any
-case-specific errors while continuing the remaining downloads. Nothing is
+Download all. Each case posts the latest reviewed data to this endpoint; a
+case's button saves its PDF with the court and case number in the filename.
+Download all generates every supported case in turn and saves them as one ZIP
+(`sealing-expungement-applications-<client>.zip`, with a
+`hamilton-county-court-of-common-pleas/` and a `hamilton-county-municipal-court/`
+folder), so there is no limit on the number of cases and
+browsers don't block a burst of separate downloads. Failed cases are left out
+of the ZIP and their errors are listed. Nothing is
 stored by the server. The frontend displays validation errors, connection
 failures, and generation failures without downloading an error page as a PDF.
 

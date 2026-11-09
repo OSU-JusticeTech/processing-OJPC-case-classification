@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
+import JSZip from 'jszip'
 import AppNav from '../../shared/AppNav.jsx'
 import { COURTS, FORM_TITLES } from '../applications/ApplicationsScreen.jsx'
 import { commonPleasFormFromCase } from '../applications/CommonPleasForm.jsx'
@@ -14,6 +15,36 @@ function today() {
   const now = new Date()
   const pad = (n) => String(n).padStart(2, '0')
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+}
+
+const ZIP_FOLDERS = {
+  COMMON_PLEAS: 'hamilton-county-court-of-common-pleas',
+  MUNICIPAL: 'hamilton-county-municipal-court',
+}
+
+function toFilenamePart(text) {
+  return text.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'client'
+}
+
+function saveFile(blob, filename) {
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.append(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+// Two cases can share a court and case number; keep both files in the ZIP
+function uniqueFilename(filename, used) {
+  let name = filename
+  for (let n = 2; used.has(name); n++) {
+    name = filename.replace(/\.pdf$/, `-${n}.pdf`)
+  }
+  used.add(name)
+  return name
 }
 
 function DownloadIcon() {
@@ -69,7 +100,8 @@ export default function DownloadScreen() {
     setAcknowledged(false)
   }
 
-  async function downloadCase(caseInfo) {
+  // Returns { pdf, filename }, or null after recording the case's error
+  async function generateCase(caseInfo) {
     const isCommonPleas = caseInfo.courtForm === 'COMMON_PLEAS'
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
@@ -78,40 +110,58 @@ export default function DownloadScreen() {
           otherReason: client.otherReasonExplanation ?? '',
         }
       : municipalFormFromCase(caseInfo))
+    const caseNumber = form.caseNumber || caseInfo.caseNumber
     setDownloadingId(caseInfo.id)
     try {
       const pdf = await generatePdf(caseInfo.courtForm, client, form)
-      const url = URL.createObjectURL(pdf)
-      const link = document.createElement('a')
-      link.href = url
-      const caseNumber = (form.caseNumber || caseInfo.caseNumber).replace(/[^a-zA-Z0-9_-]/g, '-')
-      link.download = `${isCommonPleas ? 'common-pleas' : 'municipal'}-${caseNumber}.pdf`
-      document.body.append(link)
-      link.click()
-      link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      const filename = `${isCommonPleas ? 'common-pleas' : 'municipal'}-${caseNumber.replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`
+      return { pdf, filename }
     } catch (error) {
       const courtName = isCommonPleas ? 'Common Pleas' : 'Municipal Court'
       setDownloadErrors((errors) => [...errors,
-        `Case ${form.caseNumber || caseInfo.caseNumber}: ${
-          error.message || `Could not generate the ${courtName} PDF.`
-        }`,
+        `Case ${caseNumber}: ${error.message || `Could not generate the ${courtName} PDF.`}`,
       ])
+      return null
     }
   }
 
-  async function downloadCases(selectedCases) {
+  // One download at a time, so a second click cannot start overlapping requests
+  async function runDownload(task) {
     if (downloadInProgress.current) return
     downloadInProgress.current = true
     setDownloadErrors([])
     try {
-      for (const caseInfo of selectedCases) {
-        await downloadCase(caseInfo)
-      }
+      await task()
     } finally {
       downloadInProgress.current = false
       setDownloadingId(null)
     }
+  }
+
+  function downloadCase(caseInfo) {
+    return runDownload(async () => {
+      const result = await generateCase(caseInfo)
+      if (result) saveFile(result.pdf, result.filename)
+    })
+  }
+
+  // One ZIP of every case's PDF, a folder per court; browsers block or drop many separate downloads in a row
+  function downloadAll(selectedCases) {
+    return runDownload(async () => {
+      const zip = new JSZip()
+      const used = new Set()
+      for (const caseInfo of selectedCases) {
+        const result = await generateCase(caseInfo)
+        if (result) {
+          const path = `${ZIP_FOLDERS[caseInfo.courtForm]}/${result.filename}`
+          zip.file(uniqueFilename(path, used), result.pdf)
+        }
+      }
+      if (used.size === 0) return
+      const content = await zip.generateAsync({ type: 'uint8array' })
+      saveFile(new Blob([content], { type: 'application/zip' }),
+        `sealing-expungement-applications-${toFilenamePart(client.fullName ?? '')}.zip`)
+    })
   }
 
   return (
@@ -195,7 +245,7 @@ export default function DownloadScreen() {
             className="button-back"
             disabled={!confirmed || downloadingId !== null}
             aria-busy={downloadingId !== null}
-            onClick={() => downloadCases(cases.filter((item) =>
+            onClick={() => downloadAll(cases.filter((item) =>
               item.courtForm === 'COMMON_PLEAS' || item.courtForm === 'MUNICIPAL'))}
           >
             <DownloadIcon />
@@ -226,7 +276,7 @@ export default function DownloadScreen() {
                         aria-busy={downloadingId === c.id}
                         title={label}
                         disabled={!confirmed || downloadingId !== null}
-                        onClick={() => downloadCases([c])}
+                        onClick={() => downloadCase(c)}
                       >
                         <DownloadIcon />
                       </button>
