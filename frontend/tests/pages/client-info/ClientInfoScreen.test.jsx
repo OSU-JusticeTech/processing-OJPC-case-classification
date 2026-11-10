@@ -124,6 +124,6 @@ describe('ClientInfoScreen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
     expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
-    expect(screen.getByText('Phone #', { selector: 'dt' }).nextSibling).toHaveTextContent('513-555-0199')
+    expect(screen.getByText('Phone', { selector: 'dt' }).nextSibling).toHaveTextContent('513-555-0199')
   })
 })

@@ -7,13 +7,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
-import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class MunicipalPdfServiceTests {
 
@@ -57,9 +54,9 @@ class MunicipalPdfServiceTests {
                 "SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE")))) {
             var form = document.getDocumentCatalog().getAcroForm();
             assertEquals("C-18-CRB-000000", form.getField("CASE NO").getValueAsString());
-            assertEquals("Hon. B. Lee", form.getField("JUDGE").getValueAsString());
+            assertEquals("", form.getField("JUDGE").getValueAsString());
             assertEquals("James T.", form.getField("undefined").getValueAsString());
-            assertEquals("123 Elm St (moving to: 9 Oak Ave)", form.getField("Address if moving before hearing date please note new address")
+            assertEquals("9 Oak Ave", form.getField("Address if moving before hearing date please note new address")
                     .getValueAsString());
             assertEquals("Cincinnati", form.getField("City").getValueAsString());
             assertEquals("OH", form.getField("State").getValueAsString());
@@ -84,7 +81,7 @@ class MunicipalPdfServiceTests {
     }
 
     @Test
-    void preservesCurrentAddressWhenMovingToAnotherCityAndIgnoresInactiveMoveNotes() throws Exception {
+    void usesTheNewAddressWhenMovingAndIgnoresInactiveMoveNotes() throws Exception {
         var request = request("SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE");
         String futureAddress = "9 Oak Ave, Dayton, OH 45402";
         for (boolean moving : List.of(true, false)) {
@@ -92,7 +89,7 @@ class MunicipalPdfServiceTests {
                     futureAddress, "Example Co.", "");
             try (var document = Loader.loadPDF(service.generate(updated))) {
                 var form = document.getDocumentCatalog().getAcroForm();
-                assertEquals(moving ? "123 Elm St (moving to: " + futureAddress + ")" : "123 Elm St",
+                assertEquals(moving ? futureAddress : "123 Elm St",
                         form.getField("Address if moving before hearing date please note new address")
                                 .getValueAsString());
                 assertEquals("Cincinnati", form.getField("City").getValueAsString());
@@ -103,24 +100,40 @@ class MunicipalPdfServiceTests {
     }
 
     @Test
-    void requiresPhoneAndConditionalAddressAndEmploymentValues() {
+    void neverRejectsMissingOrMalformedValues() throws Exception {
         var request = request("SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE");
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> service.generate(withClient(request, "555", false, true, "", "Example Co.", "")))
-                .getMessage().contains("Phone number"));
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> service.generate(withClient(request, "(513) 555-0142", true, true, " ", "Example Co.", "")))
-                .getMessage().contains("new address"));
-        assertTrue(assertThrows(IllegalArgumentException.class,
-                () -> service.generate(withClient(request, "(513) 555-0142", false, true, "", " ", "")))
-                .getMessage().contains("employer"));
+        var updated = withClient(request, "555", true, true, " ", " ", "");
+        try (var document = Loader.loadPDF(service.generate(updated))) {
+            var form = document.getDocumentCatalog().getAcroForm();
+            assertEquals("555", form.getField("Phone").getValueAsString());
+            assertEquals("123 Elm St", form.getField("Address if moving before hearing date please note new address")
+                    .getValueAsString());
+            assertEquals("", form.getField("Current place of employment").getValueAsString());
+        }
+    }
+
+    @Test
+    void fillsAPdfWithEverythingMissing() throws Exception {
+        try (var document = Loader.loadPDF(service.generate(new MunicipalPdfRequest(null, null)))) {
+            var form = document.getDocumentCatalog().getAcroForm();
+            assertEquals("", form.getField("CASE NO").getValueAsString());
+            assertEquals("", form.getField("undefined").getValueAsString());
+            assertEquals("None", form.getField(
+                    "List any aliases maiden name andor legal name changes since the age of 18 1").getValueAsString());
+            for (String field : List.of("Date of conviction", "Date of conviction_2",
+                    "Date of dismissalacquittal", "Date of dismissalacquittal_2")) {
+                assertEquals("", form.getField(field).getValueAsString());
+            }
+            assertFalse(((PDCheckBox) form.getField(
+                    "Application to seal a record of conviction or bail forfeiture pursuant to RC295332")).isChecked());
+        }
     }
 
     private static MunicipalPdfRequest request(String applicationType) {
         return new MunicipalPdfRequest(
                 new MunicipalPdfRequest.Client(
                         "James T.",
-                        LocalDate.of(1989, 4, 12),
+                        "1989-04-12",
                         "900-00-1234",
                         "(513) 555-0142",
                         "james.t@example.com",
@@ -131,9 +144,8 @@ class MunicipalPdfServiceTests {
                         new MunicipalPdfRequest.Employment(true, "Example Co.", "")),
                 new MunicipalPdfRequest.CaseForm(
                         "C-18-CRB-000000",
-                        "Hon. B. Lee",
                         applicationType,
-                        LocalDate.of(2020, 3, 14),
+                        "2020-03-14",
                         "Disorderly Conduct (M4)"));
     }
 

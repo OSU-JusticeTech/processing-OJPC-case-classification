@@ -62,8 +62,8 @@ handy for UI work without Java installed.
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
-| `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal) |
-| `/download` | `pages/download/` | Attorney sign-off, then per-case or Download all PDFs via `POST /api/forms` (MR-17) |
+| `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
+| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
@@ -131,6 +131,5 @@ de-identified data only for development and testing.
 
 - Real authentication — Sign In skips the credential check (`TODO(auth)`); `src/api/auth.js`
   has the `fetch()` ready for a backend `POST /api/auth/login`
-- Applications "Next" gating on every form being complete (TODO in `ApplicationsScreen.jsx`)
 - Persisting wizard state across refreshes
 - Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)

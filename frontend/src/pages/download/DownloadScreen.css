@@ -116,3 +116,14 @@
 .download-header .button-back:disabled:hover {
   background: var(--color-white);
 }
+
+/* Missing info never blocks downloads; this only warns */
+.missing-note {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-warning);
+  border-radius: 0 8px 8px 0;
+  background: var(--color-warning-bg);
+  color: var(--color-warning);
+  font-size: 14px;
+}
