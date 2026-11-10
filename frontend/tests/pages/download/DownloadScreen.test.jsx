@@ -205,7 +205,6 @@ describe('DownloadScreen', () => {
       const forms = {
         'cp-1': {
           caseNumber: 'B-1900001',
-          judgeName: 'Hon. A. Martinez',
           action: 'EXPUNGE',
           resultType: 'CONVICTION',
           resultDate: '2020-03-14',
@@ -296,6 +295,20 @@ describe('DownloadScreen', () => {
       await waitFor(() => expect(downloads).toHaveLength(1))
       expect(Object.keys(await zipContents(downloads[0].blob))).toEqual(['hamilton-county-municipal-court/municipal-C-18-CRB-000000.pdf'])
       expect(screen.getByRole('alert')).toHaveTextContent('Case B-1900000: Complete the required fields.')
+    })
+
+    it('warns about missing info in amber but still allows downloads', async () => {
+      renderScreen({ cases: [commonPleasCase, uiCase({ ...municipalCase, charges: [], degrees: [] })] })
+
+      expect(screen.getByText(/1 application has missing info/)).toHaveTextContent('1 application has missing info.')
+      await sign()
+      downloadButtons().forEach((button) => expect(button).toBeEnabled())
+    })
+
+    it('shows no missing-info note when everything is filled', () => {
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+
+      expect(screen.queryByText(/missing info/)).not.toBeInTheDocument()
     })
 
     it('downloads a single case as its own PDF, not a ZIP', async () => {
@@ -405,7 +418,6 @@ describe('DownloadScreen', () => {
       })
       const municipalForm = {
         caseNumber: 'C-18-CRB-000001',
-        judgeName: 'Hon. B. Lee',
         applicationType: 'EXPUNGE_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE',
         resultDate: '2018-08-02',
         charges: 'Disorderly Conduct (M4)',
@@ -473,14 +485,15 @@ describe('DownloadScreen', () => {
 
   describe('Back', () => {
     it('goes back to Review & Edit with the form edits kept', async () => {
-      const forms = { 'muni-1': { ...municipalFormFromCase(municipalCase), judgeName: 'Hon. C. Park' } }
+      const forms = { 'muni-1': { ...municipalFormFromCase(municipalCase), charges: 'Edited charges' } }
       renderScreen({ cases: [municipalCase], forms })
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+      await userEvent.click(screen.getByRole('tab', { name: 'Hamilton County Municipal Court' }))
       await userEvent.click(screen.getByRole('tab', { name: /Application 1/ }))
 
       expect(screen.getByRole('heading', { level: 1, name: 'Review & Edit Applications' })).toBeInTheDocument()
-      expect(screen.getByLabelText('Judge')).toHaveValue('Hon. C. Park')
+      expect(screen.getByLabelText('Charges')).toHaveValue('Edited charges')
     })
 
     it('needs signing again on returning, with the name and date kept', async () => {

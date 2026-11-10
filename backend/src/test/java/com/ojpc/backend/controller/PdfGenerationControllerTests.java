@@ -94,25 +94,47 @@ class PdfGenerationControllerTests {
         return Stream.of(commonPleasRequest(), municipalRequest());
     }
 
-    @Test
-    void returnsBadRequestForInvalidCourtSpecificData() throws Exception {
-        mockMvc.perform(post("/api/forms")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(municipalRequest().replace("(513) 555-0142", "not-a-phone")))
-                .andExpect(status().isBadRequest());
+    @ParameterizedTest
+    @MethodSource("incompleteRequests")
+    void downloadsEvenWithMissingOrMalformedValues(String request) throws Exception {
+        mockMvc.perform(post("/api/forms").contentType(MediaType.APPLICATION_JSON).content(request))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType(MediaType.APPLICATION_PDF));
+    }
+
+    static Stream<String> incompleteRequests() {
+        return Stream.of(
+                "{\"courtForm\":\"COMMON_PLEAS\"}",
+                "{\"courtForm\":\"MUNICIPAL\",\"client\":{},\"form\":{}}",
+                municipalRequest().replace("1989-04-12", "1989-02-30"),
+                municipalRequest().replace("2020-03-14", "2999-03-14"),
+                municipalRequest().replace("(513) 555-0142", ""),
+                municipalRequest().replace("(513) 555-0142", "123"),
+                municipalRequest().replace("900-00-1234", "900-00-123"),
+                municipalRequest().replace("\"OH\"", "\"Ohio\""),
+                municipalRequest().replace("45202", "4520"),
+                municipalRequest().replace("\"Cincinnati, OH\"", "null"),
+                municipalRequest().replace("\"isEmployed\":true", "\"isEmployed\":null"),
+                municipalRequest().replace("Example Co.", ""),
+                municipalRequest().replace("\"movingBeforeHearing\":false", "\"movingBeforeHearing\":true"),
+                municipalRequest().replace("SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE", ""),
+                commonPleasRequest().replace("james.t@example.com", "not-an-email"),
+                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[null]"),
+                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[]"),
+                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[\"OTHER\"]"),
+                commonPleasRequest().replace("\"SEAL\"", "\"\""));
     }
 
     @Test
-    void returnsUsefulValidationDetailsWithoutEchoingClientData() throws Exception {
+    void rejectsAWrongJsonShapeWithoutEchoingClientData() throws Exception {
         mockMvc.perform(post("/api/forms")
                         .contentType(MediaType.APPLICATION_JSON)
                         .accept(MediaType.APPLICATION_PDF)
-                        .content(municipalRequest().replace("900-00-1234", "sensitive-invalid-ssn")))
+                        .content(municipalRequest().replace("[\"Jimmy T.\"]", "{\"secret\":\"sensitive-alias\"}")))
                 .andExpect(status().isBadRequest())
                 .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store"))
-                .andExpect(jsonPath("detail", containsString("client.ssn")))
-                .andExpect(content().string(not(containsString("sensitive-invalid-ssn"))))
+                .andExpect(content().string(not(containsString("sensitive-alias"))))
                 .andExpect(content().string(not(containsString("James T."))));
     }
 
@@ -126,34 +148,17 @@ class PdfGenerationControllerTests {
                 .andExpect(jsonPath("detail").isNotEmpty());
     }
 
+    // Only a missing or unknown court and malformed JSON are rejected; user data never is.
     static Stream<String> invalidRequests() {
         return Stream.of(
                 "{}",
                 "{",
                 municipalRequest().replace("MUNICIPAL", "UNKNOWN"),
-                municipalRequest().replace("\"MUNICIPAL\"", "null"),
-                municipalRequest().replace("1989-04-12", "1989-02-30"),
-                municipalRequest().replace("1989-04-12", "2999-04-12"),
-                municipalRequest().replace("2020-03-14", "2999-03-14"),
-                municipalRequest().replace("(513) 555-0142", ""),
-                municipalRequest().replace("(513) 555-0142", "123"),
-                municipalRequest().replace("\"OH\"", "\"Ohio\""),
-                municipalRequest().replace("45202", "4520"),
-                municipalRequest().replace("\"Cincinnati, OH\"", "null"),
-                municipalRequest().replace("\"isEmployed\":true", "\"isEmployed\":null"),
-                municipalRequest().replace("Example Co.", ""),
-                municipalRequest().replace("\"isEmployed\":true", "\"isEmployed\":false"),
-                municipalRequest().replace("\"movingBeforeHearing\":false", "\"movingBeforeHearing\":true"),
-                municipalRequest().replace("SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE", "INVALID"),
-                commonPleasRequest().replace("james.t@example.com", ""),
-                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[null]"),
-                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[]"),
-                commonPleasRequest().replace("[\"EMPLOYMENT\"]", "[\"OTHER\"]"),
-                commonPleasRequest().replace("\"SEAL\"", "\"INVALID\""));
+                municipalRequest().replace("\"MUNICIPAL\"", "null"));
     }
 
     @Test
-    void acceptsWorkflowClientPropertiesAndOptionalMunicipalEmail() throws Exception {
+    void ignoresUnusedPropertiesIncludingAnOldJudgeName() throws Exception {
         ObjectNode request = (ObjectNode) mapper.readTree(municipalRequest());
         ObjectNode client = (ObjectNode) request.get("client");
         client.put("firstName", "James");
@@ -161,6 +166,7 @@ class PdfGenerationControllerTests {
         client.put("primaryReason", "EMPLOYMENT");
         client.put("otherReasonExplanation", "");
         client.put("email", "");
+        ((ObjectNode) request.get("form")).put("judgeName", "Hon. B. Lee");
         mockMvc.perform(post("/api/forms").contentType(MediaType.APPLICATION_JSON)
                         .content(mapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -184,7 +190,7 @@ class PdfGenerationControllerTests {
                     "employment": {"isEmployed":true,"currentEmployer":"Example Co.","incomeSourcesIfUnemployed":""}
                   },
                   "form": {
-                    "caseNumber":"B-1900000","judgeName":"Hon. A. Martinez","action":"SEAL",
+                    "caseNumber":"B-1900000","action":"SEAL",
                     "resultDate":"2020-03-14","charges":"Possession of a Controlled Substance",
                     "resultType":"CONVICTION","reasons":["EMPLOYMENT"],"otherReason":""
                   }
@@ -209,7 +215,7 @@ class PdfGenerationControllerTests {
                     "employment": {"isEmployed":true,"currentEmployer":"Example Co.","incomeSourcesIfUnemployed":""}
                   },
                   "form": {
-                    "caseNumber":"C-18-CRB-000000","judgeName":"Hon. B. Lee",
+                    "caseNumber":"C-18-CRB-000000",
                     "applicationType":"SEAL_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE",
                     "resultDate":"2020-03-14","charges":"Disorderly Conduct (M4)"
                   }

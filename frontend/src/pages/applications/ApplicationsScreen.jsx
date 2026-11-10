@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
@@ -6,13 +6,16 @@ import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import CommonPleasForm, {
   commonPleasClientFields,
   commonPleasFormFromCase,
-  isCommonPleasFormComplete,
+  commonPleasMissing,
+  COMMON_PLEAS_FIELD_LABELS,
 } from './CommonPleasForm.jsx'
 import MunicipalForm, {
-  isMunicipalFormComplete,
   municipalClientFields,
   municipalFormFromCase,
+  municipalMissing,
+  MUNICIPAL_FIELD_LABELS,
 } from './MunicipalForm.jsx'
+import { MissingIcon } from './FieldLabel.jsx'
 import './ApplicationsScreen.css'
 
 export const COURTS = [
@@ -26,27 +29,29 @@ export const FORM_TITLES = {
   MUNICIPAL: 'Hamilton County Municipal Court Sealing/Expungement Application',
 }
 
-// Each court's form: how to prefill it from a case, when it's complete, its fields,
+// Each court's form: how to prefill it from a case, which fields are missing, its fields,
 // and how it formats the client info
 const FORMS = {
   COMMON_PLEAS: {
     fromCase: commonPleasFormFromCase,
-    isComplete: isCommonPleasFormComplete,
+    missing: commonPleasMissing,
+    fieldLabels: COMMON_PLEAS_FIELD_LABELS,
     Component: CommonPleasForm,
     clientFields: commonPleasClientFields,
   },
   MUNICIPAL: {
     fromCase: municipalFormFromCase,
-    isComplete: isMunicipalFormComplete,
+    missing: municipalMissing,
+    fieldLabels: MUNICIPAL_FIELD_LABELS,
     Component: MunicipalForm,
     clientFields: municipalClientFields,
   },
 }
 
-// Tab id for a court's Formatted Client Info tab; the other tabs use case ids
+// Tab id for a court's Formatted Client Information tab; the other tabs use case ids
 const CLIENT_TAB = 'client'
 
-function prefillForms(cases, client) {
+export function prefillForms(cases, client) {
   return Object.fromEntries(
     cases.filter((c) => FORMS[c.courtForm]).map((c) => {
       const form = FORMS[c.courtForm].fromCase(c)
@@ -59,17 +64,32 @@ function prefillForms(cases, client) {
   )
 }
 
-// A court tab opens on its Formatted Client Info tab, or its first case if it has no form
+// A court tab opens on its Formatted Client Information tab, or its first case if it has no form
 function firstTab(courtForm, cases) {
   return FORMS[courtForm] ? CLIENT_TAB : cases.find((c) => c.courtForm === courtForm).id
 }
 
-// A line is missing when it has no value and nothing to show instead
-function hasMissing(lines) {
-  return lines.some(([, value, empty]) => !value && !empty)
+// Labels of the client lines with no value and nothing to show instead
+function missingClientLabels(lines) {
+  return lines.filter(([, value, empty]) => !value && !empty).map(([label]) => label.split(' (')[0])
 }
 
-// One tab per court. Inside it, a Formatted Client Info tab and one numbered tab per case.
+// How many fields each court-form case is missing, counting the client info that prints on its form
+export function missingByCase(cases, forms, client) {
+  return cases
+    .filter((c) => FORMS[c.courtForm] && forms[c.id])
+    .map((c) => ({
+      caseInfo: c,
+      missing: FORMS[c.courtForm].missing(forms[c.id]).length
+        + missingClientLabels(FORMS[c.courtForm].clientFields(client)).length,
+    }))
+}
+
+function tabStatus(missing) {
+  return missing === 0 ? 'is-complete' : 'has-missing'
+}
+
+// One tab per court. Inside it, a Formatted Client Information tab and one numbered tab per case.
 export default function ApplicationsScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
@@ -86,12 +106,14 @@ export default function ApplicationsScreen() {
   const courts = COURTS.filter((court) => cases.some((c) => c.courtForm === court.courtForm))
   const courtCases = cases.filter((c) => c.courtForm === activeCourt)
   const courtForm = FORMS[activeCourt]
-  const clientLines = courtForm?.clientFields(client)
   const active = cases.find((c) => c.id === activeTab)
   const Form = courtForm?.Component
+  const clientLines = courtForm?.clientFields(client)
 
-  function isComplete(c) {
-    return FORMS[c.courtForm]?.isComplete(forms[c.id]) ?? false
+  // Labels of the case's missing form fields; null for a case with no court form
+  function missingFields(c) {
+    const form = FORMS[c.courtForm]
+    return form ? form.missing(forms[c.id]).map((field) => form.fieldLabels[field]) : null
   }
 
   function updateForm(changes) {
@@ -140,39 +162,29 @@ export default function ApplicationsScreen() {
 
       <div className="application-tabs" role="tablist" aria-label="Applications">
         {clientLines && (
-          <button
-            type="button"
-            role="tab"
-            className={
-              hasMissing(clientLines) ? 'application-tab client-tab' : 'application-tab client-tab is-complete'
-            }
-            aria-selected={activeTab === CLIENT_TAB}
+          <StatusTab
+            label="Formatted Client Information"
+            name="Formatted Client Information"
+            missing={missingClientLabels(clientLines)}
+            showCount={false}
+            selected={activeTab === CLIENT_TAB}
             onClick={() => setActiveTab(CLIENT_TAB)}
-          >
-            Formatted Client Info
-          </button>
+          />
         )}
         {courtCases.map((c, i) => (
-          <button
+          <StatusTab
             key={c.id}
-            type="button"
-            role="tab"
-            className={isComplete(c) ? 'application-tab is-complete' : 'application-tab'}
-            aria-selected={c.id === activeTab}
-            aria-label={`Application ${i + 1}${isComplete(c) ? ', complete' : ''}`}
+            label={i + 1}
+            name={`Application ${i + 1}`}
+            missing={missingFields(c)}
+            selected={c.id === activeTab}
             onClick={() => setActiveTab(c.id)}
-          >
-            {i + 1}
-          </button>
+          />
         ))}
       </div>
 
       {activeTab === CLIENT_TAB ? (
-        <FormattedClientInfo
-          lines={clientLines}
-          formTitle={FORM_TITLES[activeCourt]}
-          onEdit={goToClientInfo}
-        />
+        <FormattedClientInfo lines={clientLines} formTitle={FORM_TITLES[activeCourt]} onEdit={goToClientInfo} />
       ) : (
         <>
           <section className="card">
@@ -198,7 +210,6 @@ export default function ApplicationsScreen() {
           </svg>
           Back
         </button>
-        {/* TODO: enable only when every court form (and its client info) is complete, once Client Info is finished */}
         <button
           type="button"
           className="button-next"
@@ -215,35 +226,86 @@ export default function ApplicationsScreen() {
   )
 }
 
+// Green when complete, amber with a count when fields are missing; hovering names them.
+// A case with no court form has no status.
+function StatusTab({ label, name, missing, selected, onClick, showCount = true }) {
+  const status = missing === null ? '' : missing.length === 0 ? ', complete' : `, ${missing.length} missing`
+  const hint = missing === null ? undefined : missing.length === 0 ? 'Complete' : `Missing: ${missing.join(', ')}`
+  return (
+    <button
+      type="button"
+      role="tab"
+      className={['application-tab', missing !== null && tabStatus(missing.length)]
+        .filter(Boolean).join(' ')}
+      aria-selected={selected}
+      aria-label={`${name}${status}`}
+      title={hint}
+      onClick={onClick}
+    >
+      {label}
+      {showCount && missing?.length > 0 && (
+        <span className="missing-count" aria-hidden="true">{missing.length}</span>
+      )}
+    </button>
+  )
+}
+
 // Read-only preview of the client info as this court's form will print it.
 // The details themselves are edited on the Client Info page.
 function FormattedClientInfo({ lines, formTitle, onEdit }) {
+  const missing = missingClientLabels(lines).length
   return (
     <section className="card">
       <h2 className="card-title">
-        Formatted Client Info
-        {hasMissing(lines) && (
-          <span className="required-missing" title="Some client info is missing">
-            {' '}⚠<span className="visually-hidden"> Some client info is missing</span>
+        Formatted Client Information
+        {missing > 0 && (
+          <span className="missing-icon" title="Some client information is missing">
+            <span aria-hidden="true">⚠</span>
+            <span className="visually-hidden">{`, ${missing} missing`}</span>
           </span>
         )}
       </h2>
       <p className="hint preview-note">
-        Preview of how the client info will be filled in on the {formTitle}. Change the client&apos;s
-        details on the Client Info page.
+        How the client information will be filled in on the {formTitle}.
       </p>
       <dl className="case-info-list wide-labels">
-        {lines.map(([label, value, empty]) => (
+        {lines.map(([label, value, empty, hint]) => (
           <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value || empty || <span className="required-missing">Missing</span>}</dd>
+            <dt>
+              {hint ? <><span>{label}</span><InfoTip text={hint} /></> : label}
+            </dt>
+            <dd>{value || empty || <MissingIcon />}</dd>
           </div>
         ))}
       </dl>
       <button type="button" className="button-back client-info-edit" onClick={onEdit}>
-        Edit client info
+        Edit client information
       </button>
     </section>
+  )
+}
+
+// ⓘ next to a label; hovering or clicking it shows the hint
+function InfoTip({ text }) {
+  const id = useId()
+  const [open, setOpen] = useState(false)
+  return (
+    <span className="info-tip">
+      <button
+        type="button"
+        className="info-tip-button"
+        aria-label="More information"
+        aria-describedby={id}
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+        onBlur={() => setOpen(false)}
+      >
+        ⓘ
+      </button>
+      <span id={id} role="tooltip" className={open ? 'info-tip-text is-open' : 'info-tip-text'}>
+        {text}
+      </span>
+    </span>
   )
 }
 
@@ -261,7 +323,6 @@ function CaseInformation({ caseInfo: c }) {
           ['Final discharge date', formatDate(c.finalDischargeDate)],
           ['Restitution owed', c.restitutionOwed],
           ['Money owed', c.moneyOwed],
-          ['Judge', c.judgeName],
           ['Eligibility', c.eligibility],
           ['Notes', c.notes],
         ]
@@ -271,7 +332,6 @@ function CaseInformation({ caseInfo: c }) {
           ['Charges', formatCharges(c.charges, c.degrees)],
           ['Disposition', c.disposition],
           ['Date of decision', formatDate(c.decisionDate)],
-          ['Judge', c.judgeName],
           ['Eligibility', c.eligibility],
           ['Notes', c.notes],
         ]

@@ -1,5 +1,6 @@
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
 import { cleanLines, maskSsn } from '../client-info/clientInfo.js'
+import FieldLabel from './FieldLabel.jsx'
 
 // Values match the backend ResultType enum, labels match the Common Pleas form
 const RESULTS = [
@@ -21,7 +22,6 @@ const REASONS = [
 export function commonPleasFormFromCase(c) {
   return {
     caseNumber: c.caseNumber ?? '',
-    judgeName: c.judgeName ?? '',
     action: c.action ?? '',
     resultType: c.category === 'CONVICTION' ? 'CONVICTION' : 'NOT_GUILTY_DISMISSAL',
     resultDate: c.resultDate ?? '',
@@ -31,46 +31,63 @@ export function commonPleasFormFromCase(c) {
   }
 }
 
-// Client info as it will print on this form, in the form's order and wording.
-// Each line is [label, value, shown when empty]; no third item means the line is required.
+// Client info as it will print on this form: personal details, then the address.
+// Each line is [label, value, shown when empty, hint]; no third item means a blank is missing.
 export function commonPleasClientFields(client) {
   const { address, employment } = client
-  const aliases = cleanLines(client.aliases)
   return [
-    ['Full Name', client.fullName],
-    ['Alias/Maiden Name/Name changes (since the age of 18)', aliases.join('; '), 'None'],
+    ['Full name', client.fullName],
+    ['Aliases and name changes since age 18', cleanLines(client.aliases).join('; '), 'None'],
+    ['Date of birth', client.dateOfBirth && formatDate(client.dateOfBirth)],
+    ['Social Security number', maskSsn(client.ssn)],
+    ['Phone', client.phoneNumber],
+    ['Email', client.email],
     ['Address', address?.street],
     ['City', address?.city],
     ['State', address?.state],
-    ['Zip', address?.zipCode],
-    ['If moving before hearing date, please note new address', address?.movingBeforeHearing && address.futureAddressNote, '—'],
-    ['Date of Birth', client.dateOfBirth && formatDate(client.dateOfBirth)],
-    ['Social Security #', maskSsn(client.ssn)],
-    ['Phone #', client.phoneNumber],
-    ['Email Address', client.email],
+    ['Zip code', address?.zipCode],
     [
-      'List any/all cities in which you have lived since the age of 18 (including locations of colleges, schools, military assignments, employment locations, etc.)',
-      cleanLines(client.residentialHistory).join('; '),
+      'New address (if moving before the court hearing)',
+      address?.movingBeforeHearing && address.futureAddressNote,
+      '—',
+      'The full new address, including city, state and zip code.',
     ],
-    // The form has one field for the employer, or income sources if not employed
-    [
-      'Current Place of Employment / If not employed, current source(s) of income',
-      employment?.currentEmployer || employment?.incomeSourcesIfUnemployed,
-    ],
+    ['Cities lived in since age 18', cleanLines(client.residentialHistory).join('; ')],
+    ['Employer name or source of income (if unemployed)', employment?.currentEmployer || employment?.incomeSourcesIfUnemployed],
   ]
 }
 
-// Every field is required, plus at least one reason, and the explanation when Other is checked
-export function isCommonPleasFormComplete(form) {
-  const { reasons, otherReason, ...fields } = form
-  return (
-    Object.values(fields).every((value) => value.trim() !== '') &&
-    reasons.length > 0 &&
-    (!reasons.includes('OTHER') || otherReason.trim() !== '')
-  )
+const blank = (value) => !value?.trim()
+
+// How each missing field is named in the tab's hover hint
+export const COMMON_PLEAS_FIELD_LABELS = {
+  caseNumber: 'Case number',
+  action: 'Application for',
+  reasons: 'Reasons',
+  otherReason: 'Other reason',
+  resultType: 'Result',
+  resultDate: 'Date of result',
+  charges: 'Charges',
+}
+
+// Fields with no value; they never block downloads. The explanation counts only when Other is checked.
+export function commonPleasMissing(form) {
+  const reasons = form.reasons ?? []
+  return [
+    blank(form.caseNumber) && 'caseNumber',
+    blank(form.action) && 'action',
+    reasons.length === 0 && 'reasons',
+    reasons.includes('OTHER') && blank(form.otherReason) && 'otherReason',
+    blank(form.resultType) && 'resultType',
+    blank(form.resultDate) && 'resultDate',
+    blank(form.charges) && 'charges',
+  ].filter(Boolean)
 }
 
 export default function CommonPleasForm({ form, onChange }) {
+  const missing = new Set(commonPleasMissing(form))
+  const status = (field) => (missing.has(field) ? 'field-missing' : undefined)
+
   function toggleReason(reason) {
     const reasons = form.reasons.includes(reason)
       ? form.reasons.filter((r) => r !== reason)
@@ -81,9 +98,9 @@ export default function CommonPleasForm({ form, onChange }) {
   return (
     <div className="application-form">
       <div className="client-info">
-        <div>
+        <div className={status('caseNumber')}>
           <p className="field-label">
-            <label htmlFor="cp-case-number">Case number</label>
+            <FieldLabel htmlFor="cp-case-number" missing={missing.has('caseNumber')}>Case number</FieldLabel>
           </p>
           <input
             id="cp-case-number"
@@ -91,20 +108,12 @@ export default function CommonPleasForm({ form, onChange }) {
             onChange={(e) => onChange({ caseNumber: e.target.value })}
           />
         </div>
-        <div>
-          <p className="field-label">
-            <label htmlFor="cp-judge">Judge</label>
-          </p>
-          <input
-            id="cp-judge"
-            value={form.judgeName}
-            onChange={(e) => onChange({ judgeName: e.target.value })}
-          />
-        </div>
       </div>
 
-      <fieldset>
-        <legend className="field-label">Application for</legend>
+      <fieldset className={status('action')}>
+        <legend className="field-label">
+          <FieldLabel as="span" missing={missing.has('action')}>Application for</FieldLabel>
+        </legend>
         <label>
           <input
             type="radio"
@@ -125,8 +134,12 @@ export default function CommonPleasForm({ form, onChange }) {
         </label>
       </fieldset>
 
-      <fieldset className="inline-options">
-        <legend className="field-label">Reasons for requesting this sealing/expungement</legend>
+      <fieldset className={['inline-options', status('reasons')].filter(Boolean).join(' ')}>
+        <legend className="field-label">
+          <FieldLabel as="span" missing={missing.has('reasons')}>
+            Reasons for requesting this sealing/expungement
+          </FieldLabel>
+        </legend>
         {REASONS.map((reason) => (
           <label key={reason.value}>
             <input
@@ -140,9 +153,9 @@ export default function CommonPleasForm({ form, onChange }) {
       </fieldset>
 
       {form.reasons.includes('OTHER') && (
-        <div>
+        <div className={status('otherReason')}>
           <p className="field-label">
-            <label htmlFor="cp-other-reason">Other reason</label>
+            <FieldLabel htmlFor="cp-other-reason" missing={missing.has('otherReason')}>Other reason</FieldLabel>
           </p>
           <input
             id="cp-other-reason"
@@ -152,8 +165,10 @@ export default function CommonPleasForm({ form, onChange }) {
         </div>
       )}
 
-      <fieldset>
-        <legend className="field-label">Result</legend>
+      <fieldset className={status('resultType')}>
+        <legend className="field-label">
+          <FieldLabel as="span" missing={missing.has('resultType')}>Result</FieldLabel>
+        </legend>
         {RESULTS.map((result) => (
           <label key={result.value}>
             <input
@@ -167,10 +182,10 @@ export default function CommonPleasForm({ form, onChange }) {
         ))}
       </fieldset>
 
-      <div className="client-info">
-        <div>
+      <div className="form-stack">
+        <div className={status('resultDate')}>
           <p className="field-label">
-            <label htmlFor="cp-result-date">Date of result</label>
+            <FieldLabel htmlFor="cp-result-date" missing={missing.has('resultDate')}>Date of result</FieldLabel>
           </p>
           <input
             id="cp-result-date"
@@ -179,9 +194,9 @@ export default function CommonPleasForm({ form, onChange }) {
             onChange={(e) => onChange({ resultDate: e.target.value })}
           />
         </div>
-        <div>
+        <div className={status('charges')}>
           <p className="field-label">
-            <label htmlFor="cp-charges">Charges</label>
+            <FieldLabel htmlFor="cp-charges" missing={missing.has('charges')}>Charges</FieldLabel>
           </p>
           <input
             id="cp-charges"

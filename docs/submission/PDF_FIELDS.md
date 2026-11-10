@@ -24,7 +24,7 @@ case result. Reasons may have multiple selections.
 | Exact PDF field name | Type | Purpose / location |
 | --- | --- | --- |
 | `v` | Text | Defendant's name in the caption, above “Defendant.” |
-| `Judge` | Text | Judge's name in the caption. |
+| `Judge` | Text | Judge's name in the caption. Left blank; filled in at filing. |
 | `Full Name` | Text | Applicant's full name in the personal-information table. |
 | `If moving before hearing date please note new address` | Text | New address if the applicant will move before the hearing. |
 | `Date of Birth` | Text | Applicant's date of birth. Demo uses `MM/DD/YYYY`. |
@@ -90,7 +90,7 @@ result date. These are independent checkboxes, not a radio group.
 | Exact PDF field name | Type | Purpose / location |
 | --- | --- | --- |
 | `CASE NO` | Text | Case number in the caption. |
-| `JUDGE` | Text | Judge's name in the caption. |
+| `JUDGE` | Text | Judge's name in the caption. Left blank; filled in at filing. |
 | `undefined` | Text | **Applicant/defendant's full name**, on the line below “vs”. This form has no other full-name field. |
 | `Application to expunge a record of conviction or bail forfeiture pursuant to RC295332` | Checkbox | Expunge a conviction or bail forfeiture; uses `Date of conviction`. |
 | `Application to seal a record of conviction or bail forfeiture pursuant to RC295332` | Checkbox | Seal a conviction or bail forfeiture; uses `Date of conviction_2`. Demo selects this. |
@@ -101,7 +101,7 @@ result date. These are independent checkboxes, not a radio group.
 | `Date of dismissalacquittal` | Text | Result date for **expunging** a non-conviction (third option). |
 | `Date of dismissalacquittal_2` | Text | Result date for **sealing** a non-conviction (fourth option). |
 | `Charges` | Text | Charge(s) for the case. |
-| `Address if moving before hearing date please note new address` | Text | Applicant's current street address, with a labeled `moving to` note containing the complete new address if moving before the hearing. City/state/ZIP remain the current address. This is the form's only street-address field. |
+| `Address if moving before hearing date please note new address` | Text | The new address if moving before the hearing, otherwise the current street address. This is the form's only street-address field. |
 | `City` | Text | Address city. |
 | `State` | Text | Address state. |
 | `Zip` | Text | Address ZIP code; capitalization differs from Common Pleas. |
@@ -180,7 +180,7 @@ Templates are included in the backend classpath under `pdf-templates/` by the
 Maven resources configuration, using the originals in `docs/submission/templates/`.
 Classpath streams work both in local development and inside the packaged JAR.
 See the [backend README](../../backend/README.md#municipal-pdf-generation) for the
-unified PDF endpoint and Municipal request validation behavior.
+unified PDF endpoint and how optional fields are filled.
 
 PDFBox implementation references: [3.0 loading and AcroForm migration guide](https://pdfbox.apache.org/3.0/migration.html)
 and [AcroForm appearance handling](https://javadoc.io/static/org.apache.pdfbox/pdfbox/3.0.8/org/apache/pdfbox/pdmodel/interactive/form/PDAcroForm.html).
