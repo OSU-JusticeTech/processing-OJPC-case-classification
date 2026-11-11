@@ -7,6 +7,7 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
 
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import JSZip from 'jszip'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import ApplicationsScreen from '../../../src/pages/applications/ApplicationsScreen.jsx'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
@@ -53,6 +54,7 @@ function renderScreen(state = {}) {
       }}>
         <MemoryRouter initialEntries={['/download']}>
           <Routes>
+            <Route path="/login" element={<p>Login page</p>} />
             <Route path="/upload" element={<p>Upload page</p>} />
             <Route path="/applications" element={<ApplicationsScreen />} />
             <Route path="/download" element={<DownloadScreen />} />
@@ -80,6 +82,38 @@ function downloadButtons() {
     ...screen.getAllByRole('button', { name: 'Download all' }),
     ...screen.getAllByRole('button', { name: /^Download PDF for/ }),
   ]
+}
+
+function pdfResponse(label) {
+  const pdf = new Blob([`%PDF ${label}`], { type: 'application/pdf' })
+  return { ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => Promise.resolve(pdf) }
+}
+
+// Records each saved file's name and contents instead of downloading it
+function captureDownloads() {
+  const blobs = new Map()
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL = vi.fn((blob) => {
+      const url = `blob:download-${blobs.size}`
+      blobs.set(url, blob)
+      return url
+    })
+    static revokeObjectURL = vi.fn()
+  })
+  const downloads = []
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
+    downloads.push({ filename: this.download, blob: blobs.get(this.href) })
+  })
+  return downloads
+}
+
+async function zipContents(blob) {
+  const zip = await JSZip.loadAsync(await blob.arrayBuffer())
+  const contents = {}
+  for (const [name, entry] of Object.entries(zip.files)) {
+    if (!entry.dir) contents[name] = await entry.async('string')
+  }
+  return contents
 }
 
 async function sign(name = 'Jessica R.') {
@@ -179,7 +213,6 @@ describe('DownloadScreen', () => {
       const forms = {
         'cp-1': {
           caseNumber: 'B-1900001',
-          judgeName: 'Hon. A. Martinez',
           action: 'EXPUNGE',
           resultType: 'CONVICTION',
           resultDate: '2020-03-14',
@@ -207,21 +240,12 @@ describe('DownloadScreen', () => {
       })
     })
 
-    it('downloads successful PDFs with distinct case filenames and prevents overlapping requests', async () => {
-      const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+    it('downloads all applications as one ZIP with a PDF per case and prevents overlapping requests', async () => {
       let finishFirstRequest
       const fetch = vi.spyOn(globalThis, 'fetch')
         .mockImplementationOnce(() => new Promise((resolve) => { finishFirstRequest = resolve }))
-        .mockResolvedValue({ ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => Promise.resolve(pdf) })
-      const createObjectURL = vi.fn(() => 'blob:generated-pdf')
-      vi.stubGlobal('URL', class extends URL {
-        static createObjectURL = createObjectURL
-        static revokeObjectURL = vi.fn()
-      })
-      const downloads = []
-      vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function () {
-        downloads.push({ filename: this.download, href: this.href })
-      })
+        .mockResolvedValue(pdfResponse('municipal'))
+      const downloads = captureDownloads()
       renderScreen({ cases: [commonPleasCase, municipalCase] })
       await sign()
 
@@ -232,18 +256,186 @@ describe('DownloadScreen', () => {
       expect(fetch).toHaveBeenCalledTimes(1)
 
       await act(async () => {
-        finishFirstRequest({ ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: () => Promise.resolve(pdf) })
+        finishFirstRequest(pdfResponse('common pleas'))
       })
 
-      await waitFor(() => expect(downloads).toEqual([
-        { filename: 'common-pleas-B-1900000.pdf', href: 'blob:generated-pdf' },
-        { filename: 'municipal-C-18-CRB-000000.pdf', href: 'blob:generated-pdf' },
-      ]))
-      expect(createObjectURL).toHaveBeenCalledWith(pdf)
+      await waitFor(() => expect(downloads).toHaveLength(1))
+      expect(downloads[0].filename).toBe('sealing-expungement-applications-James-T.zip')
+      expect(await zipContents(downloads[0].blob)).toEqual({
+        'hamilton-county-court-of-common-pleas/common-pleas-B-1900000.pdf': '%PDF common pleas',
+        'hamilton-county-municipal-court/municipal-C-18-CRB-000000.pdf': '%PDF municipal',
+      })
       expect(fetch).toHaveBeenCalledTimes(2)
       downloadButtons().forEach((button) => expect(button).toBeEnabled())
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(document.querySelector('a[download]')).toBeNull()
+    })
+
+    it('discards a single PDF body that finishes after sign-out', async () => {
+      let finishBody
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+        ok: true,
+        headers: new Headers({ 'Content-Type': 'application/pdf' }),
+        blob: () => new Promise((resolve) => { finishBody = resolve }),
+      })
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase] })
+      await sign()
+      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for B-1900000' }))
+      await waitFor(() => expect(finishBody).toBeTypeOf('function'))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(screen.getByText('Login page')).toBeInTheDocument()
+      await act(async () => { finishBody(new Blob(['%PDF synthetic late response'])) })
+
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(downloads).toHaveLength(0)
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it.each(['success', 'error'])('stops the ZIP sequence after sign-out even if the pending PDF returns %s', async (outcome) => {
+      let finishFirstRequest
+      const fetch = vi.spyOn(globalThis, 'fetch')
+        .mockImplementationOnce(() => new Promise((resolve) => { finishFirstRequest = resolve }))
+        .mockResolvedValue(pdfResponse('municipal'))
+      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+      expect(fetch).toHaveBeenCalledTimes(1)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(screen.getByText('Login page')).toBeInTheDocument()
+      await act(async () => {
+        finishFirstRequest(outcome === 'success' ? pdfResponse('late common pleas') : {
+          ok: false,
+          text: async () => '{"detail":"Synthetic generation failure."}',
+        })
+      })
+
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(generateZip).not.toHaveBeenCalled()
+      expect(downloads).toHaveLength(0)
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('stops ZIP assembly when a PDF byte read completes after sign-out', async () => {
+      let finishBytes
+      const response = pdfResponse('synthetic')
+      const pdf = await response.blob()
+      vi.spyOn(pdf, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finishBytes = resolve }))
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
+      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+      await waitFor(() => expect(finishBytes).toBeTypeOf('function'))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(screen.getByText('Login page')).toBeInTheDocument()
+      await act(async () => { finishBytes(new Uint8Array([37, 80, 68, 70]).buffer) })
+
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(generateZip).not.toHaveBeenCalled()
+      expect(downloads).toHaveLength(0)
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+    })
+
+    it('does not save a ZIP that finishes building after sign-out', async () => {
+      let finishZip
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(pdfResponse('synthetic'))
+      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
+        .mockImplementation(() => new Promise((resolve) => { finishZip = resolve }))
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+      await waitFor(() => expect(generateZip).toHaveBeenCalledTimes(1))
+      expect(fetch).toHaveBeenCalledTimes(2)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+      expect(screen.getByText('Login page')).toBeInTheDocument()
+      await act(async () => { finishZip(new Uint8Array([80, 75])) })
+
+      expect(downloads).toHaveLength(0)
+      expect(URL.createObjectURL).not.toHaveBeenCalled()
+      expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
+    it('reports a ZIP creation failure and permits a retry', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(pdfResponse('synthetic'))
+      vi.spyOn(JSZip.prototype, 'generateAsync').mockRejectedValue(new Error('Synthetic ZIP failure'))
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase] })
+      await sign()
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Could not prepare the download. Please try again.')
+      downloadButtons().forEach((button) => expect(button).toBeEnabled())
+      expect(downloads).toHaveLength(0)
+    })
+
+    it('puts every case in the ZIP with no limit, keeping duplicate case numbers apart', async () => {
+      const manyCases = Array.from({ length: 15 }, (_, i) => uiCase({
+        id: `cp-${i}`,
+        caseNumber: i === 14 ? 'B-2400000' : `B-24000${String(i).padStart(2, '0')}`,
+      }))
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => Promise.resolve(pdfResponse('case')))
+      const downloads = captureDownloads()
+      renderScreen({ cases: manyCases })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      await waitFor(() => expect(downloads).toHaveLength(1))
+      const files = Object.keys(await zipContents(downloads[0].blob))
+      expect(files).toHaveLength(15)
+      expect(files).toContain('hamilton-county-court-of-common-pleas/common-pleas-B-2400000.pdf')
+      expect(files).toContain('hamilton-county-court-of-common-pleas/common-pleas-B-2400000-2.pdf')
+    })
+
+    it('leaves failed cases out of the ZIP and lists their errors', async () => {
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce({ ok: false, text: () => Promise.resolve('{"detail":"Complete the required fields."}') })
+        .mockResolvedValue(pdfResponse('municipal'))
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
+
+      await waitFor(() => expect(downloads).toHaveLength(1))
+      expect(Object.keys(await zipContents(downloads[0].blob))).toEqual(['hamilton-county-municipal-court/municipal-C-18-CRB-000000.pdf'])
+      expect(screen.getByRole('alert')).toHaveTextContent('Case B-1900000: Complete the required fields.')
+    })
+
+    it('warns about missing info in amber but still allows downloads', async () => {
+      renderScreen({ cases: [commonPleasCase, uiCase({ ...municipalCase, charges: [], degrees: [] })] })
+
+      expect(screen.getByText(/1 application has missing info/)).toHaveTextContent('1 application has missing info.')
+      await sign()
+      downloadButtons().forEach((button) => expect(button).toBeEnabled())
+    })
+
+    it('shows no missing-info note when everything is filled', () => {
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+
+      expect(screen.queryByText(/missing info/)).not.toBeInTheDocument()
+    })
+
+    it('downloads a single case as its own PDF, not a ZIP', async () => {
+      vi.spyOn(globalThis, 'fetch').mockResolvedValue(pdfResponse('municipal'))
+      const downloads = captureDownloads()
+      renderScreen({ cases: [commonPleasCase, municipalCase] })
+      await sign()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for C-18-CRB-000000' }))
+
+      await waitFor(() => expect(downloads).toHaveLength(1))
+      expect(downloads[0].filename).toBe('municipal-C-18-CRB-000000.pdf')
+      expect(await downloads[0].blob.text()).toBe('%PDF municipal')
     })
 
     it('keeps every case error visible when downloading all applications', async () => {
@@ -340,7 +532,6 @@ describe('DownloadScreen', () => {
       })
       const municipalForm = {
         caseNumber: 'C-18-CRB-000001',
-        judgeName: 'Hon. B. Lee',
         applicationType: 'EXPUNGE_RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE',
         resultDate: '2018-08-02',
         charges: 'Disorderly Conduct (M4)',
@@ -408,14 +599,15 @@ describe('DownloadScreen', () => {
 
   describe('Back', () => {
     it('goes back to Review & Edit with the form edits kept', async () => {
-      const forms = { 'muni-1': { ...municipalFormFromCase(municipalCase), judgeName: 'Hon. C. Park' } }
+      const forms = { 'muni-1': { ...municipalFormFromCase(municipalCase), charges: 'Edited charges' } }
       renderScreen({ cases: [municipalCase], forms })
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }))
+      await userEvent.click(screen.getByRole('tab', { name: 'Hamilton County Municipal Court' }))
       await userEvent.click(screen.getByRole('tab', { name: /Application 1/ }))
 
       expect(screen.getByRole('heading', { level: 1, name: 'Review & Edit Applications' })).toBeInTheDocument()
-      expect(screen.getByLabelText('Judge')).toHaveValue('Hon. C. Park')
+      expect(screen.getByLabelText('Charges')).toHaveValue('Edited charges')
     })
 
     it('needs signing again on returning, with the name and date kept', async () => {

@@ -1,5 +1,6 @@
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
 import { cleanLines, maskSsn } from '../client-info/clientInfo.js'
+import FieldLabel from './FieldLabel.jsx'
 
 // Values match the backend ApplicationType enum, labels match the Municipal Court form
 const APPLICATION_TYPES = [
@@ -27,64 +28,57 @@ export function municipalFormFromCase(c) {
     c.category === 'CONVICTION' ? 'RECORD_OF_CONVICTION_OR_BAIL_FORFEITURE' : 'RECORD_OF_NON_CONVICTION'
   return {
     caseNumber: c.caseNumber ?? '',
-    judgeName: c.judgeName ?? '',
     applicationType: c.action ? `${c.action}_${record}` : '',
     resultDate: c.resultDate ?? '',
     charges: formatCharges(c.charges, c.degrees),
   }
 }
 
-// Client info as it will print on this form, in the form's order and wording.
-// Each line is [label, value, shown when empty]; no third item means the line is required.
+// Client info as it will print on this form: personal details, then the address.
+// Each line is [label, value, shown when empty, hint]; no third item means a blank is missing.
+// The form has one address box, which takes the new address if moving before the hearing.
 export function municipalClientFields(client) {
   const { address, employment } = client
-  const aliases = cleanLines(client.aliases)
-  const street = address?.street
+  const moving = address?.movingBeforeHearing && address.futureAddressNote
   return [
-    ['Defendant name (case caption)', client.fullName],
-    // The form has one field for both the current address and a new one if moving
-    [
-      'Address (if moving before hearing date, please note new address)',
-      street && (address.movingBeforeHearing && address.futureAddressNote
-        ? `${street} (moving to: ${address.futureAddressNote})` : street),
-    ],
+    ['Full name', client.fullName],
+    ['Aliases and name changes since age 18', cleanLines(client.aliases).join('; '), 'None'],
+    ['Date of birth', client.dateOfBirth && formatDate(client.dateOfBirth)],
+    ['Social Security number', maskSsn(client.ssn)],
+    ['Phone', client.phoneNumber],
+    ['Address', moving || address?.street, undefined, 'New address if moving before the court hearing'],
     ['City', address?.city],
     ['State', address?.state],
-    ['Zip', address?.zipCode],
-    ['Phone', client.phoneNumber],
-    ['DOB', client.dateOfBirth && formatDate(client.dateOfBirth)],
-    ['Social security number', maskSsn(client.ssn)],
-    // The form has two lines for aliases
-    ['Aliases, maiden name, and/or legal name changes since age 18 (line 1)', aliases[0], 'None'],
-    ['Aliases, maiden name, and/or legal name changes since age 18 (line 2)', aliases.slice(1).join('; '), '—'],
-    [
-      'Cities lived in since age 18 (including colleges, schools, military assignments, employment locations, etc.)',
-      cleanLines(client.residentialHistory).join('; '),
-    ],
-    // Employer or income sources, whichever applies
-    ['Current place of employment', employment?.currentEmployer, employment?.incomeSourcesIfUnemployed && '—'],
-    [
-      'If not employed, current source(s) of income',
-      employment?.incomeSourcesIfUnemployed,
-      employment?.currentEmployer && '—',
-    ],
+    ['Zip code', address?.zipCode],
+    ['Cities lived in since age 18', cleanLines(client.residentialHistory).join('; ')],
+    ['Employer name or source of income (if unemployed)', employment?.currentEmployer || employment?.incomeSourcesIfUnemployed],
   ]
 }
 
-// Every field on the form is required
-export function isMunicipalFormComplete(form) {
-  return Object.values(form).every((value) => value.trim() !== '')
+// How each missing field is named in the tab's hover hint
+export const MUNICIPAL_FIELD_LABELS = {
+  caseNumber: 'Case number',
+  applicationType: 'Application type',
+  resultDate: 'Date of conviction or dismissal',
+  charges: 'Charges',
+}
+
+// Fields with no value; they never block downloads
+export function municipalMissing(form) {
+  return ['caseNumber', 'applicationType', 'resultDate', 'charges'].filter((field) => !form[field]?.trim())
 }
 
 export default function MunicipalForm({ form, onChange }) {
   const nonConviction = form.applicationType.endsWith('NON_CONVICTION')
+  const missing = new Set(municipalMissing(form))
+  const status = (field) => (missing.has(field) ? 'field-missing' : undefined)
 
   return (
     <div className="application-form">
       <div className="client-info">
-        <div>
+        <div className={status('caseNumber')}>
           <p className="field-label">
-            <label htmlFor="muni-case-number">Case number</label>
+            <FieldLabel htmlFor="muni-case-number" missing={missing.has('caseNumber')}>Case number</FieldLabel>
           </p>
           <input
             id="muni-case-number"
@@ -92,20 +86,12 @@ export default function MunicipalForm({ form, onChange }) {
             onChange={(e) => onChange({ caseNumber: e.target.value })}
           />
         </div>
-        <div>
-          <p className="field-label">
-            <label htmlFor="muni-judge">Judge</label>
-          </p>
-          <input
-            id="muni-judge"
-            value={form.judgeName}
-            onChange={(e) => onChange({ judgeName: e.target.value })}
-          />
-        </div>
       </div>
 
-      <fieldset>
-        <legend className="field-label">Application type</legend>
+      <fieldset className={status('applicationType')}>
+        <legend className="field-label">
+          <FieldLabel as="span" missing={missing.has('applicationType')}>Application type</FieldLabel>
+        </legend>
         {APPLICATION_TYPES.map((type) => (
           <label key={type.value}>
             <input
@@ -120,12 +106,12 @@ export default function MunicipalForm({ form, onChange }) {
         ))}
       </fieldset>
 
-      <div className="client-info">
-        <div>
+      <div className="form-stack">
+        <div className={status('resultDate')}>
           <p className="field-label">
-            <label htmlFor="muni-result-date">
+            <FieldLabel htmlFor="muni-result-date" missing={missing.has('resultDate')}>
               {nonConviction ? 'Date of dismissal/acquittal' : 'Date of conviction'}
-            </label>
+            </FieldLabel>
           </p>
           <input
             id="muni-result-date"
@@ -134,9 +120,9 @@ export default function MunicipalForm({ form, onChange }) {
             onChange={(e) => onChange({ resultDate: e.target.value })}
           />
         </div>
-        <div>
+        <div className={status('charges')}>
           <p className="field-label">
-            <label htmlFor="muni-charges">Charges</label>
+            <FieldLabel htmlFor="muni-charges" missing={missing.has('charges')}>Charges</FieldLabel>
           </p>
           <input
             id="muni-charges"

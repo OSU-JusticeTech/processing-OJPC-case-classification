@@ -70,8 +70,8 @@ successful Submission API authorization check; mock mode never bypasses access c
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
-| `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal) |
-| `/download` | `pages/download/` | Attorney sign-off, then per-case or Download all PDFs via `POST /api/forms` (MR-17) |
+| `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
+| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
@@ -113,8 +113,8 @@ in the background. Microsoft cancellation/failure and API unavailability offer
 explicit retry without redirect loops.
 
 Sign out immediately clears both workflows' React state, selected uploads, form
-drafts, cached documents, and tracked blob URLs. Outstanding requests and body
-reads are invalidated so late responses cannot restore client data. MSAL clears
+drafts, cached documents, and tracked blob URLs. Outstanding requests, body
+reads, and ZIP downloads are invalidated so late results cannot restore client data. MSAL clears
 the entire SPA token/account cache and performs Microsoft's logout redirect to
 `/login`; no unrelated browser storage is cleared. An opaque logout notification
 coordinates other tabs. Tabs returning from Microsoft compare the notification
@@ -188,6 +188,5 @@ de-identified data only for development and testing.
 
 ## Not Yet Built
 
-- Applications "Next" gating on every form being complete (TODO in `ApplicationsScreen.jsx`)
 - Persisting wizard state across refreshes
 - Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)

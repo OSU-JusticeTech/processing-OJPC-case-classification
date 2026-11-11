@@ -28,13 +28,21 @@
 
 .application-tabs {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-bottom: 20px;
 }
 
 .application-tab {
-  width: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-shrink: 0;
+  min-width: 40px;
   height: 40px;
+  white-space: nowrap;
+  padding: 0 10px;
   background: var(--color-white);
   border: 1px solid var(--color-border);
   border-radius: 8px;
@@ -50,9 +58,21 @@
   color: var(--color-success);
 }
 
-.application-tab.client-tab {
-  width: auto;
-  padding: 0 14px;
+.application-tab.has-missing {
+  background: var(--color-warning-bg);
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+/* Number of missing fields on an amber tab */
+.missing-count {
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--color-warning);
+  color: var(--color-white);
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .application-tab[aria-selected='true'] {
@@ -84,9 +104,50 @@
   color: var(--color-text-muted);
 }
 
-/* Formatted Client Info uses the court forms' long labels, but never more than half on small screens */
+/* Client info labels never take more than half the row on small screens */
 .case-info-list.wide-labels dt {
   flex-basis: min(320px, 45%);
+}
+
+/* ⓘ next to a client info label; shows its hint on hover, focus or click */
+.info-tip {
+  position: relative;
+  display: inline-block;
+  margin-left: 4px;
+}
+
+.info-tip-button {
+  padding: 0 2px;
+  background: none;
+  border: none;
+  font-size: 15px;
+  line-height: 1;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+
+.info-tip-text {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  left: 0;
+  display: none;
+  width: max-content;
+  max-width: 260px;
+  padding: 8px 10px;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--color-text);
+}
+
+.info-tip:hover .info-tip-text,
+.info-tip-button:focus-visible + .info-tip-text,
+.info-tip-text.is-open {
+  display: block;
 }
 
 .case-info-list dd {
@@ -96,6 +157,25 @@
 .required-missing {
   font-weight: 600;
   color: var(--color-error);
+}
+
+/* Amber warning icon for a missing value; missing fields never block downloads */
+.missing-icon {
+  margin-left: 6px;
+  color: var(--color-warning);
+  font-weight: 600;
+}
+
+.application-form .field-missing input:not([type='radio']):not([type='checkbox']) {
+  border-color: var(--color-warning);
+  background: var(--color-warning-bg);
+}
+
+.application-form fieldset.field-missing {
+  padding: 8px 12px;
+  border-left: 3px solid var(--color-warning);
+  background: var(--color-warning-bg);
+  border-radius: 0 8px 8px 0;
 }
 
 /* Read by screen readers only */
@@ -140,6 +220,17 @@
   gap: 8px;
   padding: 4px 0;
   font-size: 14px;
+}
+
+/* Dates only need room for MM/DD/YYYY and the calendar button */
+.application-form input[type='date'] {
+  max-width: 200px;
+}
+
+/* Fields one per row */
+.application-form .form-stack {
+  display: grid;
+  gap: 16px;
 }
 
 /* Checkbox options side by side on one row */
