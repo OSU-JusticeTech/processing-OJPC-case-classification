@@ -4,14 +4,18 @@
  */
 const { spawn } = require('child_process')
 const path = require('path')
+const { existsSync } = require('fs')
 
 const root = path.resolve(__dirname, '..')
 const src = path.join(root, 'src')
 const isWin = process.platform === 'win32'
-const py = isWin ? 'py' : 'python3'
-const args = isWin
+const venvPython = path.join(root, '.venv', isWin ? 'Scripts/python.exe' : 'bin/python')
+const py = existsSync(venvPython) ? venvPython : (isWin ? 'py' : 'python3')
+const args = isWin && !existsSync(venvPython)
   ? ['-3', '-m', 'uvicorn', 'api_server:app', '--reload', '--port', '8000']
   : ['-m', 'uvicorn', 'api_server:app', '--reload', '--port', '8000']
+const envFile = path.join(root, '.env')
+if (existsSync(envFile)) args.push('--env-file', envFile)
 
 const child = spawn(py, args, {
   cwd: src,

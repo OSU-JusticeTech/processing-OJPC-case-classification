@@ -17,6 +17,8 @@ here.
 
 ## What is here
 
+- **`authentication.md`** — Microsoft Entra registrations, approved OJPC/OSU users,
+  separate API audiences, local configuration, logout behavior, and live verification.
 - **`changing-the-law.md`** — how a statutory change gets into the tool, from the Law Rules tab
   through the exported seed file to attorney sign-off. Start here when Ohio amends R.C. 2953.32.
 - **`eligibility-validation.md`** — what has been checked against the statute, what has not, and

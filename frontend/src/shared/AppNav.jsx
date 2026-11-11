@@ -7,8 +7,8 @@ export default function AppNav() {
   const navigate = useNavigate()
 
   function handleSignOut() {
+    navigate('/login', { replace: true })
     logout()
-    navigate('/login')
   }
 
   return (

@@ -1,66 +1,46 @@
-import { act, render, renderHook, screen } from '@testing-library/react'
+import { act, render, renderHook, waitFor } from '@testing-library/react'
 import { AuthProvider, useAuth } from '../../../src/pages/auth/AuthContext.jsx'
-import * as authApi from '../../../src/api/auth.js'
+import { testAuth, OJPC_TENANT, OSU_TENANT, syntheticAccount } from '../../authFixtures.js'
 
-function renderAuth() {
-  return renderHook(() => useAuth(), { wrapper: AuthProvider })
+function renderAuth(fixture = testAuth()) {
+  return { ...renderHook(() => useAuth(), { wrapper: ({ children }) => <AuthProvider client={fixture.client}>{children}</AuthProvider> }), ...fixture }
 }
 
 describe('AuthContext', () => {
-  it('throws if useAuth is used outside AuthProvider', () => {
-    // React reports the expected error to the console and to jsdom; keep the output clean
+  it('requires the shared provider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
-    const silence = (e) => e.preventDefault()
+    const silence = (event) => event.preventDefault()
     window.addEventListener('error', silence)
-    function Orphan() {
-      useAuth()
-      return null
-    }
-
+    function Orphan() { useAuth(); return null }
     expect(() => render(<Orphan />)).toThrow('useAuth must be used within an AuthProvider')
     window.removeEventListener('error', silence)
   })
 
-  it('starts logged out', () => {
-    const { result } = renderAuth()
-
-    expect(result.current.user).toBeNull()
-    expect(result.current.isAuthenticating).toBe(false)
-    expect(result.current.authError).toBeNull()
-  })
-
-  it('sets the user after a successful login', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({
-      token: 'stub-token',
-      user: { email: 'staff@example.org' },
+  it('initializes MSAL before restoring a session', async () => {
+    const { result, msal, createMsal } = renderAuth(testAuth({ account: null }))
+    await waitFor(() => expect(result.current.status).toBe('signedOut'))
+    expect(msal.initialize).toHaveBeenCalledOnce()
+    expect(createMsal.mock.calls[0][0]).toMatchObject({
+      auth: { authority: 'https://login.microsoftonline.com/organizations' }, cache: { cacheLocation: 'sessionStorage' },
     })
-    const { result } = renderAuth()
-
-    await act(() => result.current.login('staff@example.org', 'secret'))
-
-    expect(result.current.user).toEqual({ email: 'staff@example.org' })
-    expect(result.current.isAuthenticating).toBe(false)
+    expect(result.current.user).toBeNull()
   })
 
-  it('stores the error message after a failed login', async () => {
-    vi.spyOn(authApi, 'login').mockRejectedValue(new Error('Invalid email or password.'))
-    const { result } = renderAuth()
-
-    await act(async () => {
-      await expect(result.current.login('staff@example.org', 'wrong')).rejects.toThrow()
-    })
-
-    expect(result.current.user).toBeNull()
-    expect(result.current.authError).toBe('Invalid email or password.')
+  it.each([OJPC_TENANT, OSU_TENANT])('represents identity by tenant and object ID for %s', async (tenant) => {
+    const { result } = renderAuth(testAuth({ account: syntheticAccount(tenant) }))
+    await waitFor(() => expect(result.current.user?.tid).toBe(tenant))
+    expect(result.current.authorization).toEqual({}) // still needs the API's authorization
   })
 
-  it('clears the user on logout', async () => {
-    vi.spyOn(authApi, 'login').mockResolvedValue({ user: { email: 'staff@example.org' } })
-    const { result } = renderAuth()
-    await act(() => result.current.login('staff@example.org', 'secret'))
-
-    act(() => result.current.logout())
-
+  it('clears user and authorizations synchronously before Microsoft logout completes', async () => {
+    const { result, client, msal } = renderAuth()
+    await waitFor(() => expect(result.current.status).toBe('signedIn'))
+    await act(() => client.authorize('submission'))
+    await act(() => result.current.logout())
     expect(result.current.user).toBeNull()
+    expect(result.current.authorization).toEqual({})
+    expect(result.current.epoch).toBe(1)
+    expect(msal.clearCache).toHaveBeenCalledOnce()
+    expect(msal.logoutRedirect).toHaveBeenCalledOnce()
   })
 })

@@ -48,16 +48,23 @@ py -3 -m pip install -r requirements.txt
 cd frontend
 npm install
 
-# First time only — Submission backend env
+# First time only — Microsoft sign-in / API configuration
+copy ..\.env.example ..\.env
+copy .env.example .env
 copy ..\backend\.env.example ..\backend\.env
+
+# Fill the three local .env files using docs/authentication.md before signing in.
 
 # All three: Processing API + Submission API + Vite UI
 npm run dev:all
 ```
 
-Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
-the MVP: there are no accounts, and any email/password is accepted (see
-`TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx`).
+Open http://localhost:5173 → **Sign in with Microsoft** → **Case Search**.
+Microsoft Entra configuration and an approved user identity are required; missing
+configuration denies access. Follow [Microsoft authentication setup](docs/authentication.md)
+for both organizations' tenant IDs, the SPA and two API registrations, administrator
+consent, and the server-side approved-user list. No passwords or client secrets are
+collected by the frontend.
 
 Script variants (from `frontend/`):
 
@@ -76,7 +83,7 @@ Without the Submission API running, **Upload Spreadsheet fails** (the proxy retu
 ```powershell
 # Processing API (from repo root)
 $env:PYTHONPATH = "src"
-py -3 -m uvicorn api_server:app --app-dir src --reload --port 8000
+py -3 -m uvicorn api_server:app --app-dir src --env-file .env --reload --port 8000
 
 # Submission API (Java 25)
 cd backend
@@ -100,7 +107,9 @@ py -3 -m testing_cli
 
 | Path | Screen | Status |
 |---|---|---|
-| `/login` | Sign in | Stub — credentials not checked |
+| `/login` | Microsoft sign-in | Public; approved OJPC/OSU organizational users only |
+| `/auth/callback` | Microsoft authentication response | Public callback; no client data |
+| `/access-restricted` | Access denied | Public explanation and account switching |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
 | `/stored` | Browse stored cases | Working |
 | `/laws` | Eligibility ruleset editor | Working |
@@ -115,6 +124,13 @@ posts the reviewed data to `POST /api/forms`, which returns the filled Common Pl
 or Municipal PDF; nothing is stored server-side. `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
 `dev` profile (see [`backend/README.md`](backend/README.md)).
+
+All functional routes and both APIs require authorization. Processing and Submission
+use separate API access tokens; signing into Microsoft alone does not grant access.
+Sign out clears this browser's application data and Microsoft token cache and starts
+Microsoft logout. SQLite case records are shared application records and are retained.
+Previously issued access tokens are not instantly revoked by logout. See the
+[authentication guide](docs/authentication.md) for policy, deployment, and verification.
 
 ---
 
@@ -149,7 +165,7 @@ tests/golden/        golden-suite eligibility cases (synthetic only)
 docs/                Processing docs (eligibility, changing the law)
 docs/submission/     Submission docs, CHS + court PDF templates, samples, mockups
 data/                local working files and SQLite DB (never committed)
-.github/workflows/   CI: JUnit + Vitest on pull requests
+.github/workflows/   CI: pytest + JUnit + Vitest + frontend build on pull requests
 ```
 
 ### TODO: reorganise the layout
@@ -169,7 +185,7 @@ PR, agreed by both teams (moves and path fixes only, no behaviour changes):
 - [ ] Update everything that hard-codes the old paths: `PYTHONPATH=src`,
       `scripts/run-processing-api.js`, the `dev:*` scripts in `frontend/package.json`,
       the Vite proxy, test fixture paths, CI, and these READMEs.
-- [ ] Add the Python test suite to CI.
+- [x] Add the Python test suite to CI.
 
 ---
 

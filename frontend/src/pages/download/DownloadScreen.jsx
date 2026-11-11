@@ -1,3 +1,4 @@
+import { sessionVersion, assertSessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import JSZip from 'jszip'
@@ -26,15 +27,15 @@ function toFilenamePart(text) {
   return text.replace(/[^a-zA-Z0-9_-]+/g, '-').replace(/^-+|-+$/g, '') || 'client'
 }
 
-function saveFile(blob, filename) {
-  const url = URL.createObjectURL(blob)
+function saveFile(blob, filename, version) {
+  const url = createSessionObjectUrl(blob, version)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
   document.body.append(link)
   link.click()
   link.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+  window.setTimeout(() => revokeSessionObjectUrl(url), 1000)
 }
 
 // Two cases can share a court and case number; keep both files in the ZIP
@@ -102,8 +103,10 @@ export default function DownloadScreen() {
     setAcknowledged(false)
   }
 
-  // Returns { pdf, filename }, or null after recording the case's error
-  async function generateCase(caseInfo) {
+  // Returns { pdf, filename }, or null after recording the case's error.
+  // A changed session stops the whole operation instead of continuing the ZIP.
+  async function generateCase(caseInfo, version) {
+    assertSessionVersion(version)
     const isCommonPleas = caseInfo.courtForm === 'COMMON_PLEAS'
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
@@ -116,9 +119,11 @@ export default function DownloadScreen() {
     setDownloadingId(caseInfo.id)
     try {
       const pdf = await generatePdf(caseInfo.courtForm, client, form)
+      assertSessionVersion(version)
       const filename = `${isCommonPleas ? 'common-pleas' : 'municipal'}-${caseNumber.replace(/[^a-zA-Z0-9_-]/g, '-')}.pdf`
       return { pdf, filename }
     } catch (error) {
+      assertSessionVersion(version)
       const courtName = isCommonPleas ? 'Common Pleas' : 'Municipal Court'
       setDownloadErrors((errors) => [...errors,
         `Case ${caseNumber}: ${error.message || `Could not generate the ${courtName} PDF.`}`,
@@ -127,42 +132,52 @@ export default function DownloadScreen() {
     }
   }
 
-  // One download at a time, so a second click cannot start overlapping requests
+  // One download at a time, so a second click cannot start overlapping requests.
+  // The version belongs to the whole task, including all PDFs and ZIP creation.
   async function runDownload(task) {
     if (downloadInProgress.current) return
+    const version = sessionVersion()
     downloadInProgress.current = true
     setDownloadErrors([])
     try {
-      await task()
+      await task(version)
+    } catch {
+      if (version === sessionVersion()) {
+        setDownloadErrors((errors) => [...errors, 'Could not prepare the download. Please try again.'])
+      }
     } finally {
       downloadInProgress.current = false
-      setDownloadingId(null)
+      if (version === sessionVersion()) setDownloadingId(null)
     }
   }
 
   function downloadCase(caseInfo) {
-    return runDownload(async () => {
-      const result = await generateCase(caseInfo)
-      if (result) saveFile(result.pdf, result.filename)
+    return runDownload(async (version) => {
+      const result = await generateCase(caseInfo, version)
+      if (result) saveFile(result.pdf, result.filename, version)
     })
   }
 
-  // One ZIP of every case's PDF, a folder per court; browsers block or drop many separate downloads in a row
+  // One ZIP of every case's PDF, a folder per court; browsers block or drop many separate downloads in a row.
   function downloadAll(selectedCases) {
-    return runDownload(async () => {
+    return runDownload(async (version) => {
       const zip = new JSZip()
       const used = new Set()
       for (const caseInfo of selectedCases) {
-        const result = await generateCase(caseInfo)
+        const result = await generateCase(caseInfo, version)
         if (result) {
+          const bytes = await result.pdf.arrayBuffer()
+          assertSessionVersion(version)
           const path = `${ZIP_FOLDERS[caseInfo.courtForm]}/${result.filename}`
-          zip.file(uniqueFilename(path, used), result.pdf)
+          zip.file(uniqueFilename(path, used), bytes)
         }
       }
       if (used.size === 0) return
+      assertSessionVersion(version)
       const content = await zip.generateAsync({ type: 'uint8array' })
+      assertSessionVersion(version)
       saveFile(new Blob([content], { type: 'application/zip' }),
-        `sealing-expungement-applications-${toFilenamePart(client.fullName ?? '')}.zip`)
+        `sealing-expungement-applications-${toFilenamePart(client.fullName ?? '')}.zip`, version)
     })
   }
 
