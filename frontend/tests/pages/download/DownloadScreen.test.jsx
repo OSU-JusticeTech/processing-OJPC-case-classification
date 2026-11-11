@@ -1,3 +1,10 @@
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'

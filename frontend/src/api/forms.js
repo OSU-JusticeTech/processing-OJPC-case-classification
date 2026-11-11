@@ -1,3 +1,4 @@
+import { authorizedFetch } from './auth.js'
 import { cleanLines } from '../pages/client-info/clientInfo.js'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
@@ -20,7 +21,7 @@ export async function generatePdf(courtForm, client, form) {
   }
   let response
   try {
-    response = await fetch(`${API_URL}/api/forms`, {
+    response = await authorizedFetch('submission', `${API_URL}/api/forms`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ courtForm, client: reviewedClient, form: trimFields(form) }),

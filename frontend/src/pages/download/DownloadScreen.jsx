@@ -1,3 +1,4 @@
+import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
@@ -70,6 +71,7 @@ export default function DownloadScreen() {
   }
 
   async function downloadCase(caseInfo) {
+    const version = sessionVersion()
     const isCommonPleas = caseInfo.courtForm === 'COMMON_PLEAS'
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
@@ -81,7 +83,7 @@ export default function DownloadScreen() {
     setDownloadingId(caseInfo.id)
     try {
       const pdf = await generatePdf(caseInfo.courtForm, client, form)
-      const url = URL.createObjectURL(pdf)
+      const url = createSessionObjectUrl(pdf, version)
       const link = document.createElement('a')
       link.href = url
       const caseNumber = (form.caseNumber || caseInfo.caseNumber).replace(/[^a-zA-Z0-9_-]/g, '-')
@@ -89,7 +91,7 @@ export default function DownloadScreen() {
       document.body.append(link)
       link.click()
       link.remove()
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+      window.setTimeout(() => revokeSessionObjectUrl(url), 1000)
     } catch (error) {
       const courtName = isCommonPleas ? 'Common Pleas' : 'Municipal Court'
       setDownloadErrors((errors) => [...errors,
@@ -101,11 +103,13 @@ export default function DownloadScreen() {
   }
 
   async function downloadCases(selectedCases) {
+    const version = sessionVersion()
     if (downloadInProgress.current) return
     downloadInProgress.current = true
     setDownloadErrors([])
     try {
       for (const caseInfo of selectedCases) {
+        if (version !== sessionVersion()) break
         await downloadCase(caseInfo)
       }
     } finally {

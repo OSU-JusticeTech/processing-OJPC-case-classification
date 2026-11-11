@@ -1,3 +1,10 @@
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
@@ -204,7 +211,7 @@ describe('LawRulesScreen', () => {
       screen.queryByRole('button', { name: /discard draft/i }),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: /export seed file/i }),
+      screen.queryByRole('button', { name: /export seed file/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -428,17 +435,19 @@ describe('LawRulesScreen', () => {
     })
   })
 
-  it('points the export at the ruleset on screen', async () => {
+  it('fetches the seed export through the API before downloading', async () => {
     mockApi()
     renderScreen()
-
-    const link = await waitFor(() =>
-      screen.getByRole('link', { name: /export seed file/i }),
-    )
-    expect(link).toHaveAttribute(
-      'href',
-      '/api/processing/rulesets/2026-01/export',
-    )
-    expect(link).toHaveAttribute('download')
+    const button = await screen.findByRole('button', { name: /export seed file/i })
+    const blob = new Blob(['{"synthetic":true}'], { type: 'application/json' })
+    globalThis.fetch.mockResolvedValueOnce({ ok: true, blob: async () => blob })
+    URL.createObjectURL = vi.fn(() => 'blob:seed-export')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await userEvent.click(button)
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/processing/rulesets/2026-01/export')
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(click).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:seed-export')
   })
 })

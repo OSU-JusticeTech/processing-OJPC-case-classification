@@ -5,7 +5,8 @@ install and run story; this file covers the frontend specifically.
 
 ## Overview
 
-After login (bypassed for the MVP), users land on **Case Search** (`/processing`).
+After Microsoft sign-in and API authorization, users return to the requested screen
+(default **Case Search**, `/processing`).
 The shared nav reaches every screen:
 
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
@@ -18,6 +19,9 @@ API calls go through the Vite proxy:
 - every other `/api/*` → Submission Spring Boot on `:8080` (`POST /api/upload`)
 
 Leave `VITE_API_URL` unset so calls use relative paths and go through the proxy.
+Both backend environment examples permit the exact development origin
+`http://localhost:5173` for CORS; the Vite server uses strict port 5173 because
+registered redirect URLs must match exactly.
 
 This frontend is primarily responsible for MR-07, MR-09, MR-10, MR-11, and MR-17,
 and shares MR-08, MR-12 through MR-15 with the backend — see
@@ -35,6 +39,7 @@ and shares MR-08, MR-12 through MR-15 with the backend — see
 
 ```bash
 npm install
+cp .env.example .env         # fill public Entra IDs/URLs before sign-in
 npm run dev                 # Vite UI on http://localhost:5173
 npm run dev:processing-api  # Processing FastAPI on :8000 (scripts/run-processing-api.js)
 npm run dev:backend         # Submission Spring Boot on :8080 (needs Java 25)
@@ -50,13 +55,16 @@ npm run coverage
 
 `vite --mode mock` makes the upload page return the synthetic
 `src/api/mocks/uploadMock.js` response instead of calling the Submission API —
-handy for UI work without Java installed.
+useful for synthetic UI fixtures. It still requires Microsoft sign-in and a
+successful Submission API authorization check; mock mode never bypasses access control.
 
 ## Screens
 
 | Route | Folder | Notes |
 |---|---|---|
-| `/login` | `pages/auth/` | Sign In skips the credential check (`TODO(auth)` in `LoginScreen.jsx`) |
+| `/login` | `pages/auth/` | Public Microsoft sign-in; no password collection |
+| `/auth/callback` | `pages/auth/` | Public MSAL redirect callback; hidden iframe renewal uses the MSAL bridge |
+| `/access-restricted` | `pages/auth/` | Public explanation and sign-out for an unapproved account |
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
@@ -68,12 +76,63 @@ handy for UI work without Java installed.
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
 
+## Microsoft authentication
+
+Follow [the shared Entra setup guide](../docs/authentication.md) for the three app
+registrations, tenant verification, administrator consent, and approved-user enrollment.
+Copy `.env.example` to `.env`; frontend values are public build-time configuration.
+The server-side approved-user list is never bundled into the SPA. Rebuild when
+frontend configuration changes. A missing or invalid tenant, SPA client ID, API
+scope, or redirect URL disables sign-in. Both API scopes must be configured even
+when running only one backend locally.
+
+`@azure/msal-browser` uses organizational accounts and the authorization-code/PKCE
+flow with redirect interaction. `AuthProvider` initializes MSAL and completes its
+redirect once. `/auth/callback` must be served by the same SPA in development and
+production; the production server must rewrite application routes to `index.html`.
+`main.jsx`/`pages/auth/bootstrap.js` use the maintained MSAL redirect bridge **only**
+inside a hidden callback iframe, without mounting protected application pages.
+Top-level redirects use `handleRedirectPromise`. Host the Vite build's bridge
+chunk alongside its other assets; any CSP must permit Microsoft's sign-in/token
+endpoints and the same-origin callback iframe needed by MSAL.
+
+`RequireAuth` waits for the relevant backend's `/auth/me` authorization before
+mounting a protected route. Processing pages check `/api/processing/auth/me`;
+Submission pages check `/api/auth/me`. Thus either team's development command can
+run independently. API authorization uses validated stable `tid`/`oid` identity;
+username/email is display text only. The APIs remain the security boundary even
+if browser state is modified.
+
+Every client-data request uses `authorizedFetch(service, ...)`. It asks MSAL for
+that service's **access token**, restricts where the bearer header may be sent,
+omits cookies, disallows fetch redirects, and bypasses HTTP caches. Law-rule seed
+exports also use authenticated fetches before downloading. No ID token or Graph
+token is substituted. A missing/expired session leads to explicit sign-in; an API
+403 leads to Access restricted. Token renewal never starts an interactive redirect
+in the background. Microsoft cancellation/failure and API unavailability offer
+explicit retry without redirect loops.
+
+Sign out immediately clears both workflows' React state, selected uploads, form
+drafts, cached documents, and tracked blob URLs. Outstanding requests and body
+reads are invalidated so late responses cannot restore client data. MSAL clears
+the entire SPA token/account cache and performs Microsoft's logout redirect to
+`/login`; no unrelated browser storage is cleared. An opaque logout notification
+coordinates other tabs. Tabs returning from Microsoft compare the notification
+against their pre-login value; restored back/forward-cache pages clear their local
+session. If Microsoft logout fails, the app remains locally signed out and says so.
+Previously downloaded files and durable Processing database records are retained;
+logout does not instantly revoke previously issued access tokens.
+
 ## Testing
 
 Tests use **Vitest** (shares `vite.config.js`), **React Testing Library** +
 **user-event**, and **jsdom**. Test files live in `tests/`, mirroring `src/`:
 
-- `tests/api/` — unit tests for the response mapping in `src/api/` (`fetch` is mocked)
+- `tests/authentication.test.jsx` — real guards/transport with synthetic MSAL and API fixtures:
+  approved OJPC/OSU identities, restricted/missing sessions, direct routes, token
+  separation, expiry, failed configuration, logout races and cross-tab cleanup
+- `tests/pages/auth/` — sign-in/callback screens, provider and iframe bridge
+- `tests/api/` — unit tests for response mapping (`authorizedFetch` delegates to mocked `fetch` only inside these tests)
 - `tests/pages/<page>/` — component and page-level tests
 - `tests/shared/` — shared nav
 - `tests/fixtures.js` — synthetic upload responses and helpers; `tests/setup.js` — global setup
@@ -93,7 +152,7 @@ frontend/
     main.jsx                  entry point
     App.jsx                   routes + AuthProvider + WorkflowProvider
     api/                      all backend calls — components never call fetch() directly
-      auth.js                 login() stub (not called while login is bypassed)
+      auth.js                 MSAL session, per-API tokens, approved-user checks, logout
       processing.js           Case Search: search, lookup, documents, validate, eligibility, export
       laws.js                 Law Rules: rulesets and draft edits
       upload.js               uploadSpreadsheet() — POST /api/upload, maps the response for the UI
@@ -129,8 +188,6 @@ de-identified data only for development and testing.
 
 ## Not Yet Built
 
-- Real authentication — Sign In skips the credential check (`TODO(auth)`); `src/api/auth.js`
-  has the `fetch()` ready for a backend `POST /api/auth/login`
 - Applications "Next" gating on every form being complete (TODO in `ApplicationsScreen.jsx`)
 - Persisting wizard state across refreshes
 - Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)
