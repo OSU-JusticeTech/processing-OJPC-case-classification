@@ -1,11 +1,10 @@
-import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useEffect, useMemo, useState } from 'react'
 import {
   createDraft,
   discardDraft,
   fetchRuleset,
   listRulesets,
-  downloadSeedFile,
+  seedFileUrl,
   setOffenseDegree,
   setOffenseFlag,
   setWaitingPeriod,
@@ -144,27 +143,6 @@ export default function LawRulesScreen() {
     }
   }
 
-  async function handleExport() {
-    const session = sessionVersion()
-    setBusy(true)
-    setError(null)
-    try {
-      const blob = await downloadSeedFile(version)
-      const url = createSessionObjectUrl(blob, session)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `ruleset-${version.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`
-      document.body.append(link)
-      link.click()
-      link.remove()
-      revokeSessionObjectUrl(url)
-    } catch (err) {
-      setError(err.message || 'Could not export the seed file.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   async function handleDiscard() {
     setBusy(true)
     setError(null)
@@ -237,14 +215,13 @@ export default function LawRulesScreen() {
                 </button>
                 {editable && (
                   <>
-                    <button
-                      type="button"
+                    <a
                       className="button-secondary laws-download"
-                      onClick={handleExport}
-                      disabled={busy}
+                      href={seedFileUrl(version)}
+                      download
                     >
                       Export seed file
-                    </button>
+                    </a>
                     <button
                       type="button"
                       className="button-secondary"

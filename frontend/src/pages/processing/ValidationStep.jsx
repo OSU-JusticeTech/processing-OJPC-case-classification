@@ -1,4 +1,3 @@
-import { sessionVersion, assertSessionVersion } from '../../state/sessionData.js'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import {
   fetchCourtDocumentBlob,
@@ -222,7 +221,6 @@ export default function ValidationStep({
   }
 
   async function openDocument(doc) {
-    const version = sessionVersion()
     if (!doc.available) {
       setDocError(doc.unavailable_reason || 'Document is not available.')
       return
@@ -239,7 +237,7 @@ export default function ValidationStep({
     setDocLoading(true)
     try {
       const { blob, contentType } = await fetchCourtDocumentBlob(doc.doc_id)
-      const url = putCachedDocument(doc.doc_id, blob, contentType, version)
+      const url = putCachedDocument(doc.doc_id, blob, contentType)
       setDocUrl(url)
     } catch (err) {
       setDocError(err.message || 'Could not open that document.')
@@ -256,11 +254,8 @@ export default function ValidationStep({
     setDocError(null)
   }
 
-  const [documentSession] = useState(sessionVersion)
-
   function openDocumentInNewTab() {
     if (!docUrl) return
-    assertSessionVersion(documentSession)
     window.open(docUrl, '_blank', 'noopener,noreferrer')
   }
 

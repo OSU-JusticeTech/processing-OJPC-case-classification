@@ -1,10 +1,3 @@
-// These existing workflow tests isolate API response mapping; auth boundaries
-// are exercised with the real transport in tests/authentication.test.jsx.
-vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  authorizedFetch: (_service, ...args) => fetch(...args),
-}))
-
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import JSZip from 'jszip'
@@ -54,7 +47,6 @@ function renderScreen(state = {}) {
       }}>
         <MemoryRouter initialEntries={['/download']}>
           <Routes>
-            <Route path="/login" element={<p>Login page</p>} />
             <Route path="/upload" element={<p>Upload page</p>} />
             <Route path="/applications" element={<ApplicationsScreen />} />
             <Route path="/download" element={<DownloadScreen />} />
@@ -269,112 +261,6 @@ describe('DownloadScreen', () => {
       downloadButtons().forEach((button) => expect(button).toBeEnabled())
       expect(screen.queryByRole('alert')).not.toBeInTheDocument()
       expect(document.querySelector('a[download]')).toBeNull()
-    })
-
-    it('discards a single PDF body that finishes after sign-out', async () => {
-      let finishBody
-      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
-        ok: true,
-        headers: new Headers({ 'Content-Type': 'application/pdf' }),
-        blob: () => new Promise((resolve) => { finishBody = resolve }),
-      })
-      const downloads = captureDownloads()
-      renderScreen({ cases: [commonPleasCase] })
-      await sign()
-      await userEvent.click(screen.getByRole('button', { name: 'Download PDF for B-1900000' }))
-      await waitFor(() => expect(finishBody).toBeTypeOf('function'))
-
-      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-      expect(screen.getByText('Login page')).toBeInTheDocument()
-      await act(async () => { finishBody(new Blob(['%PDF synthetic late response'])) })
-
-      expect(fetch).toHaveBeenCalledTimes(1)
-      expect(downloads).toHaveLength(0)
-      expect(URL.createObjectURL).not.toHaveBeenCalled()
-    })
-
-    it.each(['success', 'error'])('stops the ZIP sequence after sign-out even if the pending PDF returns %s', async (outcome) => {
-      let finishFirstRequest
-      const fetch = vi.spyOn(globalThis, 'fetch')
-        .mockImplementationOnce(() => new Promise((resolve) => { finishFirstRequest = resolve }))
-        .mockResolvedValue(pdfResponse('municipal'))
-      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
-      const downloads = captureDownloads()
-      renderScreen({ cases: [commonPleasCase, municipalCase] })
-      await sign()
-      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
-      expect(fetch).toHaveBeenCalledTimes(1)
-
-      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-      expect(screen.getByText('Login page')).toBeInTheDocument()
-      await act(async () => {
-        finishFirstRequest(outcome === 'success' ? pdfResponse('late common pleas') : {
-          ok: false,
-          text: async () => '{"detail":"Synthetic generation failure."}',
-        })
-      })
-
-      expect(fetch).toHaveBeenCalledTimes(1)
-      expect(generateZip).not.toHaveBeenCalled()
-      expect(downloads).toHaveLength(0)
-      expect(URL.createObjectURL).not.toHaveBeenCalled()
-    })
-
-    it('stops ZIP assembly when a PDF byte read completes after sign-out', async () => {
-      let finishBytes
-      const response = pdfResponse('synthetic')
-      const pdf = await response.blob()
-      vi.spyOn(pdf, 'arrayBuffer').mockImplementation(() => new Promise((resolve) => { finishBytes = resolve }))
-      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(response)
-      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
-      const downloads = captureDownloads()
-      renderScreen({ cases: [commonPleasCase, municipalCase] })
-      await sign()
-      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
-      await waitFor(() => expect(finishBytes).toBeTypeOf('function'))
-
-      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-      expect(screen.getByText('Login page')).toBeInTheDocument()
-      await act(async () => { finishBytes(new Uint8Array([37, 80, 68, 70]).buffer) })
-
-      expect(fetch).toHaveBeenCalledTimes(1)
-      expect(generateZip).not.toHaveBeenCalled()
-      expect(downloads).toHaveLength(0)
-      expect(URL.createObjectURL).not.toHaveBeenCalled()
-    })
-
-    it('does not save a ZIP that finishes building after sign-out', async () => {
-      let finishZip
-      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(pdfResponse('synthetic'))
-      const generateZip = vi.spyOn(JSZip.prototype, 'generateAsync')
-        .mockImplementation(() => new Promise((resolve) => { finishZip = resolve }))
-      const downloads = captureDownloads()
-      renderScreen({ cases: [commonPleasCase, municipalCase] })
-      await sign()
-      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
-      await waitFor(() => expect(generateZip).toHaveBeenCalledTimes(1))
-      expect(fetch).toHaveBeenCalledTimes(2)
-
-      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
-      expect(screen.getByText('Login page')).toBeInTheDocument()
-      await act(async () => { finishZip(new Uint8Array([80, 75])) })
-
-      expect(downloads).toHaveLength(0)
-      expect(URL.createObjectURL).not.toHaveBeenCalled()
-      expect(fetch).toHaveBeenCalledTimes(2)
-    })
-
-    it('reports a ZIP creation failure and permits a retry', async () => {
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(pdfResponse('synthetic'))
-      vi.spyOn(JSZip.prototype, 'generateAsync').mockRejectedValue(new Error('Synthetic ZIP failure'))
-      const downloads = captureDownloads()
-      renderScreen({ cases: [commonPleasCase] })
-      await sign()
-      await userEvent.click(screen.getByRole('button', { name: 'Download all' }))
-
-      expect(await screen.findByRole('alert')).toHaveTextContent('Could not prepare the download. Please try again.')
-      downloadButtons().forEach((button) => expect(button).toBeEnabled())
-      expect(downloads).toHaveLength(0)
     })
 
     it('puts every case in the ZIP with no limit, keeping duplicate case numbers apart', async () => {

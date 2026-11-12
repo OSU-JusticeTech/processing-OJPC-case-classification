@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
@@ -28,7 +28,6 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from db.connection import DEFAULT_DB_PATH  # noqa: E402
-from api_auth import EntraAuthenticationMiddleware, cors_origins  # noqa: E402
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client  # noqa: E402
 from eligibility import rules_admin  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
@@ -99,19 +98,17 @@ app = FastAPI(
     title="OJPC Processing API",
     description="Case search, storage, and retrieval for the Processing team UI.",
     lifespan=lifespan,
-    docs_url=None,
-    redoc_url=None,
-    openapi_url=None,
 )
 
-app.add_middleware(EntraAuthenticationMiddleware)
-# CORS wraps authentication so permitted preflight requests need no token.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=cors_origins(),
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -360,11 +357,6 @@ def _insert_fact(
 @app.get("/api/processing/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
-
-
-@app.get("/api/processing/auth/me")
-def current_user(request: Request) -> dict[str, str]:
-    return request.state.principal
 
 
 @app.get("/api/processing/cases")

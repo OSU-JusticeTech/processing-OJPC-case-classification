@@ -1,44 +1,75 @@
-import { Navigate, useLocation } from 'react-router-dom'
-import { safeReturnTo } from '../../api/auth.js'
+import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext.jsx'
 import './LoginScreen.css'
 
 export default function LoginScreen() {
-  const { status, isAuthenticating, authError, login, client } = useAuth()
-  const location = useLocation()
-  const target = safeReturnTo(location.state?.returnTo || client.returnTo())
-  if (status === 'restricted') return <Navigate to="/access-restricted" replace />
-  if (status === 'signedIn') return <Navigate to={target} replace />
-  const pending = status === 'initializing' || isAuthenticating
-  return <div className="login-page"><div className="login-card">
-    <div className="login-brand"><div className="login-logo" aria-hidden="true" />
-      <h1>OJPC</h1><p className="login-subtitle">Application Prep Tool</p>
-    </div>
-    <div className="login-form">
-      <p>Use your approved OJPC or OSU organizational account.</p>
-      {authError && <p className="login-error" role="alert">{authError}</p>}
-      <button type="button" disabled={pending || status === 'configurationError'} onClick={() => login(target)}>
-        {pending ? 'Signing in…' : 'Sign in with Microsoft'}
-      </button>
-    </div>
-    <p className="login-footer">Access is restricted to approved @ohiojpc.org staff and @osu.edu project developers. Contact your administrator to request access.</p>
-  </div></div>
-}
+  const { isAuthenticating, authError } = useAuth()
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
 
-export function AuthCallback() {
-  const { status, client } = useAuth()
-  if (status === 'initializing') return <p role="status">Completing Microsoft sign-in…</p>
-  if (status === 'restricted') return <Navigate to="/access-restricted" replace />
-  return <Navigate to={status === 'signedIn' ? client.returnTo() : '/login'} replace />
-}
+  function handleSubmit(e) {
+    e.preventDefault()
+    // TODO(auth): login is bypassed for the MVP. To restore it, pull `login`
+    // from useAuth(), make this async, and add:
+    //   try { await login(email, password) } catch { return }
+    // Case Search is the landing page; Upload / form-fill stay on the shared nav.
+    // After login, Processing/Classification is the landing page; Upload remains
+    // available from the app nav for the Submission workflow.
+    navigate('/processing')
+  }
 
-export function AccessRestricted() {
-  const { logout } = useAuth()
-  return <div className="login-page"><main className="login-card">
-    <h1>Access restricted</h1>
-    <p>This account is not approved for this application. Only enrolled OJPC staff and OSU project developers may access client information.</p>
-    <p>Contact your project administrator to verify your organization and request enrollment.</p>
-    <button onClick={() => logout()}>Sign out of Microsoft</button>
-    <p>Sign out to return to login and choose a different account.</p>
-  </main></div>
+  return (
+    <div className="login-page">
+      <div className="login-card">
+        <div className="login-brand">
+          <div className="login-logo" aria-hidden="true" />
+          <h1>OJPC</h1>
+          <p className="login-subtitle">Application Prep Tool</p>
+        </div>
+
+        <form onSubmit={handleSubmit} className="login-form" noValidate>
+          <label htmlFor="email">OJPC Email</label>
+          <input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="jessica.r@ohiojpc.org"
+            autoComplete="username"
+          />
+
+          <label htmlFor="password">Password</label>
+          <input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete="current-password"
+          />
+
+          <a
+            href="#"
+            className="login-forgot"
+            onClick={(e) => e.preventDefault()}
+          >
+            Forgot password?
+          </a>
+
+          {authError && <p className="login-error">{authError}</p>}
+
+          <button type="submit" disabled={isAuthenticating}>
+            {isAuthenticating ? 'Signing In…' : 'Sign In'}
+          </button>
+        </form>
+
+        <p className="login-footer">
+          Access is restricted to authorized OJPC accounts.
+          <br />
+          Contact your administrator if you need access.
+        </p>
+      </div>
+    </div>
+  )
 }
