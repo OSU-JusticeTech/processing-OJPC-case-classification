@@ -12,8 +12,6 @@ import sys
 from pathlib import Path
 
 import pytest
-
-pytestmark = pytest.mark.usefixtures("authorized_processing_api")
 from fastapi.testclient import TestClient
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src"

@@ -2,47 +2,48 @@ import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
-import LoginScreen, { AuthCallback, AccessRestricted } from '../../../src/pages/auth/LoginScreen.jsx'
-import { testAuth, authEnv } from '../../authFixtures.js'
+import LoginScreen from '../../../src/pages/auth/LoginScreen.jsx'
 
-function renderLogin(fixture = testAuth({ account: null }), path = '/login') {
-  render(<AuthProvider client={fixture.client}><MemoryRouter initialEntries={[path]}><Routes>
-    <Route path="/login" element={<LoginScreen />} />
-    <Route path="/auth/callback" element={<AuthCallback />} />
-    <Route path="/access-restricted" element={<AccessRestricted />} />
-    <Route path="/processing" element={<p>Case Search page</p>} />
-  </Routes></MemoryRouter></AuthProvider>)
-  return fixture
+function renderLogin() {
+  render(
+    <AuthProvider>
+      <MemoryRouter initialEntries={['/login']}>
+        <Routes>
+          <Route path="/login" element={<LoginScreen />} />
+          <Route path="/processing" element={<p>Case Search page</p>} />
+          <Route path="/upload" element={<p>Upload page</p>} />
+        </Routes>
+      </MemoryRouter>
+    </AuthProvider>,
+  )
 }
 
-describe('Microsoft login', () => {
-  it('replaces password collection with one Microsoft button', async () => {
-    const { msal } = renderLogin()
-    const button = await screen.findByRole('button', { name: 'Sign in with Microsoft' })
-    expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
-    expect(document.querySelector('input')).toBeNull()
-    await userEvent.click(button)
-    expect(msal.loginRedirect).toHaveBeenCalledWith({ scopes: [authEnv.VITE_PROCESSING_API_SCOPE], prompt: 'select_account' })
-    expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled()
+describe('LoginScreen', () => {
+  it('renders the email and password fields', () => {
+    renderLogin()
+
+    expect(screen.getByLabelText('OJPC Email')).toBeInTheDocument()
+    expect(screen.getByLabelText('Password')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sign In' })).toBeEnabled()
   })
 
-  it.each(['user_cancelled', 'access_denied'])('allows retry when Microsoft returns %s', async (errorCode) => {
-    renderLogin(testAuth({ account: null, msalOptions: { loginRedirect: vi.fn().mockRejectedValue({ errorCode }) } }))
-    await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('cancelled')
-    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeEnabled()
+  it('keeps what the user types', async () => {
+    renderLogin()
+
+    await userEvent.type(screen.getByLabelText('OJPC Email'), 'staff@example.org')
+    await userEvent.type(screen.getByLabelText('Password'), 'secret')
+
+    expect(screen.getByLabelText('OJPC Email')).toHaveValue('staff@example.org')
+    expect(screen.getByLabelText('Password')).toHaveValue('secret')
   })
 
-  it('does not automatically retry an authentication callback failure', async () => {
-    const { msal } = renderLogin(testAuth({ account: null, msalOptions: { handleRedirectPromise: vi.fn().mockRejectedValue(new Error('provider error')) } }), '/auth/callback')
-    expect(await screen.findByRole('alert')).toHaveTextContent('Microsoft sign-in failed')
-    expect(msal.loginRedirect).not.toHaveBeenCalled()
-  })
+  // Login is bypassed for the MVP (see TODO(auth) in LoginScreen.jsx).
+  // Update this test when the real credential check is restored.
+  it('goes to Case Search on sign in', async () => {
+    renderLogin()
 
-  it('fails closed with missing frontend configuration', async () => {
-    const { createMsal } = renderLogin(testAuth({ env: {} }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('not configured')
-    expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeDisabled()
-    expect(createMsal).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Sign In' }))
+
+    expect(screen.getByText('Case Search page')).toBeInTheDocument()
   })
 })

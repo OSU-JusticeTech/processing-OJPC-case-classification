@@ -1,10 +1,3 @@
-// These existing workflow tests isolate API response mapping; auth boundaries
-// are exercised with the real transport in tests/authentication.test.jsx.
-vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  authorizedFetch: (_service, ...args) => fetch(...args),
-}))
-
 import { render, screen } from '@testing-library/react'
 import { vi } from 'vitest'
 import ValidationStep from '../../../src/pages/processing/ValidationStep.jsx'
