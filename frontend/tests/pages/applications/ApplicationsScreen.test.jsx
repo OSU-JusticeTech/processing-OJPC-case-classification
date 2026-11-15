@@ -144,10 +144,12 @@ describe('ApplicationsScreen', () => {
       expect(screen.queryByText('Email')).not.toBeInTheDocument()
     })
 
-    it('is green when no client information is missing', () => {
+    it('keeps the tab neutral when no client information is missing', () => {
       renderScreen()
 
-      expect(screen.getByRole('tab', { name: /Formatted Client Info/ })).toHaveClass('is-complete')
+      const tab = screen.getByRole('tab', { name: /Formatted Client Info/ })
+      expect(tab).not.toHaveClass('is-complete')
+      expect(tab).not.toHaveClass('has-missing')
       expect(screen.queryByText('Missing')).not.toBeInTheDocument()
     })
 
