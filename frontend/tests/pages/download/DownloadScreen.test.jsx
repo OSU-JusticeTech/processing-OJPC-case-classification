@@ -297,15 +297,15 @@ describe('DownloadScreen', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Case B-1900000: Complete the required fields.')
     })
 
-    it('warns about missing info in amber but still allows downloads', async () => {
+    it('does not show missing-info warnings here and still allows downloads', async () => {
       renderScreen({ cases: [commonPleasCase, uiCase({ ...municipalCase, charges: [], degrees: [] })] })
 
-      expect(screen.getByText(/1 application has missing info/)).toHaveTextContent('1 application has missing info.')
+      expect(screen.queryByText(/missing info/i)).not.toBeInTheDocument()
       await sign()
       downloadButtons().forEach((button) => expect(button).toBeEnabled())
     })
 
-    it('shows no missing-info note when everything is filled', () => {
+    it('does not show a missing-info note when everything is filled', () => {
       renderScreen({ cases: [commonPleasCase, municipalCase] })
 
       expect(screen.queryByText(/missing info/)).not.toBeInTheDocument()

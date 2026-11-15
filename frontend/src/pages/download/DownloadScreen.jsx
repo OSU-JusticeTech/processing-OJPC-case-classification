@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import JSZip from 'jszip'
 import AppNav from '../../shared/AppNav.jsx'
-import { COURTS, FORM_TITLES, missingByCase, prefillForms } from '../applications/ApplicationsScreen.jsx'
+import { COURTS, FORM_TITLES } from '../applications/ApplicationsScreen.jsx'
 import { commonPleasFormFromCase } from '../applications/CommonPleasForm.jsx'
 import { municipalFormFromCase } from '../applications/MunicipalForm.jsx'
 import { formatDate } from '../upload/ExtractedInfo.jsx'
@@ -79,8 +79,6 @@ export default function DownloadScreen() {
     (court) => FORM_TITLES[court.courtForm] && cases.some((c) => c.courtForm === court.courtForm),
   )
   const filled = attorneyName.trim() !== '' && signedDate !== ''
-  const incomplete = missingByCase(cases, workflow.forms ?? prefillForms(cases, client), client)
-    .filter((item) => item.missing > 0).length
 
   // Pass the data back so Review & Edit keeps the edits. The forms can change there, so
   // only the name and date are kept and the attorney signs again on returning.
@@ -108,7 +106,7 @@ export default function DownloadScreen() {
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
           ...commonPleasFormFromCase(caseInfo),
-          reasons: client.primaryReason ? [client.primaryReason] : [],
+          reasons: [...(client.reasons ?? [])],
           otherReason: client.otherReasonExplanation ?? '',
         }
       : municipalFormFromCase(caseInfo))
@@ -254,11 +252,6 @@ export default function DownloadScreen() {
             Download all
           </button>
         </div>
-        {incomplete > 0 && (
-          <p className="missing-note">
-            {incomplete === 1 ? '1 application has' : `${incomplete} applications have`} missing info.
-          </p>
-        )}
         {downloadErrors.length > 0 && (
           <div className="required-missing" role="alert">
             {downloadErrors.map((error, index) => <p key={index}>{error}</p>)}

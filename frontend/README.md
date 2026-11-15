@@ -61,7 +61,7 @@ handy for UI work without Java installed.
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
-| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
+| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
 | `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 

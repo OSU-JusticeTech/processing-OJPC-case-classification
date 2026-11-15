@@ -56,7 +56,7 @@ export function prefillForms(cases, client) {
     cases.filter((c) => FORMS[c.courtForm]).map((c) => {
       const form = FORMS[c.courtForm].fromCase(c)
       if (c.courtForm === 'COMMON_PLEAS') {
-        form.reasons = client.primaryReason ? [client.primaryReason] : []
+        form.reasons = [...(client.reasons ?? [])]
         form.otherReason = client.otherReasonExplanation ?? ''
       }
       return [c.id, form]
@@ -167,6 +167,7 @@ export default function ApplicationsScreen() {
             name="Formatted Client Information"
             missing={missingClientLabels(clientLines)}
             showCount={false}
+            statusColor={false}
             selected={activeTab === CLIENT_TAB}
             onClick={() => setActiveTab(CLIENT_TAB)}
           />
@@ -228,14 +229,14 @@ export default function ApplicationsScreen() {
 
 // Green when complete, amber with a count when fields are missing; hovering names them.
 // A case with no court form has no status.
-function StatusTab({ label, name, missing, selected, onClick, showCount = true }) {
+function StatusTab({ label, name, missing, selected, onClick, showCount = true, statusColor = true }) {
   const status = missing === null ? '' : missing.length === 0 ? ', complete' : `, ${missing.length} missing`
   const hint = missing === null ? undefined : missing.length === 0 ? 'Complete' : `Missing: ${missing.join(', ')}`
   return (
     <button
       type="button"
       role="tab"
-      className={['application-tab', missing !== null && tabStatus(missing.length)]
+      className={['application-tab', statusColor && missing !== null && tabStatus(missing.length)]
         .filter(Boolean).join(' ')}
       aria-selected={selected}
       aria-label={`${name}${status}`}

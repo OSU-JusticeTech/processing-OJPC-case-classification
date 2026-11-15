@@ -2,21 +2,41 @@ import { useEffect, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
-import { fullNameFromParts, validateClientInfo } from './clientInfo.js'
+import {
+  formatFutureAddress,
+  formatPhoneNumber,
+  formatSsn,
+  fullNameFromParts,
+  maskSsn,
+  missingClientInfoFields,
+  REASONS,
+  US_STATES,
+  validateClientInfo,
+} from './clientInfo.js'
 import './ClientInfoScreen.css'
 
-const REASONS = [
-  ['EMPLOYMENT', 'Employment'],
-  ['HOUSING', 'Housing'],
-  ['EDUCATION', 'Education'],
-  ['OTHER', 'Other'],
-]
+const FORMAT_WARNING_LABELS = {
+  dateOfBirth: 'Date of birth',
+  ssn: 'Social Security number',
+  phoneNumber: 'Phone number',
+  email: 'Email address',
+  street: 'Street address',
+  city: 'City',
+  state: 'State',
+  zipCode: 'ZIP code',
+  futureStreet: 'New street address',
+  futureCity: 'New city',
+  futureState: 'New state',
+  futureZipCode: 'New ZIP code',
+}
 
 export default function ClientInfoScreen() {
   const { workflow, setWorkflow } = useWorkflow()
   const navigate = useNavigate()
   const client = workflow.client
-  const [submitAttempted, setSubmitAttempted] = useState(false)
+  const [confirmMissingOpen, setConfirmMissingOpen] = useState(false)
+  const [ssnRevealed, setSsnRevealed] = useState(false)
+  const [ssnEditing, setSsnEditing] = useState(false)
 
   useEffect(() => {
     if (!client) return undefined
@@ -32,7 +52,15 @@ export default function ClientInfoScreen() {
     return <Navigate to="/upload" replace />
   }
 
-  const errors = submitAttempted ? validateClientInfo(client) : {}
+  const errors = validateClientInfo(client)
+  const missingFields = missingClientInfoFields(client)
+  const formattingWarnings = Object.entries(errors).map(([field, message]) => ({
+    field,
+    label: FORMAT_WARNING_LABELS[field],
+    message,
+  }))
+  const missingFieldSet = new Set(missingFields.map(({ field }) => field))
+  const reasons = client.reasons ?? []
   const errorAttributes = (field) => ({
     'aria-invalid': Boolean(errors[field]),
     'aria-describedby': errors[field] ? `${field}-error` : undefined,
@@ -67,14 +95,30 @@ export default function ClientInfoScreen() {
     }))
   }
 
+  function updateFutureAddress(patch) {
+    const futureAddress = { ...client.address.futureAddress, ...patch }
+    updateAddress({
+      futureAddress,
+      futureAddressNote: formatFutureAddress({ ...client.address, futureAddress }),
+    })
+  }
+
   function handleContinue(event) {
     event.preventDefault()
-    setSubmitAttempted(true)
-    if (Object.keys(validateClientInfo(client)).length > 0) return
+    if (missingFields.length > 0) {
+      setConfirmMissingOpen(true)
+    } else {
+      navigate('/applications')
+    }
+  }
+
+  function continueWithMissingFields() {
+    setConfirmMissingOpen(false)
     navigate('/applications')
   }
 
   const isUnemployed = client.employment.isEmployed === false
+  const ssnValue = ssnRevealed || ssnEditing ? client.ssn : maskSsn(client.ssn)
 
   return (
     <>
@@ -84,19 +128,11 @@ export default function ClientInfoScreen() {
       <h1>Client Information</h1>
 
       <form className="client-info-form" noValidate onSubmit={handleContinue}>
-        {Object.keys(errors).length > 0 && (
-          <div className="banner banner--error validation-summary" role="alert">
-            <p>Review the highlighted fields before continuing:</p>
-            <ul>
-              {Object.values(errors).map((message) => <li key={message}>{message}</li>)}
-            </ul>
-          </div>
-        )}
         <section className="card">
           <h2 className="card-title">Personal Information</h2>
           <div className="client-form-grid">
             <div className="form-field">
-              <label className="field-label" htmlFor="client-first-name">First name</label>
+              <ClientFieldLabel htmlFor="client-first-name" missing={missingFieldSet.has('firstName')}>First name</ClientFieldLabel>
               <input
                 id="client-first-name"
                 autoComplete="given-name"
@@ -104,10 +140,10 @@ export default function ClientInfoScreen() {
                 value={client.firstName}
                 onChange={(event) => updateName('firstName', event.target.value)}
               />
-              <FieldError field="firstName" errors={errors} />
+              <FieldFormatWarning field="firstName" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="client-last-name">Last name</label>
+              <ClientFieldLabel htmlFor="client-last-name" missing={missingFieldSet.has('lastName')}>Last name</ClientFieldLabel>
               <input
                 id="client-last-name"
                 autoComplete="family-name"
@@ -115,10 +151,10 @@ export default function ClientInfoScreen() {
                 value={client.lastName}
                 onChange={(event) => updateName('lastName', event.target.value)}
               />
-              <FieldError field="lastName" errors={errors} />
+              <FieldFormatWarning field="lastName" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="client-dob">Date of birth</label>
+              <ClientFieldLabel htmlFor="client-dob" missing={missingFieldSet.has('dateOfBirth')}>Date of birth</ClientFieldLabel>
               <input
                 id="client-dob"
                 type="date"
@@ -127,37 +163,58 @@ export default function ClientInfoScreen() {
                 value={client.dateOfBirth}
                 onChange={(event) => updateClient({ dateOfBirth: event.target.value })}
               />
-              <FieldError field="dateOfBirth" errors={errors} />
+              <FieldFormatWarning field="dateOfBirth" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="client-ssn">Social Security number</label>
-              <input
-                id="client-ssn"
-                type="text"
-                inputMode="numeric"
-                autoComplete="off"
-                pattern="[0-9]{3}-?[0-9]{2}-?[0-9]{4}"
-                title="Enter 9 digits, with or without hyphens."
-                {...errorAttributes('ssn')}
-                value={client.ssn}
-                onChange={(event) => updateClient({ ssn: event.target.value })}
-              />
-              <FieldError field="ssn" errors={errors} />
+              <ClientFieldLabel htmlFor="client-ssn" missing={missingFieldSet.has('ssn')}>Social Security number</ClientFieldLabel>
+              <div className="ssn-input-group">
+                <input
+                  id="client-ssn"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  pattern="[0-9]{3}-?[0-9]{2}-?[0-9]{4}"
+                  title="Enter 9 digits, with or without hyphens."
+                  {...errorAttributes('ssn')}
+                  value={ssnValue}
+                  onFocus={() => setSsnEditing(true)}
+                  onBlur={() => setSsnEditing(false)}
+                  onChange={(event) => updateClient({ ssn: formatSsn(event.target.value) })}
+                />
+                <button
+                  type="button"
+                  className="ssn-toggle"
+                  aria-controls="client-ssn"
+                  aria-label={ssnRevealed ? 'Hide SSN' : 'Show SSN'}
+                  title={ssnRevealed ? 'Hide SSN' : 'Show SSN'}
+                  onClick={() => {
+                    setSsnRevealed((revealed) => !revealed)
+                    setSsnEditing(false)
+                  }}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {ssnRevealed && <path d="M3 3l18 18" />}
+                  </svg>
+                </button>
+              </div>
+              <FieldFormatWarning field="ssn" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="client-phone">Phone number</label>
+              <ClientFieldLabel htmlFor="client-phone" missing={missingFieldSet.has('phoneNumber')}>Phone number</ClientFieldLabel>
               <input
                 id="client-phone"
                 type="tel"
                 autoComplete="tel"
                 {...errorAttributes('phoneNumber')}
                 value={client.phoneNumber}
-                onChange={(event) => updateClient({ phoneNumber: event.target.value })}
+                onChange={(event) => updateClient({ phoneNumber: formatPhoneNumber(event.target.value) })}
               />
-              <FieldError field="phoneNumber" errors={errors} />
+              <FieldFormatWarning field="phoneNumber" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="client-email">Email address</label>
+              <ClientFieldLabel htmlFor="client-email" missing={missingFieldSet.has('email')}>Email address</ClientFieldLabel>
               <input
                 id="client-email"
                 type="email"
@@ -166,7 +223,7 @@ export default function ClientInfoScreen() {
                 value={client.email}
                 onChange={(event) => updateClient({ email: event.target.value })}
               />
-              <FieldError field="email" errors={errors} />
+              <FieldFormatWarning field="email" errors={errors} />
             </div>
             <div className="form-field form-field--wide">
               <label className="field-label" htmlFor="client-aliases">Aliases and former names</label>
@@ -185,7 +242,7 @@ export default function ClientInfoScreen() {
           <h2 className="card-title">Address</h2>
           <div className="client-form-grid">
             <div className="form-field form-field--wide">
-              <label className="field-label" htmlFor="address-street">Street address</label>
+              <ClientFieldLabel htmlFor="address-street" missing={missingFieldSet.has('street')}>Street address</ClientFieldLabel>
               <input
                 id="address-street"
                 autoComplete="street-address"
@@ -193,10 +250,10 @@ export default function ClientInfoScreen() {
                 value={client.address.street}
                 onChange={(event) => updateAddress({ street: event.target.value })}
               />
-              <FieldError field="street" errors={errors} />
+              <FieldFormatWarning field="street" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="address-city">City</label>
+              <ClientFieldLabel htmlFor="address-city" missing={missingFieldSet.has('city')}>City</ClientFieldLabel>
               <input
                 id="address-city"
                 autoComplete="address-level2"
@@ -204,24 +261,26 @@ export default function ClientInfoScreen() {
                 value={client.address.city}
                 onChange={(event) => updateAddress({ city: event.target.value })}
               />
-              <FieldError field="city" errors={errors} />
+              <FieldFormatWarning field="city" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="address-state">State</label>
-              <input
+              <ClientFieldLabel htmlFor="address-state" missing={missingFieldSet.has('state')}>State</ClientFieldLabel>
+              <select
                 id="address-state"
                 autoComplete="address-level1"
-                maxLength="2"
-                pattern="[A-Za-z]{2}"
-                title="Enter the two-letter state abbreviation."
                 {...errorAttributes('state')}
                 value={client.address.state}
-                onChange={(event) => updateAddress({ state: event.target.value.toUpperCase() })}
-              />
-              <FieldError field="state" errors={errors} />
+                onChange={(event) => updateAddress({ state: event.target.value })}
+              >
+                <option value="">Select a state</option>
+                {US_STATES.map(([code, name]) => (
+                  <option key={code} value={code}>{name}</option>
+                ))}
+              </select>
+              <FieldFormatWarning field="state" errors={errors} />
             </div>
             <div className="form-field">
-              <label className="field-label" htmlFor="address-zip">ZIP code</label>
+              <ClientFieldLabel htmlFor="address-zip" missing={missingFieldSet.has('zipCode')}>ZIP code</ClientFieldLabel>
               <input
                 id="address-zip"
                 autoComplete="postal-code"
@@ -230,7 +289,7 @@ export default function ClientInfoScreen() {
                 value={client.address.zipCode}
                 onChange={(event) => updateAddress({ zipCode: event.target.value })}
               />
-              <FieldError field="zipCode" errors={errors} />
+              <FieldFormatWarning field="zipCode" errors={errors} />
             </div>
             <label className="form-check form-field--wide">
               <input
@@ -241,17 +300,61 @@ export default function ClientInfoScreen() {
               Moving before the hearing date
             </label>
             {client.address.movingBeforeHearing && (
-              <div className="form-field form-field--wide">
-                <label className="field-label" htmlFor="address-future">New address before hearing</label>
-                <textarea
-                  id="address-future"
-                  rows="2"
-                  {...errorAttributes('futureAddressNote')}
-                  value={client.address.futureAddressNote}
-                  onChange={(event) => updateAddress({ futureAddressNote: event.target.value })}
-                />
-                <FieldError field="futureAddressNote" errors={errors} />
-              </div>
+              <fieldset className="form-field form-field--wide form-fieldset">
+                <legend className="field-label">New address before hearing</legend>
+                <div className="client-form-grid">
+                  <div className="form-field form-field--wide">
+                    <ClientFieldLabel htmlFor="future-address-street" missing={missingFieldSet.has('futureStreet')}>Street address</ClientFieldLabel>
+                    <input
+                      id="future-address-street"
+                      autoComplete="street-address"
+                      {...errorAttributes('futureStreet')}
+                      value={client.address.futureAddress.street}
+                      onChange={(event) => updateFutureAddress({ street: event.target.value })}
+                    />
+                    <FieldFormatWarning field="futureStreet" errors={errors} />
+                  </div>
+                  <div className="form-field">
+                    <ClientFieldLabel htmlFor="future-address-city" missing={missingFieldSet.has('futureCity')}>City</ClientFieldLabel>
+                    <input
+                      id="future-address-city"
+                      autoComplete="address-level2"
+                      {...errorAttributes('futureCity')}
+                      value={client.address.futureAddress.city}
+                      onChange={(event) => updateFutureAddress({ city: event.target.value })}
+                    />
+                    <FieldFormatWarning field="futureCity" errors={errors} />
+                  </div>
+                  <div className="form-field">
+                    <ClientFieldLabel htmlFor="future-address-state" missing={missingFieldSet.has('futureState')}>State</ClientFieldLabel>
+                    <select
+                      id="future-address-state"
+                      autoComplete="address-level1"
+                      {...errorAttributes('futureState')}
+                      value={client.address.futureAddress.state}
+                      onChange={(event) => updateFutureAddress({ state: event.target.value })}
+                    >
+                      <option value="">Select a state</option>
+                      {US_STATES.map(([code, name]) => (
+                        <option key={code} value={code}>{name}</option>
+                      ))}
+                    </select>
+                    <FieldFormatWarning field="futureState" errors={errors} />
+                  </div>
+                  <div className="form-field">
+                    <ClientFieldLabel htmlFor="future-address-zip" missing={missingFieldSet.has('futureZipCode')}>ZIP code</ClientFieldLabel>
+                    <input
+                      id="future-address-zip"
+                      autoComplete="postal-code"
+                      inputMode="numeric"
+                      {...errorAttributes('futureZipCode')}
+                      value={client.address.futureAddress.zipCode}
+                      onChange={(event) => updateFutureAddress({ zipCode: event.target.value })}
+                    />
+                    <FieldFormatWarning field="futureZipCode" errors={errors} />
+                  </div>
+                </div>
+              </fieldset>
             )}
           </div>
         </section>
@@ -260,7 +363,7 @@ export default function ClientInfoScreen() {
           <h2 className="card-title">Background</h2>
           <div className="client-form-grid">
             <div className="form-field form-field--wide">
-              <label className="field-label" htmlFor="residential-history">Cities lived in since age 18</label>
+              <ClientFieldLabel htmlFor="residential-history" missing={missingFieldSet.has('residentialHistory')}>Cities lived in since age 18</ClientFieldLabel>
               <textarea
                 id="residential-history"
                 rows="3"
@@ -268,7 +371,7 @@ export default function ClientInfoScreen() {
                 value={client.residentialHistory.join('\n')}
                 onChange={(event) => updateClient({ residentialHistory: event.target.value.split('\n') })}
               />
-              <FieldError field="residentialHistory" errors={errors} />
+              <FieldFormatWarning field="residentialHistory" errors={errors} />
               <p className="field-hint">Include cities for school, military service, and employment. One per line.</p>
             </div>
             <fieldset
@@ -276,7 +379,10 @@ export default function ClientInfoScreen() {
               aria-invalid={Boolean(errors.isEmployed)}
               aria-describedby={errors.isEmployed ? 'isEmployed-error' : undefined}
             >
-              <legend className="field-label">Employment status</legend>
+              <legend className="field-label">
+                Employment status
+                <FieldWarning missing={missingFieldSet.has('isEmployed')} />
+              </legend>
               <div className="choice-row">
                 <label className="form-check">
                   <input
@@ -297,11 +403,11 @@ export default function ClientInfoScreen() {
                   Unemployed
                 </label>
               </div>
-              <FieldError field="isEmployed" errors={errors} />
+              <FieldFormatWarning field="isEmployed" errors={errors} />
             </fieldset>
             {client.employment.isEmployed === true && (
               <div className="form-field form-field--wide">
-                <label className="field-label" htmlFor="current-employer">Current employer</label>
+                <ClientFieldLabel htmlFor="current-employer" missing={missingFieldSet.has('currentEmployer')}>Current employer</ClientFieldLabel>
                 <input
                   id="current-employer"
                   autoComplete="organization"
@@ -309,12 +415,12 @@ export default function ClientInfoScreen() {
                   value={client.employment.currentEmployer}
                   onChange={(event) => updateEmployment({ currentEmployer: event.target.value })}
                 />
-                <FieldError field="currentEmployer" errors={errors} />
+                <FieldFormatWarning field="currentEmployer" errors={errors} />
               </div>
             )}
             {isUnemployed && (
               <div className="form-field form-field--wide">
-                <label className="field-label" htmlFor="income-sources">Current sources of income</label>
+                <ClientFieldLabel htmlFor="income-sources" missing={missingFieldSet.has('incomeSourcesIfUnemployed')}>Current sources of income</ClientFieldLabel>
                 <textarea
                   id="income-sources"
                   rows="2"
@@ -322,39 +428,41 @@ export default function ClientInfoScreen() {
                   value={client.employment.incomeSourcesIfUnemployed}
                   onChange={(event) => updateEmployment({ incomeSourcesIfUnemployed: event.target.value })}
                 />
-                <FieldError field="incomeSourcesIfUnemployed" errors={errors} />
+                <FieldFormatWarning field="incomeSourcesIfUnemployed" errors={errors} />
               </div>
             )}
           </div>
         </section>
 
         <section className="card">
-          <h2 className="card-title">Reason for Request</h2>
-          <fieldset
-            className="form-fieldset"
-            aria-invalid={Boolean(errors.primaryReason)}
-            aria-describedby={errors.primaryReason ? 'primaryReason-error' : undefined}
-          >
-            <legend className="field-label">Primary reason</legend>
+          <h2 className="card-title">Reason(s) for Request</h2>
+          <fieldset className="form-fieldset">
+            <legend className="field-label">
+              Select all that apply
+              <FieldWarning missing={missingFieldSet.has('reasons')} />
+            </legend>
             <div className="choice-row">
               {REASONS.map(([value, label]) => (
                 <label className="form-check" key={value}>
                   <input
-                    type="radio"
-                    name="primary-reason"
+                    type="checkbox"
+                    name="reasons"
                     value={value}
-                    checked={client.primaryReason === value}
-                    onChange={() => updateClient({ primaryReason: value })}
+                    checked={reasons.includes(value)}
+                    onChange={(event) => updateClient({
+                      reasons: event.target.checked
+                        ? REASONS.map(([v]) => v).filter((v) => v === value || reasons.includes(v))
+                        : reasons.filter((v) => v !== value),
+                    })}
                   />
                   {label}
                 </label>
               ))}
             </div>
-            <FieldError field="primaryReason" errors={errors} />
           </fieldset>
-          {client.primaryReason === 'OTHER' && (
+          {reasons.includes('OTHER') && (
             <div className="form-field form-field--wide other-reason-field">
-              <label className="field-label" htmlFor="other-reason">Explain the reason</label>
+              <ClientFieldLabel htmlFor="other-reason" missing={missingFieldSet.has('otherReasonExplanation')}>Explain the reason</ClientFieldLabel>
               <textarea
                 id="other-reason"
                 rows="3"
@@ -362,7 +470,7 @@ export default function ClientInfoScreen() {
                 value={client.otherReasonExplanation}
                 onChange={(event) => updateClient({ otherReasonExplanation: event.target.value })}
               />
-              <FieldError field="otherReasonExplanation" errors={errors} />
+              <FieldFormatWarning field="otherReasonExplanation" errors={errors} />
             </div>
           )}
         </section>
@@ -382,12 +490,60 @@ export default function ClientInfoScreen() {
           </button>
         </div>
       </form>
+      {confirmMissingOpen && (
+        <div className="missing-confirm-backdrop">
+          <section
+            className="missing-confirm"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="missing-confirm-title"
+            aria-describedby="missing-confirm-description"
+          >
+            <h2 id="missing-confirm-title">These fields are missing, continue anyway?</h2>
+            <p id="missing-confirm-description">The following information will be blank on the application forms:</p>
+            <ul>
+              {missingFields.map(({ field, label }) => <li key={field}>{label}</li>)}
+            </ul>
+            {formattingWarnings.length > 0 && (
+              <>
+                <h3>Fields with formatting issues:</h3>
+                <ul>
+                  {formattingWarnings.map(({ field, label, message }) => (
+                    <li key={field}><strong>{label}:</strong> {message}</li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <div className="missing-confirm-actions">
+              <button type="button" className="button-back" onClick={() => setConfirmMissingOpen(false)}>
+                Go back
+              </button>
+              <button type="button" className="button-next" onClick={continueWithMissingFields}>
+                Continue anyway
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
     </main>
     </>
   )
 }
 
-function FieldError({ field, errors }) {
+function ClientFieldLabel({ htmlFor, missing, children }) {
+  return (
+    <label className={['field-label', missing && 'has-missing'].filter(Boolean).join(' ')} htmlFor={htmlFor}>
+      {children}
+    </label>
+  )
+}
+
+function FieldWarning({ missing }) {
+  if (!missing) return null
+  return <span className="client-field-warning" role="img" aria-label="Missing information" title="Missing information">⚠</span>
+}
+
+function FieldFormatWarning({ field, errors }) {
   if (!errors[field]) return null
-  return <p id={`${field}-error`} className="field-error">{errors[field]}</p>
+  return <p id={`${field}-error`} className="field-warning">{errors[field]}</p>
 }

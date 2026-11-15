@@ -1,5 +1,5 @@
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
-import { cleanLines, maskSsn } from '../client-info/clientInfo.js'
+import { cleanLines, formatFutureAddress, maskSsn } from '../client-info/clientInfo.js'
 import FieldLabel from './FieldLabel.jsx'
 
 // Values match the backend ResultType enum, labels match the Common Pleas form
@@ -48,7 +48,7 @@ export function commonPleasClientFields(client) {
     ['Zip code', address?.zipCode],
     [
       'New address (if moving before the court hearing)',
-      address?.movingBeforeHearing && address.futureAddressNote,
+      address?.movingBeforeHearing && formatFutureAddress(address),
       '—',
       'The full new address, including city, state and zip code.',
     ],
@@ -63,7 +63,6 @@ const blank = (value) => !value?.trim()
 export const COMMON_PLEAS_FIELD_LABELS = {
   caseNumber: 'Case number',
   action: 'Application for',
-  reasons: 'Reasons',
   otherReason: 'Other reason',
   resultType: 'Result',
   resultDate: 'Date of result',
@@ -76,7 +75,6 @@ export function commonPleasMissing(form) {
   return [
     blank(form.caseNumber) && 'caseNumber',
     blank(form.action) && 'action',
-    reasons.length === 0 && 'reasons',
     reasons.includes('OTHER') && blank(form.otherReason) && 'otherReason',
     blank(form.resultType) && 'resultType',
     blank(form.resultDate) && 'resultDate',
@@ -134,11 +132,9 @@ export default function CommonPleasForm({ form, onChange }) {
         </label>
       </fieldset>
 
-      <fieldset className={['inline-options', status('reasons')].filter(Boolean).join(' ')}>
+      <fieldset className="inline-options">
         <legend className="field-label">
-          <FieldLabel as="span" missing={missing.has('reasons')}>
-            Reasons for requesting this sealing/expungement
-          </FieldLabel>
+          Reasons for requesting this sealing/expungement
         </legend>
         {REASONS.map((reason) => (
           <label key={reason.value}>
