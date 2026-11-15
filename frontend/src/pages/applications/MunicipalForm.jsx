@@ -1,5 +1,5 @@
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
-import { cleanLines, maskSsn } from '../client-info/clientInfo.js'
+import { cleanLines, formatFutureAddress, maskSsn } from '../client-info/clientInfo.js'
 import FieldLabel from './FieldLabel.jsx'
 
 // Values match the backend ApplicationType enum, labels match the Municipal Court form
@@ -39,7 +39,7 @@ export function municipalFormFromCase(c) {
 // The form has one address box, which takes the new address if moving before the hearing.
 export function municipalClientFields(client) {
   const { address, employment } = client
-  const moving = address?.movingBeforeHearing && address.futureAddressNote
+  const moving = address?.movingBeforeHearing && formatFutureAddress(address)
   return [
     ['Full name', client.fullName],
     ['Aliases and name changes since age 18', cleanLines(client.aliases).join('; '), 'None'],

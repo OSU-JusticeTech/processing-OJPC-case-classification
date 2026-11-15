@@ -1,3 +1,21 @@
+export const US_STATES = [
+  ['AL', 'Alabama'], ['AK', 'Alaska'], ['AZ', 'Arizona'], ['AR', 'Arkansas'],
+  ['CA', 'California'], ['CO', 'Colorado'], ['CT', 'Connecticut'], ['DE', 'Delaware'],
+  ['DC', 'District of Columbia'], ['FL', 'Florida'], ['GA', 'Georgia'], ['HI', 'Hawaii'],
+  ['ID', 'Idaho'], ['IL', 'Illinois'], ['IN', 'Indiana'], ['IA', 'Iowa'],
+  ['KS', 'Kansas'], ['KY', 'Kentucky'], ['LA', 'Louisiana'], ['ME', 'Maine'],
+  ['MD', 'Maryland'], ['MA', 'Massachusetts'], ['MI', 'Michigan'], ['MN', 'Minnesota'],
+  ['MS', 'Mississippi'], ['MO', 'Missouri'], ['MT', 'Montana'], ['NE', 'Nebraska'],
+  ['NV', 'Nevada'], ['NH', 'New Hampshire'], ['NJ', 'New Jersey'], ['NM', 'New Mexico'],
+  ['NY', 'New York'], ['NC', 'North Carolina'], ['ND', 'North Dakota'], ['OH', 'Ohio'],
+  ['OK', 'Oklahoma'], ['OR', 'Oregon'], ['PA', 'Pennsylvania'], ['RI', 'Rhode Island'],
+  ['SC', 'South Carolina'], ['SD', 'South Dakota'], ['TN', 'Tennessee'], ['TX', 'Texas'],
+  ['UT', 'Utah'], ['VT', 'Vermont'], ['VA', 'Virginia'], ['WA', 'Washington'],
+  ['WV', 'West Virginia'], ['WI', 'Wisconsin'], ['WY', 'Wyoming'],
+]
+
+const US_STATE_CODES = new Set(US_STATES.map(([code]) => code))
+
 export function clientFromSpreadsheet(client = {}) {
   const fullName = client.fullName ?? [client.firstName, client.lastName].filter(Boolean).join(' ')
   const nameParts = fullName.trim().split(/\s+/).filter(Boolean)
@@ -10,7 +28,7 @@ export function clientFromSpreadsheet(client = {}) {
     dateOfBirth: client.dateOfBirth ?? '',
     aliases: Array.isArray(client.aliases) ? client.aliases : [],
     ssn: client.ssn ?? '',
-    phoneNumber: client.phoneNumber ?? '',
+    phoneNumber: formatPhoneNumber(client.phoneNumber),
     email: client.email ?? '',
     residentialHistory: Array.isArray(client.residentialHistory) ? client.residentialHistory : [],
     address: {
@@ -21,6 +39,15 @@ export function clientFromSpreadsheet(client = {}) {
       movingBeforeHearing: false,
       futureAddressNote: '',
       ...client.address,
+      state: client.address?.state?.toUpperCase() ?? '',
+      futureAddress: {
+        street: '',
+        city: '',
+        state: '',
+        zipCode: '',
+        ...client.address?.futureAddress,
+        state: client.address?.futureAddress?.state?.toUpperCase() ?? '',
+      },
     },
     employment: {
       isEmployed: null,
@@ -42,24 +69,124 @@ export function fullNameFromParts(firstName, lastName) {
   return [firstName.trim(), lastName.trim()].filter(Boolean).join(' ')
 }
 
-export function maskSsn(ssn) {
+export function formatFutureAddress(address) {
+  const future = address?.futureAddress ?? {}
+  const street = future.street?.trim() ?? ''
+  const city = future.city?.trim() ?? ''
+  const state = future.state?.trim() ?? ''
+  const zipCode = future.zipCode?.trim() ?? ''
+  const cityLine = [street, city].filter(Boolean).join(', ')
+  const regionLine = [state, zipCode].filter(Boolean).join(' ')
+  const formatted = [cityLine, regionLine].filter(Boolean).join(', ')
+  return formatted || address?.futureAddressNote?.trim() || ''
+}
+
+export function formatPhoneNumber(phoneNumber) {
+  const value = String(phoneNumber ?? '')
+  if (/[^+\d\s().-]/.test(value)) return value
+
+  const digits = value.replace(/\D/g, '')
+  if (!digits) return value.trim() ? value : ''
+
+  const hasCountryCode = digits.length > 10 && digits.startsWith('1')
+  const nationalNumber = hasCountryCode ? digits.slice(1) : digits
+  const countryCode = hasCountryCode ? '1-' : ''
+  if (nationalNumber.length <= 3) return `${countryCode}${nationalNumber}`
+  if (nationalNumber.length <= 6) {
+    return `${countryCode}${nationalNumber.slice(0, 3)}-${nationalNumber.slice(3)}`
+  }
+  return `${countryCode}${nationalNumber.slice(0, 3)}-${nationalNumber.slice(3, 6)}-${nationalNumber.slice(6, 10)}${nationalNumber.slice(10)}`
+}
+
+export function formatSsn(ssn) {
   const digits = (ssn ?? '').replace(/\D/g, '')
-  return digits.length >= 4 ? `•••-••-${digits.slice(-4)}` : ''
+  if (digits.length <= 3) return digits
+  if (digits.length <= 5) return `${digits.slice(0, 3)}-${digits.slice(3)}`
+  return `${digits.slice(0, 3)}-${digits.slice(3, 5)}-${digits.slice(5, 9)}${digits.slice(9)}`
+}
+
+export function maskSsn(ssn) {
+  const digits = formatSsn(ssn).replace(/\D/g, '')
+  if (digits.length === 0) return ''
+  if (digits.length !== 9) return '•'.repeat(digits.length)
+  return `•••-••-${digits.slice(-4)}`
+}
+
+export function missingClientInfoFields(client) {
+  const missing = []
+  const addIfMissing = (field, label, value) => {
+    if (!value?.trim()) missing.push({ field, label })
+  }
+
+  addIfMissing('firstName', 'First name', client.firstName)
+  addIfMissing('lastName', 'Last name', client.lastName)
+  addIfMissing('dateOfBirth', 'Date of birth', client.dateOfBirth)
+  addIfMissing('ssn', 'Social Security number', client.ssn)
+  addIfMissing('phoneNumber', 'Phone number', client.phoneNumber)
+  addIfMissing('email', 'Email address', client.email)
+  addIfMissing('street', 'Street address', client.address?.street)
+  addIfMissing('city', 'City', client.address?.city)
+  addIfMissing('state', 'State', client.address?.state)
+  addIfMissing('zipCode', 'ZIP code', client.address?.zipCode)
+  if (client.address?.movingBeforeHearing) {
+    const futureAddress = client.address.futureAddress
+    addIfMissing('futureStreet', 'New street address', futureAddress?.street)
+    addIfMissing('futureCity', 'New city', futureAddress?.city)
+    addIfMissing('futureState', 'New state', futureAddress?.state)
+    addIfMissing('futureZipCode', 'New ZIP code', futureAddress?.zipCode)
+  }
+  if (!client.residentialHistory?.some((city) => city.trim())) {
+    missing.push({ field: 'residentialHistory', label: 'Cities lived in since age 18' })
+  }
+
+  if (typeof client.employment?.isEmployed !== 'boolean') {
+    missing.push({ field: 'isEmployed', label: 'Employment status' })
+  } else if (client.employment.isEmployed) {
+    addIfMissing('currentEmployer', 'Current employer', client.employment.currentEmployer)
+  } else {
+    addIfMissing('incomeSourcesIfUnemployed', 'Income sources', client.employment.incomeSourcesIfUnemployed)
+  }
+
+  if (!['EMPLOYMENT', 'HOUSING', 'EDUCATION', 'OTHER'].includes(client.primaryReason)) {
+    missing.push({ field: 'primaryReason', label: 'Primary reason' })
+  } else if (client.primaryReason === 'OTHER') {
+    addIfMissing('otherReasonExplanation', 'Reason explanation', client.otherReasonExplanation)
+  }
+
+  return missing
 }
 
 export function validateClientInfo(client) {
   const errors = {}
-  const requireValue = (field, value, label) => {
-    if (!value?.trim()) errors[field] = `${label} is required.`
+  const validateAddress = (address, prefix = '') => {
+    const street = address?.street?.trim() ?? ''
+    const city = address?.city?.trim() ?? ''
+    const state = address?.state?.trim() ?? ''
+    const zipCode = address?.zipCode?.trim() ?? ''
+    const field = (name) => `${prefix}${prefix ? name[0].toUpperCase() + name.slice(1) : name}`
+
+    if (street && !/^\d+[A-Za-z]?(?:\s+|[-/]\s*)[A-Za-z0-9].*$/.test(street)) {
+      errors[field('street')] = 'Enter a street number and street name.'
+    }
+    if (city && !/^(?=.*[A-Za-z])[A-Za-z .-]+$/.test(city)) {
+      errors[field('city')] = 'Use letters, spaces, hyphens, and periods only.'
+    }
+    if (state && !US_STATE_CODES.has(state.toUpperCase())) {
+      errors[field('state')] = 'Enter a valid 2-letter U.S. state code.'
+    }
+    if (zipCode && !/^\d{5}(?:-\d{4})?$/.test(zipCode)) {
+      errors[field('zipCode')] = 'ZIP should be 5 digits or ZIP+4 (45202 or 45202-1234).'
+    }
   }
 
-  requireValue('firstName', client.firstName, 'First name')
-  requireValue('lastName', client.lastName, 'Last name')
+  validateAddress(client.address)
+  if (client.address?.movingBeforeHearing) {
+    validateAddress(client.address.futureAddress, 'future')
+  }
 
-  if (!client.dateOfBirth) {
-    errors.dateOfBirth = 'Date of birth is required.'
-  } else {
-    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(client.dateOfBirth)
+  const dateOfBirth = client.dateOfBirth?.trim() ?? ''
+  if (dateOfBirth) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateOfBirth)
     const [, yearText, monthText, dayText] = match ?? []
     const year = Number(yearText)
     const month = Number(monthText)
@@ -77,49 +204,26 @@ export function validateClientInfo(client) {
   }
 
   const ssn = client.ssn?.trim() ?? ''
-  if (!/^(?:\d{9}|\d{3}-\d{2}-\d{4})$/.test(ssn)) {
-    errors.ssn = 'Enter all 9 digits of the Social Security number.'
+  if (ssn && !/^(?:\d{9}|\d{3}-\d{2}-\d{4})$/.test(ssn)) {
+    const ssnDigitCount = ssn.replace(/\D/g, '').length
+    errors.ssn = ssnDigitCount === 9
+      ? 'Enter the 9 digits with optional dashes (XXX-XX-XXXX).'
+      : `Enter exactly 9 digits (${ssnDigitCount} entered).`
   }
 
   const phone = client.phoneNumber?.trim() ?? ''
   const phoneDigits = phone.replace(/\D/g, '')
-  if (!/^\+?[\d\s().-]+$/.test(phone) || !(phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.startsWith('1')))) {
-    errors.phoneNumber = 'Enter a valid 10-digit phone number, optionally preceded by 1.'
+  const hasValidPhoneCharacters = /^\+?[\d\s().-]+$/.test(phone)
+  const hasValidPhoneLength = phoneDigits.length === 10 || (phoneDigits.length === 11 && phoneDigits.startsWith('1'))
+  if (phone && (!hasValidPhoneCharacters || !hasValidPhoneLength)) {
+    errors.phoneNumber = hasValidPhoneLength
+      ? 'Phone number may use digits, spaces, parentheses, periods, hyphens, and an optional leading +.'
+      : `Enter 10 digits, or 11 digits starting with 1 (${phoneDigits.length} entered).`
   }
 
   const email = client.email?.trim() ?? ''
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     errors.email = 'Enter a valid email address.'
-  }
-
-  requireValue('street', client.address?.street, 'Street address')
-  requireValue('city', client.address?.city, 'City')
-  if (!/^[A-Z]{2}$/.test(client.address?.state ?? '')) {
-    errors.state = 'Enter a 2-letter state abbreviation.'
-  }
-  if (!/^\d{5}(?:-\d{4})?$/.test(client.address?.zipCode ?? '')) {
-    errors.zipCode = 'Enter a 5-digit ZIP code, optionally followed by 4 digits.'
-  }
-  if (client.address?.movingBeforeHearing) {
-    requireValue('futureAddressNote', client.address.futureAddressNote, 'New address before the hearing')
-  }
-
-  if (!client.residentialHistory?.some((city) => city.trim())) {
-    errors.residentialHistory = 'Enter at least one city lived in since age 18.'
-  }
-
-  if (typeof client.employment.isEmployed !== 'boolean') {
-    errors.isEmployed = 'Select an employment status.'
-  } else if (client.employment.isEmployed) {
-    requireValue('currentEmployer', client.employment.currentEmployer, 'Current employer')
-  } else {
-    requireValue('incomeSourcesIfUnemployed', client.employment.incomeSourcesIfUnemployed, 'Income sources')
-  }
-
-  if (!['EMPLOYMENT', 'HOUSING', 'EDUCATION', 'OTHER'].includes(client.primaryReason)) {
-    errors.primaryReason = 'Select a primary reason for the request.'
-  } else if (client.primaryReason === 'OTHER') {
-    requireValue('otherReasonExplanation', client.otherReasonExplanation, 'Reason explanation')
   }
 
   return errors

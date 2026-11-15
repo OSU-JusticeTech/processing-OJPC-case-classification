@@ -17,7 +17,9 @@
 }
 
 .form-field > input,
-.form-field > textarea {
+.form-field > textarea,
+.form-field > select,
+.ssn-input-group > input {
   display: block;
   width: 100%;
   min-height: 42px;
@@ -34,7 +36,9 @@
 }
 
 .form-field > input:focus-visible,
-.form-field > textarea:focus-visible {
+.form-field > textarea:focus-visible,
+.form-field > select:focus-visible,
+.ssn-input-group > input:focus-visible {
   outline: 2px solid var(--color-navy);
   outline-offset: 1px;
 }
@@ -45,29 +49,54 @@
   font-size: 13px;
 }
 
-.field-error {
+.field-label.has-missing::after {
+  content: '⚠';
+  margin-left: 6px;
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.client-field-warning {
+  margin-left: 6px;
+  color: var(--color-warning);
+  font-weight: 700;
+}
+
+.ssn-input-group {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.ssn-toggle {
+  flex: 0 0 auto;
+  padding: 0 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-white);
+  color: var(--color-navy);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ssn-toggle:focus-visible {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 1px;
+}
+
+.field-warning {
   margin: 6px 0 0;
-  color: var(--color-error);
+  color: var(--color-warning);
   font-size: 13px;
   font-weight: 600;
 }
 
 .form-field > [aria-invalid='true'] {
-  border-color: var(--color-error);
+  border-color: var(--color-warning);
 }
 
-.validation-summary p {
-  margin: 0;
-}
-
-.validation-summary ul {
-  margin: 8px 0 0;
-  padding-left: 20px;
-  font-weight: 400;
-}
-
-.validation-summary li + li {
-  margin-top: 3px;
+.ssn-input-group > [aria-invalid='true'] {
+  border-color: var(--color-warning);
 }
 
 .form-fieldset {
@@ -104,6 +133,53 @@
   margin-top: 16px;
 }
 
+.missing-confirm-backdrop {
+  position: fixed;
+  z-index: 1000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgb(0 0 0 / 0.45);
+}
+
+.missing-confirm {
+  width: min(100%, 520px);
+  max-height: 90vh;
+  overflow: auto;
+  padding: 24px;
+  border-radius: 10px;
+  background: var(--color-white);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.2);
+}
+
+.missing-confirm h2 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.missing-confirm p {
+  margin: 0;
+}
+
+.missing-confirm h3 {
+  margin: 18px 0 0;
+  font-size: 15px;
+}
+
+.missing-confirm ul {
+  max-height: 40vh;
+  overflow: auto;
+  padding-left: 22px;
+}
+
+.missing-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 20px;
+}
+
 @media (max-width: 600px) {
   .client-form-grid {
     grid-template-columns: minmax(0, 1fr);
@@ -111,5 +187,9 @@
 
   .form-field--wide {
     grid-column: auto;
+  }
+
+  .missing-confirm-actions {
+    flex-direction: column-reverse;
   }
 }

@@ -162,7 +162,7 @@ describe('ApplicationsScreen', () => {
       renderScreen({ client: { fullName: 'James T.', dateOfBirth: '1989-04-12', aliases: [] } })
 
       const tab = screen.getByRole('tab', { name: /Formatted Client Information, \d+ missing/ })
-      expect(tab).toHaveClass('has-missing')
+      expect(tab).not.toHaveClass('has-missing')
       expect(tab.title).toMatch(/^Missing: .*Phone/)
       expect(screen.getByRole('heading', { name: /Formatted Client Information, \d+ missing/ })).toBeInTheDocument()
       expect(listValue('Phone')).toContain('Missing')
@@ -234,14 +234,13 @@ describe('ApplicationsScreen', () => {
       expect(screen.queryByLabelText(/Judge/)).not.toBeInTheDocument()
     })
 
-    it('needs a reason before a Common Pleas application is complete', async () => {
+    it('allows a Common Pleas application with no reasons selected', async () => {
       renderScreen({ client: fullClient({ primaryReason: '' }) })
       await openCourt('Hamilton County Common Pleas')
-      await userEvent.click(screen.getByRole('tab', { name: 'Application 1, 1 missing' }))
-
-      await userEvent.click(screen.getByRole('checkbox', { name: 'Employment' }))
+      await userEvent.click(screen.getByRole('tab', { name: 'Application 1, complete' }))
 
       expect(screen.getByRole('tab', { name: 'Application 1, complete' })).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Employment' })).not.toBeChecked()
     })
 
     it('keeps edits when switching tabs', async () => {
