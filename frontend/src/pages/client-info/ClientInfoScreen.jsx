@@ -9,17 +9,11 @@ import {
   fullNameFromParts,
   maskSsn,
   missingClientInfoFields,
+  REASONS,
   US_STATES,
   validateClientInfo,
 } from './clientInfo.js'
 import './ClientInfoScreen.css'
-
-const REASONS = [
-  ['EMPLOYMENT', 'Employment'],
-  ['HOUSING', 'Housing'],
-  ['EDUCATION', 'Education'],
-  ['OTHER', 'Other'],
-]
 
 const FORMAT_WARNING_LABELS = {
   dateOfBirth: 'Date of birth',
@@ -66,6 +60,7 @@ export default function ClientInfoScreen() {
     message,
   }))
   const missingFieldSet = new Set(missingFields.map(({ field }) => field))
+  const reasons = client.reasons ?? []
   const errorAttributes = (field) => ({
     'aria-invalid': Boolean(errors[field]),
     'aria-describedby': errors[field] ? `${field}-error` : undefined,
@@ -190,13 +185,18 @@ export default function ClientInfoScreen() {
                   type="button"
                   className="ssn-toggle"
                   aria-controls="client-ssn"
-                  aria-pressed={ssnRevealed}
+                  aria-label={ssnRevealed ? 'Hide SSN' : 'Show SSN'}
+                  title={ssnRevealed ? 'Hide SSN' : 'Show SSN'}
                   onClick={() => {
                     setSsnRevealed((revealed) => !revealed)
                     setSsnEditing(false)
                   }}
                 >
-                  {ssnRevealed ? 'Hide SSN' : 'Show SSN'}
+                  <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z" />
+                    <circle cx="12" cy="12" r="3" />
+                    {ssnRevealed && <path d="M3 3l18 18" />}
+                  </svg>
                 </button>
               </div>
               <FieldFormatWarning field="ssn" errors={errors} />
@@ -435,33 +435,32 @@ export default function ClientInfoScreen() {
         </section>
 
         <section className="card">
-          <h2 className="card-title">Reason for Request</h2>
-          <fieldset
-            className="form-fieldset"
-            aria-invalid={Boolean(errors.primaryReason)}
-            aria-describedby={errors.primaryReason ? 'primaryReason-error' : undefined}
-          >
+          <h2 className="card-title">Reason(s) for Request</h2>
+          <fieldset className="form-fieldset">
             <legend className="field-label">
-              Primary reason
-              <FieldWarning missing={missingFieldSet.has('primaryReason')} />
+              Select all that apply
+              <FieldWarning missing={missingFieldSet.has('reasons')} />
             </legend>
             <div className="choice-row">
               {REASONS.map(([value, label]) => (
                 <label className="form-check" key={value}>
                   <input
-                    type="radio"
-                    name="primary-reason"
+                    type="checkbox"
+                    name="reasons"
                     value={value}
-                    checked={client.primaryReason === value}
-                    onChange={() => updateClient({ primaryReason: value })}
+                    checked={reasons.includes(value)}
+                    onChange={(event) => updateClient({
+                      reasons: event.target.checked
+                        ? REASONS.map(([v]) => v).filter((v) => v === value || reasons.includes(v))
+                        : reasons.filter((v) => v !== value),
+                    })}
                   />
                   {label}
                 </label>
               ))}
             </div>
-            <FieldFormatWarning field="primaryReason" errors={errors} />
           </fieldset>
-          {client.primaryReason === 'OTHER' && (
+          {reasons.includes('OTHER') && (
             <div className="form-field form-field--wide other-reason-field">
               <ClientFieldLabel htmlFor="other-reason" missing={missingFieldSet.has('otherReasonExplanation')}>Explain the reason</ClientFieldLabel>
               <textarea

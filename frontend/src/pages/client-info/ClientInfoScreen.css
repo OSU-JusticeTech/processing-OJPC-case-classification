@@ -69,14 +69,27 @@
 }
 
 .ssn-toggle {
+  display: inline-flex;
   flex: 0 0 auto;
-  padding: 0 10px;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  padding: 0;
   border: 1px solid var(--color-border);
   border-radius: 6px;
   background: var(--color-white);
   color: var(--color-navy);
-  font: inherit;
   cursor: pointer;
+}
+
+.ssn-toggle svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .ssn-toggle:focus-visible {

@@ -16,12 +16,29 @@ export const US_STATES = [
 
 const US_STATE_CODES = new Set(US_STATES.map(([code]) => code))
 
+// Values match the backend PrimaryReason enum. A client may pick more than one.
+export const REASONS = [
+  ['EMPLOYMENT', 'Employment'],
+  ['HOUSING', 'Housing'],
+  ['EDUCATION', 'Education'],
+  ['OTHER', 'Other'],
+]
+
+const REASON_VALUES = REASONS.map(([value]) => value)
+
+// Accepts the reasons array, or an older single primaryReason value
+function reasonsFromClient({ reasons, primaryReason }) {
+  const values = Array.isArray(reasons) ? reasons : [primaryReason]
+  return REASON_VALUES.filter((value) => values.includes(value))
+}
+
 export function clientFromSpreadsheet(client = {}) {
+  const { primaryReason: _primaryReason, ...fields } = client
   const fullName = client.fullName ?? [client.firstName, client.lastName].filter(Boolean).join(' ')
   const nameParts = fullName.trim().split(/\s+/).filter(Boolean)
 
   return {
-    ...client,
+    ...fields,
     fullName,
     firstName: client.firstName ?? nameParts[0] ?? '',
     lastName: client.lastName ?? nameParts.slice(1).join(' '),
@@ -55,7 +72,7 @@ export function clientFromSpreadsheet(client = {}) {
       incomeSourcesIfUnemployed: '',
       ...client.employment,
     },
-    primaryReason: client.primaryReason ?? '',
+    reasons: reasonsFromClient(client),
     otherReasonExplanation: client.otherReasonExplanation ?? '',
   }
 }
@@ -147,9 +164,10 @@ export function missingClientInfoFields(client) {
     addIfMissing('incomeSourcesIfUnemployed', 'Income sources', client.employment.incomeSourcesIfUnemployed)
   }
 
-  if (!['EMPLOYMENT', 'HOUSING', 'EDUCATION', 'OTHER'].includes(client.primaryReason)) {
-    missing.push({ field: 'primaryReason', label: 'Primary reason' })
-  } else if (client.primaryReason === 'OTHER') {
+  const reasons = client.reasons ?? []
+  if (!reasons.some((reason) => REASON_VALUES.includes(reason))) {
+    missing.push({ field: 'reasons', label: 'Reason(s) for request' })
+  } else if (reasons.includes('OTHER')) {
     addIfMissing('otherReasonExplanation', 'Reason explanation', client.otherReasonExplanation)
   }
 

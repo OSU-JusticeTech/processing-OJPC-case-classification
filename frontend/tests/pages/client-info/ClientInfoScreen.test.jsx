@@ -32,7 +32,7 @@ function testClient(overrides = {}) {
       currentEmployer: 'Example Company',
       incomeSourcesIfUnemployed: '',
     },
-    primaryReason: 'EMPLOYMENT',
+    reasons: ['EMPLOYMENT'],
     ...overrides,
   })
 }
@@ -133,6 +133,36 @@ describe('address format checks', () => {
       'futureState',
       'futureZipCode',
     ]))
+  })
+})
+
+describe('reasons for request', () => {
+  it('reads an older single primaryReason as a one-item list', () => {
+    const client = clientFromSpreadsheet({ primaryReason: 'HOUSING' })
+
+    expect(client.reasons).toEqual(['HOUSING'])
+    expect(client).not.toHaveProperty('primaryReason')
+  })
+
+  it('lists no reasons as missing and needs an explanation when Other is picked', () => {
+    const fields = (client) => missingClientInfoFields(client).map(({ field }) => field)
+
+    expect(fields(testClient({ reasons: [] }))).toContain('reasons')
+    expect(fields(testClient({ reasons: ['HOUSING', 'OTHER'] }))).toContain('otherReasonExplanation')
+  })
+
+  it('lets the user check more than one reason', async () => {
+    renderFlow()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Housing' }))
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Other' }))
+
+    expect(screen.getByRole('checkbox', { name: 'Employment' })).toBeChecked()
+    expect(screen.getByRole('checkbox', { name: 'Housing' })).toBeChecked()
+    expect(screen.getByLabelText(/Explain the reason/)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Employment' }))
+    expect(screen.getByRole('checkbox', { name: 'Employment' })).not.toBeChecked()
   })
 })
 

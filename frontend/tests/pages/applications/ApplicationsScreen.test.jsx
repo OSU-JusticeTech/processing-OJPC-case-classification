@@ -237,7 +237,7 @@ describe('ApplicationsScreen', () => {
     })
 
     it('allows a Common Pleas application with no reasons selected', async () => {
-      renderScreen({ client: fullClient({ primaryReason: '' }) })
+      renderScreen({ client: fullClient({ reasons: [] }) })
       await openCourt('Hamilton County Common Pleas')
       await userEvent.click(screen.getByRole('tab', { name: 'Application 1, complete' }))
 

@@ -106,7 +106,7 @@ export default function DownloadScreen() {
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
           ...commonPleasFormFromCase(caseInfo),
-          reasons: client.primaryReason ? [client.primaryReason] : [],
+          reasons: [...(client.reasons ?? [])],
           otherReason: client.otherReasonExplanation ?? '',
         }
       : municipalFormFromCase(caseInfo))

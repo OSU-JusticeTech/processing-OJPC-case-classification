@@ -56,7 +56,7 @@ export function prefillForms(cases, client) {
     cases.filter((c) => FORMS[c.courtForm]).map((c) => {
       const form = FORMS[c.courtForm].fromCase(c)
       if (c.courtForm === 'COMMON_PLEAS') {
-        form.reasons = client.primaryReason ? [client.primaryReason] : []
+        form.reasons = [...(client.reasons ?? [])]
         form.otherReason = client.otherReasonExplanation ?? ''
       }
       return [c.id, form]
