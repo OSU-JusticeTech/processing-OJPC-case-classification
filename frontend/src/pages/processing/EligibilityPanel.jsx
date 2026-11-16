@@ -26,6 +26,22 @@ const FACT_PROMPTS = {
     scope: 'charge',
     type: 'date',
   },
+  // Asked only where the ruleset says the statute alone does not settle
+  // classification under R.C. 2950.01. The question is what the court record
+  // says, not what the reviewer concludes about the conduct.
+  sexual_motivation: {
+    question:
+      'Do the court records expressly establish sexual motivation or a qualifying victim age?',
+    scope: 'charge',
+  },
+  // The degree the judgment of conviction fixes. A select rather than free
+  // text so an answer cannot arrive in a form the rules cannot read.
+  degree: {
+    question: 'What offence degree does the judgment of conviction state?',
+    scope: 'charge',
+    type: 'select',
+    options: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM'],
+  },
 }
 
 function Outcome({ result }) {
@@ -81,6 +97,7 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
   const [busyField, setBusyField] = useState(null)
   const [error, setError] = useState(null)
   const [dateDrafts, setDateDrafts] = useState({})
+  const [choiceDrafts, setChoiceDrafts] = useState({})
 
   async function submit(factName, value) {
     const prompt = FACT_PROMPTS[factName]
@@ -158,6 +175,35 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
                     Save
                   </button>
                 </div>
+              ) : prompt?.type === 'select' ? (
+                <div className="gap-actions">
+                  <select
+                    aria-label={prompt.question}
+                    value={choiceDrafts[gap.field] || ''}
+                    disabled={disabled || busy}
+                    onChange={(e) =>
+                      setChoiceDrafts((prev) => ({
+                        ...prev,
+                        [gap.field]: e.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">Select…</option>
+                    {prompt.options.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy || !choiceDrafts[gap.field]}
+                    onClick={() => submit(gap.field, choiceDrafts[gap.field])}
+                  >
+                    Save
+                  </button>
+                </div>
               ) : prompt ? (
                 <div className="gap-actions">
                   <button
@@ -208,7 +254,11 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
             R.C. {entry.statute || '—'}
             {entry.degree ? ` · ${entry.degree}` : ''}
             {entry.degree && entry.degree_source !== 'docket' && (
-              <span className="degree-source"> (from statute)</span>
+              <span className="degree-source">
+                {entry.degree_source === 'reviewer'
+                  ? ' (entered from the judgment)'
+                  : ' (from statute)'}
+              </span>
             )}
           </p>
           <p className="charge-meta">

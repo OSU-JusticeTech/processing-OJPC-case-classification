@@ -30,6 +30,7 @@ if str(_SRC) not in sys.path:
 from db.connection import DEFAULT_DB_PATH  # noqa: E402
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client  # noqa: E402
 from eligibility import rules_admin  # noqa: E402
+from eligibility.inputs import DEGREE_MAP  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
 from processing_workflow import (  # noqa: E402
     export_case_chs_xlsx,
@@ -53,11 +54,24 @@ _client_id: int | None = None
 _document_cache: dict[str, tuple[bytes, str]] = {}
 _document_meta: dict[str, CourtDocumentMeta] = {}
 
-# Facts a reviewer may record from the UI. Mirrors the facts.fact_name CHECK.
+# Facts a reviewer may record from the UI, grouped by how their value is
+# validated. These names and the facts.fact_name CHECK are kept in step: a
+# name the endpoint accepts but no rule consults would report an answer as
+# recorded while changing no determination, which is worse than refusing it.
 BOOLEAN_FACTS = frozenset(
-    {"victim_under_13", "registry_subject", "pending_charges_elsewhere"}
+    {
+        "victim_under_13",
+        "registry_subject",
+        "pending_charges_elsewhere",
+        "sexual_motivation",
+    }
 )
 DATE_FACTS = frozenset({"registry_end_date"})
+# Facts whose value is one of a fixed set of codes rather than a boolean or a
+# date. 'degree' takes the charges.degree enum: the attorney reads it off the
+# judgment of conviction, so the tool never has to reconstruct a degree from
+# the underlying facts of the offence.
+ENUM_FACTS: dict[str, frozenset[str]] = {"degree": frozenset(DEGREE_MAP)}
 
 
 def _db_path() -> str:
@@ -293,11 +307,12 @@ def _check_fact(
     Mirrors the facts.fact_name / status CHECK constraints so the UI gets a
     400 naming the problem instead of an opaque IntegrityError.
     """
-    if fact.fact_name not in BOOLEAN_FACTS | DATE_FACTS:
+    accepted = BOOLEAN_FACTS | DATE_FACTS | set(ENUM_FACTS)
+    if fact.fact_name not in accepted:
         raise HTTPException(
             status_code=400,
             detail=f"Unsupported fact_name {fact.fact_name!r}. "
-            f"Expected one of: {', '.join(sorted(BOOLEAN_FACTS | DATE_FACTS))}.",
+            f"Expected one of: {', '.join(sorted(accepted))}.",
         )
     if fact.status not in {"scraped", "staff_confirmed", "client_reported", "unknown"}:
         raise HTTPException(status_code=400, detail=f"Invalid status {fact.status!r}.")
@@ -314,6 +329,23 @@ def _check_fact(
                 status_code=400,
                 detail=f"{fact.fact_name} must be an ISO-8601 date.",
             ) from exc
+    if fact.fact_name in ENUM_FACTS and fact.value is not None:
+        allowed = ENUM_FACTS[fact.fact_name]
+        if fact.value not in allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{fact.fact_name} must be one of: "
+                f"{', '.join(sorted(allowed))}.",
+            )
+    # A degree is a property of one charge, and the whole point of collecting
+    # it is that this charge's degree is unknown. Letting it be recorded
+    # client-level would apply one judgment of conviction to every charge on
+    # the record.
+    if fact.fact_name == "degree" and fact.charge_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="degree must name a charge_id; it is a per-charge finding.",
+        )
 
     if fact.charge_id is not None:
         owned = connection.execute(

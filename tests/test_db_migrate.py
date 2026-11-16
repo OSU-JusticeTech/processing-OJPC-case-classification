@@ -35,7 +35,12 @@ def _legacy_core_sql() -> str:
 
 
 def _legacy_rules_sql() -> str:
-    """rules_schema.sql as it stood before offenses gained a degree."""
+    """rules_schema.sql as it stood before offenses gained a degree.
+
+    Also rolls the facts CHECK back to the five names it accepted before a
+    reviewer could supply a degree or a sexual-motivation finding, so the
+    migration that widens it is actually exercised.
+    """
     import re
 
     text = RULES_SCHEMA_PATH.read_text(encoding="utf-8")
@@ -47,7 +52,19 @@ def _legacy_rules_sql() -> str:
     )
     assert legacy != text, "rules_schema.sql no longer matches the pre-migration edit"
     assert "degree_citation" not in legacy
-    return legacy
+
+    old_facts_check = legacy.replace(
+        "'victim_under_13', 'registry_subject',\n"
+        "                      'registry_end_date', 'pending_charges_elsewhere',\n"
+        "                      'degree', 'sexual_motivation')),",
+        "'victim_under_13', 'offense_subsection',\n"
+        "                      'registry_subject', 'registry_end_date',\n"
+        "                      'pending_charges_elsewhere')),",
+    )
+    assert old_facts_check != legacy, (
+        "the facts.fact_name CHECK no longer matches the pre-migration edit"
+    )
+    return old_facts_check
 
 
 @pytest.fixture
@@ -108,6 +125,123 @@ def test_migrate_reports_each_step(legacy_db):
     assert "charges.degree accepts 'unclassified'" in applied
     assert "offenses.degree added" in applied
     assert "offenses.degree_citation added" in applied
+    assert (
+        "facts.fact_name accepts 'degree' and 'sexual_motivation', "
+        "drops 'offense_subsection'" in applied
+    )
+
+
+def test_legacy_database_rejects_a_reviewer_degree_fact(legacy_db):
+    """The starting condition for the facts migration."""
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    with pytest.raises(sqlite3.IntegrityError):
+        legacy_db.execute(
+            """
+            INSERT INTO facts (client_id, fact_name, value, status, recorded_by)
+            VALUES (?, 'degree', 'F3', 'staff_confirmed', 'test')
+            """,
+            (client_id,),
+        )
+
+
+def test_migrated_database_accepts_the_new_fact_names(legacy_db):
+    """The two findings the law team confirmed an attorney may supply."""
+    migrate(legacy_db)
+
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    charge_id = legacy_db.execute("SELECT id FROM charges LIMIT 1").fetchone()[0]
+    for name, value in (("degree", "F3"), ("sexual_motivation", "false")):
+        legacy_db.execute(
+            """
+            INSERT INTO facts
+                (client_id, charge_id, fact_name, value, status, recorded_by)
+            VALUES (?, ?, ?, ?, 'staff_confirmed', 'test')
+            """,
+            (client_id, charge_id, name, value),
+        )
+    # The append-only view still resolves after the table was replaced.
+    assert legacy_db.execute(
+        "SELECT COUNT(*) FROM current_facts WHERE client_id = ?", (client_id,)
+    ).fetchone()[0] == 2
+
+
+def test_migrate_drops_the_dead_subsection_fact_name(legacy_db):
+    """'offense_subsection' was never written or read, so it goes.
+
+    The subsection already resolves the degree through statute mapping: the
+    ruleset carries a row per robbery subsection, so 2911-02A3 reaches F3
+    under R.C. 2911.02(B) with no fact involved.
+    """
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    # Accepted before the migration...
+    legacy_db.execute(
+        """
+        INSERT INTO facts (client_id, fact_name, value, status, recorded_by)
+        VALUES (?, 'offense_subsection', 'A3', 'staff_confirmed', 'test')
+        """,
+        (client_id,),
+    )
+    legacy_db.execute("DELETE FROM facts")
+    legacy_db.commit()
+
+    migrate(legacy_db)
+
+    # ...and refused after it.
+    with pytest.raises(sqlite3.IntegrityError):
+        legacy_db.execute(
+            """
+            INSERT INTO facts (client_id, fact_name, value, status, recorded_by)
+            VALUES (?, 'offense_subsection', 'A3', 'staff_confirmed', 'test')
+            """,
+            (client_id,),
+        )
+
+
+def test_migrate_refuses_to_strand_a_subsection_row(legacy_db):
+    """Narrowing a CHECK must not silently delete the rows it orphans.
+
+    Nothing writes this name, so a row existing means an assumption is wrong.
+    The migration says which rows and stops.
+    """
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    legacy_db.execute(
+        """
+        INSERT INTO facts (client_id, fact_name, value, status, recorded_by)
+        VALUES (?, 'offense_subsection', 'A3', 'staff_confirmed', 'test')
+        """,
+        (client_id,),
+    )
+    legacy_db.commit()
+
+    with pytest.raises(RuntimeError, match="1 facts row"):
+        migrate(legacy_db)
+
+    # The row is still there: nothing was dropped to force the migration.
+    assert legacy_db.execute(
+        "SELECT COUNT(*) FROM facts WHERE fact_name = 'offense_subsection'"
+    ).fetchone()[0] == 1
+
+
+def test_migrate_preserves_recorded_facts(legacy_db):
+    """A rebuild of facts must not drop answers a reviewer already gave."""
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    charge_id = legacy_db.execute("SELECT id FROM charges LIMIT 1").fetchone()[0]
+    legacy_db.execute(
+        """
+        INSERT INTO facts
+            (client_id, charge_id, fact_name, value, status, source_note, recorded_by)
+        VALUES (?, ?, 'victim_under_13', 'false', 'staff_confirmed', 'note', 'test')
+        """,
+        (client_id, charge_id),
+    )
+    legacy_db.commit()
+
+    migrate(legacy_db)
+
+    row = legacy_db.execute(
+        "SELECT fact_name, value, status, source_note, recorded_by FROM facts"
+    ).fetchall()
+    assert row == [("victim_under_13", "false", "staff_confirmed", "note", "test")]
 
 
 def test_migrate_preserves_every_row(legacy_db):

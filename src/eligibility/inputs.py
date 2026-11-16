@@ -81,13 +81,14 @@ class EligibilityInputs:
     felony_degree: Optional[int] = None
     misdemeanor_degree: Optional[int] = None
     degree_raw: Optional[str] = None
-    # Where degree came from: 'docket' when the court printed it, 'ruleset'
+    # Where degree came from: 'reviewer' when a human entered it from the
+    # judgment of conviction, 'docket' when the court printed it, 'ruleset'
     # when it was taken from the statute's own classification,
     # 'ruleset_unclassified' for a statute that carries no degree at all, and
     # 'ruleset_varies' for a statute that derives degree from case facts. None
-    # means nobody has read the statute yet. A derived degree must stay
-    # distinguishable from a printed one, because an attorney checking the work
-    # needs to know which facts came off the docket.
+    # means nobody has read the statute yet. A derived or entered degree must
+    # stay distinguishable from a printed one, because an attorney checking the
+    # work needs to know which facts came off the docket.
     degree_source: Optional[str] = None
     degree_citation: Optional[str] = None
     # For 'ruleset_varies', the fact the statute's degree turns on.

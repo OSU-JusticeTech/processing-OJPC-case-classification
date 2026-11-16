@@ -1136,6 +1136,189 @@ def test_a_statute_that_varies_is_never_derived(db):
     assert "value of the property" in gaps["degree"].prompt
 
 
+def test_a_reviewer_supplied_degree_closes_the_varies_gap(db):
+    """Item 1 of the law team's answers, end to end.
+
+    Theft turns on the value and type of the property, so neither the docket
+    nor the ruleset can fix the degree. The recommendation is to read it off
+    the judgment of conviction, which is what this fact carries.
+    """
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-3",
+        statute="2913-02",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    _fact(db, client_id, "degree", "M1", charge_id)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw == "M1"
+    assert inputs.misdemeanor_degree == 1 and inputs.felony_degree == 0
+    # Provenance: an entered degree must never read as one the court printed.
+    assert inputs.degree_source == "reviewer"
+    assert "degree" not in {gap.field for gap in inputs.missing()}
+
+
+def test_a_reviewer_supplied_degree_outranks_the_docket(db):
+    """The judgment of conviction is the better authority on degree.
+
+    A scraped docket token can be wrong, and the attorney answering this is
+    reading the document that fixed the degree in the first place. Recorded as
+    'reviewer' so the override is visible rather than silent.
+    """
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-4",
+        statute="2913-02",
+        degree="F3",
+        discharge="2015-01-01",
+    )
+    _fact(db, client_id, "degree", "M1", charge_id)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw == "M1"
+    assert inputs.degree_source == "reviewer"
+
+
+def test_a_degree_fact_recorded_as_unknown_leaves_the_gap_open(db):
+    """status='unknown' is an answer of 'we could not tell', not a degree."""
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-DEG-5",
+        statute="2913-02",
+        degree=None,
+        discharge="2015-01-01",
+    )
+    _fact(db, client_id, "degree", None, charge_id, status="unknown")
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw is None
+    assert inputs.degree_source == "ruleset_varies"
+    assert "degree" in {gap.field for gap in inputs.missing()}
+
+
+def test_a_degree_fact_on_another_charge_does_not_leak(db):
+    """A degree is per-charge: one judgment cannot settle a different count."""
+    client_id = _client(db)
+    answered = _charge(
+        db, client_id, case_number="SYN-DEG-6", statute="2913-02",
+        degree=None, discharge="2015-01-01",
+    )
+    untouched = _charge(
+        db, client_id, case_number="SYN-DEG-7", statute="2913-02",
+        degree=None, discharge="2015-01-01",
+    )
+    _fact(db, client_id, "degree", "M1", answered)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    loaded = {
+        pair[0].charge_id: pair[0]
+        for pair in load_charge_inputs(db, client_id=client_id, ruleset_id=1)
+    }
+    assert loaded[answered].degree_raw == "M1"
+    assert loaded[untouched].degree_raw is None
+    assert "degree" in {gap.field for gap in loaded[untouched].missing()}
+
+
+def test_a_client_level_degree_fact_is_inert(db):
+    """A degree belongs to one judgment, so it cannot be a client-wide answer.
+
+    The API refuses to write one. This covers a row inserted another way:
+    it must be ignored, not spread across every charge on the record.
+    """
+    client_id = _client(db)
+    _charge(
+        db, client_id, case_number="SYN-DEG-8", statute="2913-02",
+        degree=None, discharge="2015-01-01",
+    )
+    _fact(db, client_id, "degree", "F1", None)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.degree_raw is None
+    assert inputs.degree_source == "ruleset_varies"
+    assert "degree" in {gap.field for gap in inputs.missing()}
+
+
+def test_a_reviewer_can_confirm_sexual_motivation(db):
+    """Item 4. R.C. 2903.04(A) is sexually oriented only on the case facts.
+
+    What is asked is whether the court records establish it, which a reviewer
+    can read off the judgment, plea or verdict. The tool never evaluates the
+    underlying conduct against the R.C. 2950.01 standard itself.
+    """
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-SM-1",
+        statute="2903-04A",
+        degree="F1",
+        discharge="2015-01-01",
+    )
+    _fact(db, client_id, "sexual_motivation", "true", charge_id)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.sexually_oriented_needs_fact_check is True
+    assert inputs.is_sexually_oriented_offense_under_rc_2950_01 is True
+    assert "sexual_motivation" not in {gap.field for gap in inputs.missing()}
+
+
+def test_a_reviewer_can_rule_out_sexual_motivation(db):
+    """'No' has to be recordable as False, not left as unknown."""
+    client_id = _client(db)
+    charge_id = _charge(
+        db,
+        client_id,
+        case_number="SYN-SM-2",
+        statute="2903-04A",
+        degree="F1",
+        discharge="2015-01-01",
+    )
+    _fact(db, client_id, "sexual_motivation", "false", charge_id)
+    db.commit()
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.is_sexually_oriented_offense_under_rc_2950_01 is False
+    assert "sexual_motivation" not in {gap.field for gap in inputs.missing()}
+
+
+def test_an_unanswered_sexual_motivation_stays_unknown(db):
+    """No fact means no conclusion. The charge keeps asking."""
+    client_id = _client(db)
+    _charge(
+        db,
+        client_id,
+        case_number="SYN-SM-3",
+        statute="2903-04A",
+        degree="F1",
+        discharge="2015-01-01",
+    )
+    map_charges_to_offenses(db)
+
+    inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
+    assert inputs.is_sexually_oriented_offense_under_rc_2950_01 is None
+    assert "sexual_motivation" in {gap.field for gap in inputs.missing()}
+
+
 def test_a_non_conviction_is_not_asked_rc_2953_32_questions(db):
     """R.C. 2953.32's inputs do not bear on a charge it does not govern.
 
