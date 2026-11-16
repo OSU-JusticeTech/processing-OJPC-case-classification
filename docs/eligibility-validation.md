@@ -32,12 +32,12 @@ and, where the degree is derived, the deciding fact in `offenses.degree_note`.
 
 | Result | Rows |
 |---|---|
-| A fixed degree the engine can use | 16 |
+| A fixed degree the engine can use | 20 |
 | `varies` — statute derives degree from case facts | 74 |
 | `unclassified` — statute carries no degree | 2 |
 | Unreadable (repealed section) | 1 |
 
-**The headline is that `varies` dominates, 74 rows against 15.** Most of Title 29
+**The headline is that `varies` dominates, 74 rows against 20.** Most of Title 29
 does not fix a degree; it derives one from property value, the victim's
 occupation, a prior conviction, or drug quantity. So classifying offences was
 never going to make the engine decide on its own, and the useful output is not
@@ -46,10 +46,27 @@ the degree but **which fact a reviewer has to go and find**. That is what
 `varies` statute now reports `degree_source='ruleset_varies'` and its `degree`
 gap names the deciding fact instead of only saying a degree is missing.
 
-`degree_source` distinguishes four states, and the distinction is the point:
-`docket` (the court printed it), `ruleset` (taken from the statute),
-`ruleset_unclassified` (the statute fixes none), `ruleset_varies` (read, and it
-derives). `None` means nobody has read it, which is now true of one row only.
+`degree_source` distinguishes five states, and the distinction is the point:
+`reviewer` (a human entered it from the judgment of conviction), `docket` (the
+court printed it), `ruleset` (taken from the statute), `ruleset_unclassified`
+(the statute fixes none), `ruleset_varies` (read, and it derives). `None` means
+nobody has read it, which is now true of one row only.
+
+A reviewer can now answer the `degree` gap, which is what the law team
+recommended on 2026-11-11 for the seven variable-degree statutes OJPC raised.
+The degree is already fixed by the judgment of conviction, so the tool does not
+reconstruct it from property values, drug quantities or prior-offence
+enhancements. It asks, and the attorney reads it off the judgment. An entered
+degree outranks the docket token as well as the ruleset, on the ground that the
+attorney is reading the document that fixed the degree while the docket token
+is scraped text that can be wrong. Every override is visible, because the
+source is recorded as `reviewer` and the UI labels it "entered from the
+judgment" rather than "from statute".
+
+**Needs confirmation:** that the override ordering is right. Letting an entered
+degree beat a printed one is our reading of which source is more authoritative,
+not something the law team was asked. The narrower alternative is to let the
+reviewer fill only a gap and never contradict the docket.
 
 Two data errors surfaced during the read and are worth separate attention:
 
@@ -218,20 +235,49 @@ only **2903.04(A)** can be a sexually oriented offence, and only where the
 underlying felony had sexual motivation. The seed reflects this — the
 whole-section row carries only `offense_of_violence`.
 
-Every statute marked `needs_fact_check: 1` is currently unanswerable — see the
-next item.
+Each statute marked `needs_fact_check: 1` is now answerable by a reviewer. See
+the next item.
 
-### 3. There is no fact for sexual motivation
+### 3. Sexual motivation is recordable (resolved 2026-11-12)
 
-`facts.fact_name` is a CHECK enum of `victim_under_13`, `offense_subsection`,
-`registry_subject`, `registry_end_date`, `pending_charges_elsewhere`. None of
-these records *whether the felony had sexual motivation*, which is what
-`needs_fact_check: 1` requires a human to supply.
+`facts.fact_name` now accepts `sexual_motivation`, so a charge on a
+`needs_fact_check: 1` statute is no longer permanently `needs_review`.
 
-Consequence today: any charge on a `needs_fact_check` statute is permanently
-`needs_review` — a reviewer cannot answer the question even if they know it.
-Fixing this means adding a fact name to `rules_schema.sql`, so it is a schema
-change and needs Bojan's sign-off alongside the legal answer.
+The question put to the reviewer is deliberately narrow: whether the judgment,
+plea, verdict or other court document **expressly establishes** sexual
+motivation or a qualifying victim age. It does not ask anyone to evaluate the
+underlying conduct against the R.C. 2950.01 standard, which is the line the law
+team drew on 2026-11-11, and the tool does not evaluate it either. Unanswered,
+the classification stays unknown and the charge stays `needs_review`, same as
+before.
+
+This was a CHECK enum change, so it carries a migration
+(`facts.fact_name accepts 'degree' and 'sexual_motivation'` in
+`src/db/migrate.py`) rather than reaching new databases only. Existing rows are
+preserved through the table rebuild, which `test_migrate_preserves_recorded_facts`
+covers. **Still wants Bojan's sign-off on the schema change**, since the facts
+table is his.
+
+The same change dropped `offense_subsection` from the enum, which nothing had
+ever written or read.
+
+It was meant for the one statute of the seven where a subsection alone fixes
+the degree, R.C. 2911.02(B): robbery under (A)(1) or (A)(2) is F2 and under
+(A)(3) is F3. It turned out to be unnecessary, because the ruleset already
+carries a row per robbery subsection, so a docket coded `2911-02A3` resolves to
+F3 with `degree_source='ruleset'` and no fact involved. Verified directly:
+
+```
+sub='A3'   degree='F3'   source='ruleset'          cite='R.C. 2911.02(B)'
+sub='A1'   degree='F2'   source='ruleset'          cite='R.C. 2911.02(B)'
+sub=''     degree=None   source='ruleset_varies'   cite='R.C. 2911.02(B)'
+```
+
+The third row is the case that used to have no route to an answer, and it now
+asks for `degree`, which is the thing the reviewer can actually read off the
+judgment. Narrowing a CHECK can orphan rows, so the migration counts any
+`offense_subsection` rows first and stops with a message naming them rather
+than deleting them to make itself pass.
 
 ### 4. Fines, fees, costs and restitution — no statutory basis for a bar
 
@@ -345,8 +391,12 @@ carries the R.C. 2921.43 seven-year rule and the Chapter 2950 clock forward
 into expungement. OJPC's answer 9 says the same thing — "Felony: 10 years after
 the time when the person became eligible to apply for sealing of that felony" —
 and their "do not apply the special 7-year rule" means do not use seven years
-*as* the expungement period, which this does not. There is no conflict; an
-earlier reading of their answer as mandating flat periods was wrong.
+*as* the expungement period, which this does not.
+
+That reconciliation is **one** reading of their answer, and the law team does
+not share it. See question 9 under "Settled by OJPC's written answers" below
+for the conflict and what still needs Lindsay's confirmation. An earlier
+version of this paragraph asserted there was no conflict, which overstated it.
 
 | Case | Sealing | Expungement |
 |---|---|---|
@@ -384,17 +434,51 @@ These were open and are now closed, with the engine matching:
 | 6 | Only two sealing-only categories exist | matches |
 | 7 | Waiting periods run **per conviction**, from that conviction's own final discharge | matches |
 | 8 | The handout's "seal" in the expungement column was a typo; F3 expungement is 13 years | matches |
-| 9 | The R.C. 2921.43 seven-year rule is **sealing only**; apply ordinary offence-level periods to expungement | matches |
+| 9 | The R.C. 2921.43 seven-year rule is **sealing only**; apply ordinary offence-level periods to expungement | **does not match — see below** |
 | 10 | Chapter 2950 five-year period is **sealing only** | fixed — the `expunge`/`registry` row was removed |
 
-Question 9 leaves one tension unresolved. R.C. 2953.32(B)(1)(b)(iii) sets felony
-expungement at "ten years after the time specified in division (B)(1)(a)",
-which would push felony expungement to 17 years on a record containing a
-2921.43 conviction. OJPC instead says to apply the ordinary offence-level
-period. The engine follows OJPC. Worth putting back to them explicitly.
+**Question 9 is the one open conflict, and this section used to describe it
+wrongly. The engine applies 17 years, not the ordinary offence-level period.**
+
+Measured, not inferred. An F5 discharged 2010-01-01 on a record that also
+carries a 2921.43 conviction returns:
+
+| Remedy | Earliest date | Period | Citation |
+|---|---|---|---|
+| Seal | 2017-01-01 | 7 years | R.C. 2953.32(B)(1)(a) |
+| Expunge | 2027-01-01 | **17 years** | R.C. 2953.32(B)(1)(b)(iii) |
+
+That follows from expungement being derived rather than flat: (B)(1)(b)(iii)
+sets it at "ten years after the time specified in division (B)(1)(a)", and
+(B)(1)(a)(iii) sets that time at seven years for a record containing a 2921.43
+conviction. The arithmetic carries the seven-year rule forward.
+
+Two readings of OJPC's answer 9 are both recorded in this document, and they
+are not compatible:
+
+1. The reconciling reading, under "Resolved against the statutory text" above:
+   their "do not apply the special 7-year rule" means do not use seven years
+   *as* the expungement period, which the derivation does not do, so there is
+   no conflict.
+2. The law team's reading, 2026-11-11: reading (B)(1)(b)(iii) together with
+   (B)(1)(a)(iii) "suggests a seventeen-year period after final discharge", and
+   this "differs from Lindsay's earlier answer directing us to apply the
+   ordinary offence-level period".
+
+The law team agrees with the 17-year arithmetic and treats the divergence from
+Lindsay's answer as real. Their recommendation is that until it is resolved the
+tool should **flag these cases for attorney review and display the dates under
+both approaches** rather than selecting one. **The engine does not do that
+yet.** It picks 17 years silently, which is the behaviour to change if their
+recommendation stands.
+
+**For Lindsay:** is there authority for the ordinary offence-level period
+notwithstanding the language of (B)(1)(b)(iii)? This needs an explicit answer,
+because the two readings differ by six years on a real applicant.
 
 Note also that R.C. 2921.43 is itself a first-degree misdemeanour, so it never
-reaches the felony rule on its own account.
+reaches the felony rule on its own account. The seven-year rule bites because
+the conviction sits *on the record*, alongside the felony being sealed.
 
 ## Still unanswered by OJPC
 

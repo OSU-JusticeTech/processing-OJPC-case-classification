@@ -20,6 +20,7 @@ import sqlite3
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+RULES_SCHEMA_PATH = Path(__file__).resolve().parent / "rules_schema.sql"
 
 
 def _columns(connection: sqlite3.Connection, table: str) -> list[str]:
@@ -170,12 +171,20 @@ def _rebuild_table(
 
 
 def migrate(
-    connection: sqlite3.Connection, *, schema_path: Path | str = SCHEMA_PATH
+    connection: sqlite3.Connection,
+    *,
+    schema_path: Path | str = SCHEMA_PATH,
+    rules_schema_path: Path | str = RULES_SCHEMA_PATH,
 ) -> list[str]:
     """Apply every pending schema change. Returns the steps that ran.
 
     An empty list means the database was already current, which is the normal
     case and is why this is cheap to call on open.
+
+    Two schema files, so two paths: the core tables come from schema.sql and
+    the rules engine layer from rules_schema.sql. A rebuild has to be handed
+    the file that actually defines the table, or `_target_sql` would not find
+    it at all.
     """
     applied: list[str] = []
 
@@ -240,6 +249,36 @@ def migrate(
             """
         )
         applied.append("ruleset_offense_degrees added")
+
+    # 4. facts.fact_name gained 'degree' and 'sexual_motivation', so a reviewer
+    #    can answer the two gaps the engine was raising with no way to resolve
+    #    them, and lost 'offense_subsection', which nothing ever wrote. Another
+    #    CHECK, so another rebuild — this one out of rules_schema.sql, which is
+    #    where facts is defined.
+    if _table_exists(connection, "facts"):
+        stored = _stored_sql(connection, "facts")
+        if (
+            "'sexual_motivation'" not in stored
+            or "'offense_subsection'" in stored
+        ):
+            # Narrowing a CHECK can orphan rows. Nothing ever wrote this name,
+            # so finding one means an assumption is wrong somewhere; say so
+            # rather than letting the rebuild fail on a constraint deep inside
+            # a transaction, or worse, dropping the row to make it pass.
+            stranded = connection.execute(
+                "SELECT COUNT(*) FROM facts WHERE fact_name = 'offense_subsection'"
+            ).fetchone()[0]
+            if stranded:
+                raise RuntimeError(
+                    f"{stranded} facts row(s) use 'offense_subsection', which the "
+                    "current schema drops. Nothing in the codebase writes that "
+                    "name, so resolve these rows by hand before migrating."
+                )
+            _rebuild_table(connection, "facts", schema_path=rules_schema_path)
+            applied.append(
+                "facts.fact_name accepts 'degree' and 'sexual_motivation', "
+                "drops 'offense_subsection'"
+            )
 
     if applied:
         connection.commit()

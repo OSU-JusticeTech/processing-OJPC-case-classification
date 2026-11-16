@@ -395,6 +395,193 @@ def test_registry_end_date_must_be_iso(client):
     assert good.status_code == 200
 
 
+def test_the_fact_allowlist_matches_the_schema_check(client):
+    """The drift this exists to stop.
+
+    The endpoint allowlist and the facts.fact_name CHECK are two statements of
+    the same thing. They had already come apart once: the schema accepted
+    'offense_subsection' and the API did not, and the engine asked for 'degree'
+    and 'sexual_motivation' that neither accepted. A name in the CHECK with no
+    way to post it is an unanswerable question; a name the API takes that the
+    CHECK rejects is a 500.
+    """
+    import re
+
+    import api_server
+    from db.connection import RULES_SCHEMA_PATH
+
+    body = re.search(
+        r"fact_name\s+TEXT NOT NULL CHECK \(fact_name IN \((.*?)\)\)",
+        RULES_SCHEMA_PATH.read_text(encoding="utf-8"),
+        re.DOTALL,
+    )
+    assert body, "could not find the facts.fact_name CHECK in rules_schema.sql"
+    schema_names = set(re.findall(r"'([a-z_0-9]+)'", body.group(1)))
+
+    api_names = (
+        set(api_server.BOOLEAN_FACTS)
+        | set(api_server.DATE_FACTS)
+        | set(api_server.ENUM_FACTS)
+    )
+    assert api_names == schema_names
+
+
+def test_every_missing_fact_is_either_answerable_or_a_data_task(client):
+    """A prompt a reviewer cannot answer is the bug class found on 2026-11-12.
+
+    The engine named 12 gaps and the endpoint accepted 4. The ones it does not
+    accept have to be genuinely ours to go and collect, not questions aimed at
+    a reviewer with no way to reply.
+    """
+    import api_server
+
+    # Facts the reviewer answers; everything else is a data task we own.
+    answerable = (
+        set(api_server.BOOLEAN_FACTS)
+        | set(api_server.DATE_FACTS)
+        | set(api_server.ENUM_FACTS)
+    )
+    data_tasks = {
+        "raw_statute_code",
+        "charge_offenses",
+        "final_discharge_date",
+        "money_owed",
+        "conviction_counts",
+        "non_conviction_path",
+    }
+
+    from eligibility.inputs import EligibilityInputs
+
+    # Every gap the engine can raise, gathered from the two shapes of record:
+    # a conviction missing everything, and a non-conviction.
+    gaps = {
+        gap.field
+        for gap in EligibilityInputs(charge_id=1, outcome="convicted").missing()
+    }
+    gaps |= {
+        gap.field
+        for gap in EligibilityInputs(charge_id=1, outcome="dismissed").missing()
+    }
+    # sexual_motivation only fires on a flagged statute, so add it explicitly.
+    gaps |= {
+        gap.field
+        for gap in EligibilityInputs(
+            charge_id=1,
+            outcome="convicted",
+            sexually_oriented_needs_fact_check=True,
+        ).missing()
+    }
+
+    unclassified = gaps - answerable - data_tasks
+    assert not unclassified, (
+        f"gaps that are neither answerable nor a declared data task: "
+        f"{sorted(unclassified)}"
+    )
+
+
+def test_a_reviewer_degree_resolves_a_varies_statute_over_the_api(client):
+    """The loop the law team's item 1 asks for, through the endpoint.
+
+    Theft derives its degree from the value of the property, so the tool
+    cannot settle it. Before this, the engine asked for the degree and the
+    endpoint had no way to accept the answer.
+    """
+    import api_server
+
+    charge_id = _seed_charge(
+        api_server._connection,
+        api_server._client_id,
+        case_number="B-600",
+        statute="2913-02",
+        degree=None,
+        discharge="2015-01-15",
+    )
+
+    first = client.get("/api/processing/eligibility").json()
+    entry = next(e for e in first["charges"] if e["charge_id"] == charge_id)
+    gaps = {gap["field"] for gap in entry["missing_facts"]}
+    assert "degree" in gaps
+    # The prompt tells the reviewer which fact settles it, per R.C. 2913.02(B).
+    prompt = next(g for g in entry["missing_facts"] if g["field"] == "degree")
+    assert "value of the property" in prompt["prompt"]
+
+    payload = client.post(
+        "/api/processing/facts",
+        json={"fact_name": "degree", "value": "M1", "charge_id": charge_id},
+    )
+    assert payload.status_code == 200, payload.text
+    entry = next(
+        e for e in payload.json()["charges"] if e["charge_id"] == charge_id
+    )
+    assert entry["degree"] == "M1"
+    assert entry["degree_source"] == "reviewer"
+    assert "degree" not in {gap["field"] for gap in entry["missing_facts"]}
+
+
+def test_a_degree_outside_the_enum_is_rejected(client):
+    """Free text would reach the rules in a shape they cannot read."""
+    import api_server
+
+    charge_id = _seed_charge(
+        api_server._connection,
+        api_server._client_id,
+        case_number="B-601",
+        statute="2913-02",
+        degree=None,
+        discharge="2015-01-15",
+    )
+    response = client.post(
+        "/api/processing/facts",
+        json={"fact_name": "degree", "value": "felony 1", "charge_id": charge_id},
+    )
+    assert response.status_code == 400
+    assert "must be one of" in response.json()["detail"]
+
+
+def test_a_client_level_degree_is_rejected(client):
+    """One judgment of conviction cannot set the degree of every charge."""
+    response = client.post(
+        "/api/processing/facts",
+        json={"fact_name": "degree", "value": "F3", "charge_id": None},
+    )
+    assert response.status_code == 400
+    assert "per-charge finding" in response.json()["detail"]
+
+
+def test_sexual_motivation_is_answerable_over_the_api(client):
+    """Item 4: R.C. 2903.04(A) is sexually oriented only on the case facts."""
+    import api_server
+
+    charge_id = _seed_charge(
+        api_server._connection,
+        api_server._client_id,
+        case_number="B-602",
+        statute="2903-04A",
+        degree="F1",
+        discharge="2015-01-15",
+    )
+
+    first = client.get("/api/processing/eligibility").json()
+    entry = next(e for e in first["charges"] if e["charge_id"] == charge_id)
+    assert "sexual_motivation" in {gap["field"] for gap in entry["missing_facts"]}
+
+    payload = client.post(
+        "/api/processing/facts",
+        json={
+            "fact_name": "sexual_motivation",
+            "value": "false",
+            "charge_id": charge_id,
+        },
+    )
+    assert payload.status_code == 200, payload.text
+    entry = next(
+        e for e in payload.json()["charges"] if e["charge_id"] == charge_id
+    )
+    assert "sexual_motivation" not in {
+        gap["field"] for gap in entry["missing_facts"]
+    }
+
+
 def test_require_published_blocks_an_unreviewed_ruleset(tmp_path, monkeypatch):
     """With the gate on, an in_review ruleset must not produce answers."""
     monkeypatch.setenv("OJPC_DB_PATH", str(tmp_path / "gated.sqlite"))

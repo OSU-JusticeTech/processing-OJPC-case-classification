@@ -118,10 +118,24 @@ CREATE TABLE facts (
     id            INTEGER PRIMARY KEY,
     client_id     INTEGER NOT NULL REFERENCES clients(id),
     charge_id     INTEGER REFERENCES charges(id),  -- NULL = client-level fact
+    -- 'degree' and 'sexual_motivation' are the two findings the law team
+    -- confirmed an attorney may supply from the court record rather than the
+    -- tool reconstructing them: the degree is already fixed by the judgment of
+    -- conviction, and R.C. 2950.01 turns on whether the judgment, plea or
+    -- verdict establishes sexual motivation or a qualifying victim age. Both
+    -- are readings of a document, not evaluations of disputed conduct.
+    --
+    -- 'offense_subsection' was removed, never having been written or read. It
+    -- was meant for the one statute where a subsection alone fixes the degree
+    -- (R.C. 2911.02(B): robbery under (A)(1) or (A)(2) is F2, (A)(3) is F3),
+    -- but the ruleset already carries a row per robbery subsection, so a
+    -- docket coded 2911-02A3 resolves to F3 through statute mapping with no
+    -- fact involved. A docket that omits the subsection now asks for 'degree'
+    -- instead, which is the answer the reviewer actually has.
     fact_name     TEXT NOT NULL CHECK (fact_name IN (
-                      'victim_under_13', 'offense_subsection',
-                      'registry_subject', 'registry_end_date',
-                      'pending_charges_elsewhere')),
+                      'victim_under_13', 'registry_subject',
+                      'registry_end_date', 'pending_charges_elsewhere',
+                      'degree', 'sexual_motivation')),
     value         TEXT,                            -- NULL allowed when status = 'unknown'
     status        TEXT NOT NULL CHECK (status IN (
                       'scraped', 'staff_confirmed', 'client_reported', 'unknown')),

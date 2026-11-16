@@ -228,6 +228,34 @@ def _lookup_fact(
     return None
 
 
+def _lookup_fact_text(
+    facts: dict[tuple[Optional[int], str], tuple[Any, Any]],
+    name: str,
+    charge_id: Optional[int] = None,
+    *,
+    charge_only: bool = False,
+) -> Optional[str]:
+    """A fact whose value is a code, not a boolean or a date.
+
+    `charge_only` drops the client-level fallback. A degree belongs to one
+    judgment of conviction, so a client-level row must not spread across every
+    charge on the record. The API refuses to write one, and this makes a row
+    inserted some other way inert rather than quietly wrong.
+    """
+    keys = (
+        ((charge_id, name),) if charge_only else ((charge_id, name), (None, name))
+    )
+    for key in keys:
+        if key in facts:
+            value, status = facts[key]
+            if status is not None and str(status).strip().lower() == "unknown":
+                return None
+            if value in (None, ""):
+                return None
+            return str(value).strip()
+    return None
+
+
 def _lookup_fact_date(
     facts: dict[tuple[Optional[int], str], tuple[Any, Any]],
     name: str,
@@ -394,7 +422,16 @@ def load_charge_inputs(
         chapter, section, subsection = split_statute_code(row["raw_statute_code"])
         charge_flags = flags.get(charge_id, {})
 
-        # The docket is the first authority on degree. Where it did not print
+        # A reviewer-entered degree outranks everything else. The law team's
+        # recommendation on the seven variable-degree statutes is to read the
+        # degree off the judgment of conviction, where the court has already
+        # fixed it, rather than have the tool reconstruct it from property
+        # values, drug quantities or prior-offence enhancements. An attorney
+        # reading that judgment is a better authority than a scraped docket
+        # token, so this wins even where the docket printed something; the
+        # source is recorded as 'reviewer' so the override is visible.
+        #
+        # Otherwise the docket is the first authority. Where it did not print
         # one, fall back to the degree the statute itself fixes. That is not
         # guesswork: it is ruleset data an attorney has signed off on, and it
         # is recorded as derived so nobody mistakes it for what the court
@@ -405,6 +442,14 @@ def load_charge_inputs(
         degree_source: Optional[str] = None if degree in (None, "unknown") else "docket"
         degree_citation: Optional[str] = None
         degree_note: Optional[str] = None
+
+        reviewed_degree = _lookup_fact_text(
+            facts, "degree", charge_id, charge_only=True
+        )
+        if reviewed_degree in DEGREE_MAP:
+            degree = reviewed_degree
+            degree_source = "reviewer"
+
         if degree in (None, "unknown") and charge_id in varies_notes:
             # The statute was read and fixes no degree. Distinct from a statute
             # nobody has looked at yet, which leaves all three of these None.
@@ -432,9 +477,18 @@ def load_charge_inputs(
         if "sexually_oriented" in charge_flags:
             # needs_fact_check=1 means the statute alone does not settle it; a
             # human must confirm sexual motivation or victim age (R.C. 2950.01).
-            # The facts table has no fact_name for that yet, so it stays unknown
-            # and the charge is reported as needs_review. See docs note.
-            sexually_oriented = None if charge_flags["sexually_oriented"] else True
+            # What the reviewer is asked for is narrow on purpose: whether the
+            # judgment, plea, verdict or other court document expressly
+            # establishes it. Evaluating the underlying conduct against that
+            # standard is an attorney's call and not a question this tool puts
+            # to a paralegal. Unanswered, it stays unknown and the charge is
+            # reported as needs_review.
+            if charge_flags["sexually_oriented"]:
+                sexually_oriented = _lookup_fact(
+                    facts, "sexual_motivation", charge_id
+                )
+            else:
+                sexually_oriented = True
         elif charge_id in mapped:
             sexually_oriented = False
 
