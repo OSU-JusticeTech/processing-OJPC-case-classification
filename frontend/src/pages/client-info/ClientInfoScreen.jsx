@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import AppNav from '../../shared/AppNav.jsx'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import {
   formatFutureAddress,
@@ -112,7 +111,6 @@ export default function ClientInfoScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page">
       <p className="breadcrumb">Dashboard / New Case / Client Info</p>
       <h1>Client Information</h1>

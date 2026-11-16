@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { uploadSpreadsheet } from '../../api/upload.js'
-import AppNav from '../../shared/AppNav.jsx'
 import FileDropzone from './FileDropzone.jsx'
 import ExtractedInfo from './ExtractedInfo.jsx'
 import ApplicationSummary from './ApplicationSummary.jsx'
@@ -91,7 +90,6 @@ export default function UploadScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page upload-page">
       <p className="breadcrumb">Dashboard / New Case</p>
       <h1>Start a New Application</h1>

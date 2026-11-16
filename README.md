@@ -107,7 +107,7 @@ py -3 -m testing_cli
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
 | `/applications` | Review / edit each court application | Working (UI only) |
-| `/download` | Attorney sign-off, then PDF download | Working (needs Submission API) |
+| `/download` | Staff sign-off, then PDF download | Working (needs Submission API) |
 
 Submission wizard state (upload → client info → applications → download) and
 multiple client cases live in this tab's `sessionStorage`; refreshes resume the

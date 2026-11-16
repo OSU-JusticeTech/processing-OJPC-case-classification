@@ -8,6 +8,8 @@ import UploadScreen from './pages/upload/UploadScreen.jsx'
 import ClientInfoScreen from './pages/client-info/ClientInfoScreen.jsx'
 import ApplicationsScreen from './pages/applications/ApplicationsScreen.jsx'
 import DownloadScreen from './pages/download/DownloadScreen.jsx'
+import DashboardScreen from './pages/dashboard/DashboardScreen.jsx'
+import ApplicationLayout from './shared/ApplicationLayout.jsx'
 import { WorkflowProvider } from './state/WorkflowContext.jsx'
 
 function App() {
@@ -20,10 +22,13 @@ function App() {
             <Route path="/processing" element={<ProcessingScreen />} />
             <Route path="/stored" element={<StoredScreen />} />
             <Route path="/laws" element={<LawRulesScreen />} />
-            <Route path="/upload" element={<UploadScreen />} />
-            <Route path="/client-info" element={<ClientInfoScreen />} />
-            <Route path="/applications" element={<ApplicationsScreen />} />
-            <Route path="/download" element={<DownloadScreen />} />
+            <Route path="/dashboard" element={<DashboardScreen />} />
+            <Route element={<ApplicationLayout />}>
+              <Route path="/upload" element={<UploadScreen />} />
+              <Route path="/client-info" element={<ClientInfoScreen />} />
+              <Route path="/applications" element={<ApplicationsScreen />} />
+              <Route path="/download" element={<DownloadScreen />} />
+            </Route>
             <Route path="*" element={<Navigate to="/login" replace />} />
           </Routes>
         </WorkflowProvider>

@@ -63,7 +63,7 @@ handy for UI work without Java installed.
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
-| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
+| `/download` | `pages/download/` | Staff sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Multiple client workflows are kept separately in
@@ -129,6 +129,6 @@ frontend/
 Per MR-14: **no real client data in this repo or in any AI tool.** Use synthetic or
 de-identified data only for development and testing.
 
-## Not Yet Built
+## TODO (Before Handoff)
 
-- Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)
+- Full disclaimer popup on Sign & Download that must be read and confirmed before the acknowledgement box can be checked; text to come from the law student team (`TODO(disclaimer)` in `DownloadScreen.jsx`)

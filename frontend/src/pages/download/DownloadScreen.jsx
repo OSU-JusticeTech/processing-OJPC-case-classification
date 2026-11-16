@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import JSZip from 'jszip'
-import AppNav from '../../shared/AppNav.jsx'
 import { COURTS, FORM_TITLES } from '../applications/ApplicationsScreen.jsx'
 import { commonPleasFormFromCase } from '../applications/CommonPleasForm.jsx'
 import { municipalFormFromCase } from '../applications/MunicipalForm.jsx'
@@ -55,7 +54,7 @@ function DownloadIcon() {
   )
 }
 
-// Final page: the attorney signs off, then downloads each court's application PDFs.
+// Final page: the reviewer (OJPC staff) signs off, then downloads each court's application PDFs.
 // Client, cases and form edits are passed in from Review & Edit through route state.
 export default function DownloadScreen() {
   const navigate = useNavigate()
@@ -81,14 +80,20 @@ export default function DownloadScreen() {
   const filled = attorneyName.trim() !== '' && signedDate !== ''
 
   // Pass the data back so Review & Edit keeps the edits. The forms can change there, so
-  // only the name and date are kept and the attorney signs again on returning.
+  // only the name and date are kept and the reviewer signs again on returning.
   function goToApplications() {
-    saveSignature()
+    saveSignature({ signedOff: false })
     navigate('/applications')
   }
 
+  function goToDashboard() {
+    saveSignature()
+    navigate('/dashboard')
+  }
+
+  // signedOff marks the application Done on the Dashboard
   function saveSignature(patch = {}) {
-    const signature = { attorneyName, signedDate, ...patch }
+    const signature = { attorneyName, signedDate, signedOff: confirmed, ...patch }
     setWorkflow((current) => ({ ...current, signature }))
     if (patch.attorneyName !== undefined) setAttorneyName(patch.attorneyName)
     if (patch.signedDate !== undefined) setSignedDate(patch.signedDate)
@@ -98,6 +103,12 @@ export default function DownloadScreen() {
   function resign() {
     setConfirmed(false)
     setAcknowledged(false)
+    saveSignature({ signedOff: false })
+  }
+
+  function sign() {
+    setConfirmed(true)
+    saveSignature({ signedOff: true })
   }
 
   // Returns { pdf, filename }, or null after recording the case's error
@@ -166,17 +177,16 @@ export default function DownloadScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page">
       <p className="breadcrumb">Dashboard / {client.fullName} / Sign &amp; Download</p>
       <h1>Sign &amp; Download</h1>
 
       <section className="card">
-        <h2 className="card-title">Attorney Sign-off</h2>
+        <h2 className="card-title">Sign-off</h2>
         {confirmed ? (
           <div className="client-info sign-off">
             <div>
-              <p className="field-label">Attorney name</p>
+              <p className="field-label">Reviewer name</p>
               <p className="field-value">{attorneyName}</p>
             </div>
             <div>
@@ -188,7 +198,7 @@ export default function DownloadScreen() {
           <div className="client-info sign-off">
             <div>
               <p className="field-label">
-                <label htmlFor="attorney-name">Attorney name</label>
+                <label htmlFor="attorney-name">Reviewer name</label>
               </p>
                 <input
                   id="attorney-name"
@@ -209,6 +219,12 @@ export default function DownloadScreen() {
             </div>
           </div>
         )}
+        {/*
+          TODO(disclaimer): Before this box can be checked, open a popup with the full disclaimer
+          language (the law student team is providing the text). The reviewer must read it and
+          click Confirm; only then is the box checked. Closing the popup without confirming leaves
+          it unchecked. Unchecking needs no popup.
+        */}
         <label className="sign-off-acknowledge">
           <input
             type="checkbox"
@@ -229,7 +245,7 @@ export default function DownloadScreen() {
               type="button"
               className="button-next"
               disabled={!filled || !acknowledged}
-              onClick={() => setConfirmed(true)}
+              onClick={sign}
             >
               Sign
             </button>
@@ -295,6 +311,12 @@ export default function DownloadScreen() {
             <path d="M19 12H5m0 0 6-6m-6 6 6 6" />
           </svg>
           Back
+        </button>
+        <button type="button" className="button-next" onClick={goToDashboard}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5h3v5h5V9.5" />
+          </svg>
+          Dashboard
         </button>
       </div>
     </main>
