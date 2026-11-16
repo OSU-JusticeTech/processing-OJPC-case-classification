@@ -25,14 +25,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "src"
+SRC = ROOT / "processing" / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 from db.connection import PROJECT_ROOT, initialize_database
 from eligibility import ensure_rules_ready
 from eligibility.seed import map_charges_to_offenses
-from processing_workflow import DEMO_CLIENT_NAME, ensure_demo_client
+from workflow import DEMO_CLIENT_NAME, ensure_demo_client
 
 # Its own file on purpose. data/ojpc.sqlite may hold whatever someone was last
 # testing against, including a pre-CHS schema, and demo rows should not land in

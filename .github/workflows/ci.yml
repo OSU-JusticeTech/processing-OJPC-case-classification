@@ -67,7 +67,7 @@ jobs:
                   '*.xls' '*.xlsx' '*.xlsm' '*.csv' '*.tsv' \
                   '*.doc' '*.docx' '*.pdf' \
                   '*.db' '*.sqlite' '*.sqlite3' \
-                | grep -vE '^tests/golden/' \
+                | grep -vE '^processing/tests/golden/' \
                 | grep -vE '^docs/submission/(templates|diagrams|mockups)/' \
                 | grep -vxF 'docs/submission/samples/CHS sample.xlsx' \
                 | grep -vxF 'docs/submission/samples/example CHS.xlsx' \
@@ -75,7 +75,7 @@ jobs:
           if [ -n "$bad" ]; then
             echo "::error::Documents or databases committed outside the allowed locations:"
             echo "$bad"
-            echo "Golden fixtures belong in tests/golden/ and must be synthetic"
+            echo "Golden fixtures belong in processing/tests/golden/ and must be synthetic"
             echo "or de-identified. A real conviction history sheet never belongs"
             echo "in the repository at all."
             exit 1
@@ -165,12 +165,12 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r processing/requirements.txt
 
       - name: Run Processing and token validation tests
-        run: python -m pytest tests -q --ignore=tests/test_golden_suite.py
+        run: python -m pytest processing/tests -q --ignore=processing/tests/golden
         env:
-          PYTHONPATH: src
+          PYTHONPATH: processing/src
 
   # ---------------------------------------------------------------------------
   # Golden suite: fixed case records against expected determinations, verdict
@@ -194,7 +194,7 @@ jobs:
           cache: pip
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r processing/requirements.txt
 
       - name: Confirm the golden suite is populated
         run: |
@@ -202,17 +202,17 @@ jobs:
           # A suite with no fixtures passes trivially. That would make this
           # check a green light that proves nothing, which is worse than no
           # check at all.
-          count=$(git ls-files 'tests/golden/cases/*.json' | wc -l)
+          count=$(git ls-files 'processing/tests/golden/cases/*.json' | wc -l)
           echo "Golden fixtures: $count"
           if [ "$count" -lt 1 ]; then
-            echo "::error::No golden fixtures found under tests/golden/cases/."
+            echo "::error::No golden fixtures found under processing/tests/golden/cases/."
             exit 1
           fi
 
       - name: Run the golden suite
-        run: python -m pytest tests/test_golden_suite.py -v --tb=short
+        run: python -m pytest processing/tests/golden/test_golden_suite.py -v --tb=short
         env:
-          PYTHONPATH: src
+          PYTHONPATH: processing/src
 
   backend-tests:
     name: Backend (JUnit)

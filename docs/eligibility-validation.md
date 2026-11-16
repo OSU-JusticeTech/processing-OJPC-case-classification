@@ -12,13 +12,13 @@ has to be settled first.
 
 | Artifact | Role |
 |---|---|
-| `src/Decision_Logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. |
-| `src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. |
-| `src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
+| `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. |
+| `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. |
+| `processing/src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
 | `ORC Ann. 2953.32/.33/.34.Pdf` | The statutory text, current through File 102 of the 136th General Assembly. |
 | `OJPC_Questions_Partially Answered.docx` | OJPC's written answers. Authoritative over the client handout. |
-| `tests/test_eligibility_rules.py` | Unit tests of the rules. |
-| `tests/golden/` | Attorney-confirmed case outcomes. Still empty. |
+| `processing/tests/eligibility/test_rules.py` | Unit tests of the rules. |
+| `processing/tests/golden/` | Attorney-confirmed case outcomes. Still empty. |
 
 The seed JSON is the audit trail: when a statute changes, its git diff shows
 exactly which classifications and periods moved, and the golden suite then
@@ -125,7 +125,7 @@ R.C. 2901.01(A)(9)(e), "a violation of division (C) of section 959.131"
 959.99(E)(2) makes it a flat F5, so it is a felony offence of violence and
 barred by (A)(1)(b). It is now a seed row.
 
-`tests/test_ruleset_against_statute.py` now transcribes all three parts of
+`processing/tests/eligibility/test_ruleset_against_statute.py` now transcribes all three parts of
 (A)(9)(a) plus (A)(9)(e), checks that the division-limited sections are flagged
 on exactly the named divisions, and has no exception list.
 
@@ -253,7 +253,7 @@ before.
 
 This was a CHECK enum change, so it carries a migration
 (`facts.fact_name accepts 'degree' and 'sexual_motivation'` in
-`src/db/migrate.py`) rather than reaching new databases only. Existing rows are
+`processing/src/db/migrate.py`) rather than reaching new databases only. Existing rows are
 preserved through the table rebuild, which `test_migrate_preserves_recorded_facts`
 covers. **Still wants Bojan's sign-off on the schema change**, since the facts
 table is his.
@@ -317,7 +317,7 @@ costs outstanding. Both are unanswered in
 
 `charges.restitution_owed` exists and the engine deliberately does **not**
 read it, for the same reason: whether outstanding restitution sits on the
-sentence side is unresolved. `src/eligibility/loader.py` says so at the SELECT.
+sentence side is unresolved. `processing/src/eligibility/loader.py` says so at the SELECT.
 
 ### 5. Third-degree felony counting — the engine deliberately does not decide
 
