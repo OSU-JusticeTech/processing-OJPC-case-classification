@@ -406,10 +406,66 @@
 .facts-used-list,
 .missing-logic-list,
 .decision-path,
+.unresolved-list,
 .path-condition-list {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/*
+  A cleared step folds down to its summary line. The control stays visible
+  either way so the full reasoning is always one click from the screen, never
+  removed from it.
+*/
+.path-conditions-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-navy);
+  list-style: none;
+}
+
+.path-conditions-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.path-conditions-toggle::before {
+  content: '▸';
+  font-size: 10px;
+  line-height: 1;
+}
+
+.path-conditions[open] > .path-conditions-toggle::before {
+  content: '▾';
+}
+
+.path-conditions-toggle:hover,
+.path-conditions-toggle:focus-visible {
+  text-decoration: underline;
+}
+
+.path-conditions[open] > .path-conditions-toggle {
+  margin-bottom: 4px;
+}
+
+.unresolved-list .path-condition:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.condition-phase-tag {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
 }
 
 .path-intro {

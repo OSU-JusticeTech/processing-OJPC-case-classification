@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EligibilityPanel from '../../../src/pages/processing/EligibilityPanel.jsx'
 
@@ -145,7 +145,10 @@ describe('EligibilityPanel', () => {
     dialog = screen.getByRole('dialog', { name: /decision logic/i })
     expect(dialog).toHaveTextContent(/Charge 22/)
     expect(dialog).toHaveTextContent(/ineligible for sealing/i)
-    expect(screen.getByText('Not satisfied')).toBeInTheDocument()
+    // Scoped to the path: the modal repeats anything that did not pass in its
+    // overview section, so an unscoped query matches twice.
+    const path = within(screen.getByRole('region', { name: /decision path/i }))
+    expect(path.getByText('Not satisfied')).toBeInTheDocument()
   })
 
   it('renders nothing without a payload', () => {

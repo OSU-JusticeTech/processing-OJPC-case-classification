@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DecisionLogicModal from '../../../src/pages/processing/DecisionLogicModal.jsx'
 
@@ -129,11 +129,117 @@ describe('DecisionLogicModal', () => {
         })}
       />,
     )
+    // Scoped to the path: anything that did not pass is deliberately repeated
+    // in the overview above it, so an unscoped query now matches twice.
+    const path = within(screen.getByRole('region', { name: /decision path/i }))
     expect(screen.getByText('Stopped here')).toBeInTheDocument()
-    expect(screen.getByText('Not satisfied')).toBeInTheDocument()
-    expect(screen.getByText('Could not evaluate')).toBeInTheDocument()
+    expect(path.getByText('Not satisfied')).toBeInTheDocument()
+    expect(path.getByText('Could not evaluate')).toBeInTheDocument()
     expect(screen.getAllByText(/does not apply/i).length).toBeGreaterThan(0)
     expect(screen.getAllByText('Statutory bar').length).toBeGreaterThan(0)
+  })
+
+  it('leaves a stopped step expanded and folds the steps that cleared', () => {
+    const { container } = render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        result={baseResult({
+          outcome: 'likely_ineligible',
+          conditions: [
+            condition({
+              code: 'traffic_excluded',
+              status: 'failed',
+              phase: 'exclusion',
+              description: 'Traffic chapter exclusion applies.',
+            }),
+            condition({
+              code: 'waiting_period_elapsed',
+              status: 'passed',
+              phase: 'waiting_period',
+              description: 'The statutory waiting period has elapsed.',
+            }),
+          ],
+        })}
+      />,
+    )
+    const folds = [...container.querySelectorAll('details.path-conditions')]
+    expect(folds).toHaveLength(2)
+    expect(folds[0].open).toBe(true) // statutory exclusions — stopped here
+    expect(folds[1].open).toBe(false) // waiting period — cleared
+  })
+
+  it('folds every step when nothing stopped the determination', () => {
+    const { container } = render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        result={baseResult()}
+      />,
+    )
+    const folds = [...container.querySelectorAll('details.path-conditions')]
+    expect(folds).toHaveLength(2)
+    expect(folds.some((fold) => fold.open)).toBe(false)
+    expect(screen.getAllByText('1 rule check')).toHaveLength(2)
+  })
+
+  it('lists everything that did not pass above the decision path', () => {
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        result={baseResult({
+          outcome: 'likely_ineligible',
+          conditions: [
+            condition({
+              code: 'traffic_excluded',
+              status: 'failed',
+              phase: 'exclusion',
+              description: 'Traffic chapter exclusion applies.',
+            }),
+            condition({
+              code: 'under_13_excluded',
+              status: 'unknown',
+              phase: 'exclusion',
+              description: 'Victim-under-13 exclusion is unresolved.',
+            }),
+            condition({
+              code: 'waiting_period_elapsed',
+              status: 'passed',
+              phase: 'waiting_period',
+              description: 'The statutory waiting period has elapsed.',
+            }),
+          ],
+        })}
+      />,
+    )
+    const overview = within(screen.getByRole('region', { name: /did not pass/i }))
+    expect(screen.getByText('Did not pass (2)')).toBeInTheDocument()
+    expect(overview.getByText('Traffic chapter exclusion applies.')).toBeInTheDocument()
+    // Unknown counts as not passing: a rule nobody could evaluate is not cleared.
+    expect(overview.getByText('Victim-under-13 exclusion is unresolved.')).toBeInTheDocument()
+    expect(
+      overview.queryByText('The statutory waiting period has elapsed.'),
+    ).toBeNull()
+  })
+
+  it('omits the overview when every check passed', () => {
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        result={baseResult()}
+      />,
+    )
+    expect(screen.queryByRole('region', { name: /did not pass/i })).toBeNull()
   })
 
   it('shows not-yet-eligible when ineligible with an earliest date', () => {

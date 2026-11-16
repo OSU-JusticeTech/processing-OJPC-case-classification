@@ -103,6 +103,11 @@ function annotatePath(groups, result) {
       index: index + 1,
       role,
       isSettling,
+      // Attorneys read the path for what went wrong. A step that cleared is
+      // confirmed by its summary line alone, so its per-rule checks start
+      // folded; a step that stopped or is missing information starts open,
+      // because that is the part being double-checked.
+      startOpen: role === 'stopped' || role === 'blocked',
       summary: phaseSummary(group, role),
     }
   })
@@ -175,33 +180,45 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
               </span>
             </div>
             <p className="path-step-summary">{step.summary}</p>
-            <ul className="path-condition-list">
-              {step.conditions.map((condition) => (
-                <li
-                  key={`${condition.phase}-${condition.code}`}
-                  className={`path-condition path-condition--${condition.status}${
-                    condition.status === 'failed' || condition.status === 'unknown'
-                      ? ' path-condition--decisive'
-                      : ''
-                  }`}
-                >
-                  <span
-                    className={`condition-status condition-status--${condition.status}`}
+            <details className="path-conditions" open={step.startOpen}>
+              <summary className="path-conditions-toggle">
+                {step.conditions.length === 1
+                  ? '1 rule check'
+                  : `${step.conditions.length} rule checks`}
+              </summary>
+              <ul className="path-condition-list">
+                {step.conditions.map((condition) => (
+                  <li
+                    key={`${condition.phase}-${condition.code}`}
+                    className={`path-condition path-condition--${condition.status}${
+                      condition.status === 'failed' || condition.status === 'unknown'
+                        ? ' path-condition--decisive'
+                        : ''
+                    }`}
                   >
-                    {STATUS_LABEL[condition.status] || condition.status}
-                  </span>
-                  <div className="path-condition-copy">
-                    <p className="condition-description">{condition.description}</p>
-                    {condition.detail && (
-                      <p className="condition-detail">{condition.detail}</p>
-                    )}
-                    {condition.citation && (
-                      <span className="reason-citation">{condition.citation}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
+                    <span
+                      className={`condition-status condition-status--${condition.status}`}
+                    >
+                      {STATUS_LABEL[condition.status] || condition.status}
+                    </span>
+                    <div className="path-condition-copy">
+                      {/*
+                        Citation first: a reviewer scanning a rule wants the
+                        section of the revised code before the prose, and the
+                        engine's longer detail line last.
+                      */}
+                      {condition.citation && (
+                        <span className="reason-citation">{condition.citation}</span>
+                      )}
+                      <p className="condition-description">{condition.description}</p>
+                      {condition.detail && (
+                        <p className="condition-detail">{condition.detail}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
             {index < steps.length - 1 && (
               <p className="path-arrow" aria-hidden="true">
                 ↓ {PHASE_ARROW[step.phase] || 'Continue'}
@@ -263,6 +280,16 @@ export default function DecisionLogicModal({
   if (!open || !entry || !result) return null
 
   const conditions = Array.isArray(result.conditions) ? result.conditions : []
+  // The overview an attorney asked for: everything the engine did not clear,
+  // in evaluation order, without walking the whole path. 'unknown' is included
+  // deliberately — a rule nobody could evaluate is not a rule that passed.
+  const unresolved = PHASE_ORDER.flatMap((phase) =>
+    conditions.filter(
+      (c) =>
+        (PHASE_ORDER.includes(c.phase) ? c.phase : 'exclusion') === phase &&
+        (c.status === 'failed' || c.status === 'unknown'),
+    ),
+  )
   const factsUsed = Array.isArray(entry.facts_used) ? entry.facts_used : []
   const missingFacts = Array.isArray(entry.missing_facts) ? entry.missing_facts : []
   const decisiveReasons = (result.reasons || []).filter((r) => r.decisive !== false)
@@ -328,6 +355,47 @@ export default function DecisionLogicModal({
             Applicable rule reference:{' '}
             <span className="reason-citation">{primaryCitation}</span>
           </p>
+        )}
+
+        {unresolved.length > 0 && (
+          <section
+            className="decision-section"
+            aria-labelledby="decision-unresolved-heading"
+          >
+            <h3
+              id="decision-unresolved-heading"
+              className="decision-section-title"
+            >
+              Did not pass ({unresolved.length})
+            </h3>
+            <p className="hint path-intro">
+              Every check the engine did not clear, in the order it ran them.
+              Each one is shown in context further down.
+            </p>
+            <ul className="unresolved-list">
+              {unresolved.map((condition) => (
+                <li
+                  key={`unresolved-${condition.phase}-${condition.code}`}
+                  className={`path-condition path-condition--${condition.status} path-condition--decisive`}
+                >
+                  <span
+                    className={`condition-status condition-status--${condition.status}`}
+                  >
+                    {STATUS_LABEL[condition.status] || condition.status}
+                  </span>
+                  <div className="path-condition-copy">
+                    {condition.citation && (
+                      <span className="reason-citation">{condition.citation}</span>
+                    )}
+                    <p className="condition-description">{condition.description}</p>
+                    <p className="condition-phase-tag">
+                      {PHASE_LABEL[condition.phase] || condition.phase}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
 
         <section className="decision-section" aria-labelledby="decision-path-heading">
