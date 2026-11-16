@@ -16,6 +16,18 @@ function remedy(remedyName, outcome, overrides = {}) {
     ],
     earliest_date: null,
     waiting_period_citation: 'R.C. 2953.32(B)(1)',
+    explanation:
+      'This charge was determined to have no modeled statutory bar for sealing because all applicable exclusion conditions were cleared and the waiting period has elapsed.',
+    conditions: [
+      {
+        code: 'felony_degree_excluded',
+        status: 'passed',
+        citation: 'R.C. 2953.32(A)(1)(f)',
+        description: 'First- and second-degree felonies cannot be sealed or expunged.',
+        detail: 'This exclusion does not apply to this charge.',
+        phase: 'exclusion',
+      },
+    ],
     ...overrides,
   }
 }
@@ -44,6 +56,10 @@ function payload(overrides = {}) {
         degree: 'M1',
         outcome: 'convicted',
         missing_facts: [],
+        facts_used: [
+          { label: 'Disposition', value: 'convicted' },
+          { label: 'Degree', value: 'M1' },
+        ],
         default: {
           charge_id: 11,
           scenario: 'default',
@@ -57,6 +73,81 @@ function payload(overrides = {}) {
 }
 
 describe('EligibilityPanel', () => {
+  it('opens decision logic for the selected remedy and charge', async () => {
+    const user = userEvent.setup()
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 11,
+              statute: '2913.02',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [],
+              facts_used: [{ label: 'Disposition', value: 'convicted' }],
+              default: {
+                charge_id: 11,
+                scenario: 'default',
+                seal: remedy('seal', 'likely_eligible'),
+                expunge: remedy('expunge', 'likely_eligible', {
+                  explanation:
+                    'This charge was determined to have no modeled statutory bar for expungement.',
+                }),
+              },
+            },
+            {
+              charge_id: 22,
+              statute: '2919.25',
+              degree: 'M1',
+              outcome: 'convicted',
+              missing_facts: [],
+              facts_used: [{ label: 'Disposition', value: 'convicted' }],
+              default: {
+                charge_id: 22,
+                scenario: 'default',
+                seal: remedy('seal', 'likely_ineligible', {
+                  explanation:
+                    'This charge was determined ineligible for sealing because one or more statutory exclusion conditions were satisfied.',
+                  conditions: [
+                    {
+                      code: 'domestic_violence_degree_excluded',
+                      status: 'failed',
+                      citation: 'R.C. 2953.32(A)(1)(g)',
+                      description: 'Domestic violence above M3/M4 is excluded.',
+                      detail: 'This exclusion applies and bars the remedy.',
+                      phase: 'exclusion',
+                    },
+                  ],
+                }),
+                expunge: remedy('expunge', 'likely_ineligible'),
+              },
+            },
+          ],
+          summary: { likely_eligible: 2, likely_ineligible: 2, needs_review: 0 },
+        })}
+      />,
+    )
+
+    const triggers = screen.getAllByRole('button', { name: /view decision logic/i })
+    expect(triggers.length).toBeGreaterThanOrEqual(4)
+
+    await user.click(triggers[0])
+    let dialog = screen.getByRole('dialog', { name: /decision logic/i })
+    expect(dialog).toHaveTextContent(/Charge 11/)
+    expect(dialog.querySelector('strong')).toHaveTextContent('Sealing')
+
+    await user.click(screen.getByRole('button', { name: /^close$/i }))
+    expect(screen.queryByRole('dialog', { name: /decision logic/i })).not.toBeInTheDocument()
+
+    // Expungement on charge 11 is the second trigger; sealing on charge 22 is later.
+    await user.click(triggers[2])
+    dialog = screen.getByRole('dialog', { name: /decision logic/i })
+    expect(dialog).toHaveTextContent(/Charge 22/)
+    expect(dialog).toHaveTextContent(/ineligible for sealing/i)
+    expect(screen.getByText('Not satisfied')).toBeInTheDocument()
+  })
+
   it('renders nothing without a payload', () => {
     const { container } = render(<EligibilityPanel payload={null} />)
     expect(container).toBeEmptyDOMElement()

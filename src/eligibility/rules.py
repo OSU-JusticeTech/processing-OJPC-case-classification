@@ -80,6 +80,156 @@ class Reason:
         }
 
 
+class ConditionStatus(str, Enum):
+    """How one modeled condition resolved for this evaluation."""
+
+    PASSED = "passed"
+    FAILED = "failed"
+    UNKNOWN = "unknown"
+    NOT_APPLICABLE = "not_applicable"
+
+
+@dataclass(frozen=True)
+class Condition:
+    """One condition the engine actually checked, for decision transparency."""
+
+    code: str
+    status: ConditionStatus
+    citation: str
+    description: str
+    detail: str
+    phase: str  # exclusion | sealing_only | waiting_period | grant_condition | scope
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "code": self.code,
+            "status": self.status.value,
+            "citation": self.citation,
+            "description": self.description,
+            "detail": self.detail,
+            "phase": self.phase,
+        }
+
+
+def _status_from_fired(fired: Optional[bool]) -> ConditionStatus:
+    if fired is True:
+        return ConditionStatus.FAILED
+    if fired is False:
+        return ConditionStatus.PASSED
+    return ConditionStatus.UNKNOWN
+
+
+def _exclusion_condition(
+    code: str,
+    fired: Optional[bool],
+    citation: str,
+    text: str,
+    unknown_text: Optional[str],
+) -> Condition:
+    status = _status_from_fired(fired)
+    if status is ConditionStatus.FAILED:
+        detail = "This exclusion applies and bars the remedy."
+    elif status is ConditionStatus.PASSED:
+        detail = "This exclusion does not apply to this charge."
+    else:
+        detail = (
+            unknown_text
+            or "The available facts do not settle whether this exclusion applies."
+        )
+    return Condition(
+        code=code,
+        status=status,
+        citation=citation,
+        description=text,
+        detail=detail,
+        phase="exclusion",
+    )
+
+
+def _build_explanation(
+    *,
+    remedy: str,
+    outcome: Outcome,
+    conditions: list[Condition],
+    reasons: list[Reason],
+    earliest_date: Optional[date],
+) -> str:
+    """One attorney-facing paragraph derived from the same path as the outcome."""
+    remedy_label = "sealing" if remedy == "seal" else "expungement"
+    failed = [c for c in conditions if c.status is ConditionStatus.FAILED]
+    unknown = [c for c in conditions if c.status is ConditionStatus.UNKNOWN]
+
+    if any(c.code == "not_a_conviction" for c in conditions):
+        return (
+            f"Eligibility for {remedy_label} under R.C. 2953.32 could not be "
+            "determined because this charge is not a conviction; sealing a "
+            "non-conviction runs under a different section and is out of scope "
+            "for this determination."
+        )
+
+    if outcome is Outcome.LIKELY_ELIGIBLE:
+        return (
+            f"This charge was determined to have no modeled statutory bar for "
+            f"{remedy_label} because all applicable exclusion conditions were "
+            "cleared and the waiting period has elapsed. Rehabilitation and the "
+            "balance against the State's interest remain for the court; the "
+            "attorney makes the final determination."
+        )
+
+    if outcome is Outcome.LIKELY_INELIGIBLE and earliest_date is not None:
+        blocker = next(
+            (c for c in failed if c.phase in ("waiting_period", "grant_condition")),
+            failed[0] if failed else None,
+        )
+        if blocker and blocker.phase == "waiting_period":
+            return (
+                f"This charge is not yet eligible for {remedy_label} because the "
+                f"waiting-period condition was not satisfied. The earliest date "
+                f"computed by the engine is {earliest_date.isoformat()}."
+            )
+        if blocker:
+            return (
+                f"This charge was determined ineligible for {remedy_label} at this "
+                f"time because a required condition was not satisfied "
+                f"({blocker.description}). The earliest date shown is "
+                f"{earliest_date.isoformat()}."
+            )
+        return (
+            f"This charge is not yet eligible for {remedy_label}. The earliest "
+            f"date computed by the engine is {earliest_date.isoformat()}."
+        )
+
+    if outcome is Outcome.LIKELY_INELIGIBLE:
+        if failed:
+            names = "; ".join(c.description for c in failed)
+            return (
+                f"This charge was determined ineligible for {remedy_label} because "
+                f"one or more statutory exclusion conditions were satisfied: "
+                f"{names}"
+            )
+        decisive = next((r for r in reasons if r.decisive), None)
+        if decisive:
+            return (
+                f"This charge was determined ineligible for {remedy_label}: "
+                f"{decisive.text}"
+            )
+        return f"This charge was determined ineligible for {remedy_label}."
+
+    # needs_review
+    if unknown:
+        names = "; ".join(c.description for c in unknown[:3])
+        more = "" if len(unknown) <= 3 else f" ({len(unknown) - 3} more)"
+        return (
+            f"Eligibility for {remedy_label} could not be determined because "
+            f"required information is unresolved: {names}{more}."
+        )
+    if reasons:
+        return (
+            f"Eligibility for {remedy_label} requires review: {reasons[0].text}"
+        )
+    return f"Eligibility for {remedy_label} could not be determined from the available facts."
+
+
 @dataclass
 class RemedyResult:
     remedy: str
@@ -87,6 +237,8 @@ class RemedyResult:
     reasons: list[Reason] = field(default_factory=list)
     earliest_date: Optional[date] = None
     waiting_period_citation: Optional[str] = None
+    conditions: list[Condition] = field(default_factory=list)
+    explanation: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -95,6 +247,8 @@ class RemedyResult:
             "reasons": [r.as_dict() for r in self.reasons],
             "earliest_date": self.earliest_date.isoformat() if self.earliest_date else None,
             "waiting_period_citation": self.waiting_period_citation,
+            "conditions": [c.as_dict() for c in self.conditions],
+            "explanation": self.explanation,
         }
 
 
@@ -548,6 +702,85 @@ def _waiting_period_result(
 # ---------------------------------------------------------------------------
 
 
+def _waiting_period_condition(
+    elapsed: Optional[bool],
+    earliest: Optional[date],
+    wp_citation: Optional[str],
+    wp_reasons: list[Reason],
+) -> Condition:
+    citation = wp_citation or (wp_reasons[0].citation if wp_reasons else "R.C. 2953.32(B)(1)")
+    if elapsed is True:
+        detail = (
+            f"The waiting period has elapsed"
+            + (f" (earliest date {earliest.isoformat()})" if earliest else "")
+            + "."
+        )
+        return Condition(
+            code="waiting_period_elapsed",
+            status=ConditionStatus.PASSED,
+            citation=citation,
+            description="The statutory waiting period for this remedy has elapsed.",
+            detail=detail,
+            phase="waiting_period",
+        )
+    if elapsed is False:
+        text = wp_reasons[0].text if wp_reasons else "The waiting period has not elapsed."
+        return Condition(
+            code="waiting_period_not_elapsed",
+            status=ConditionStatus.FAILED,
+            citation=citation,
+            description="The statutory waiting period for this remedy has not elapsed.",
+            detail=text,
+            phase="waiting_period",
+        )
+    # elapsed is None — data gap or competing rules, not a finding of ineligibility
+    if wp_reasons:
+        reason = wp_reasons[0]
+        return Condition(
+            code=reason.code,
+            status=ConditionStatus.UNKNOWN,
+            citation=reason.citation,
+            description=reason.text,
+            detail="The waiting period could not be evaluated from the available facts.",
+            phase="waiting_period",
+        )
+    return Condition(
+        code="waiting_period_indeterminate",
+        status=ConditionStatus.UNKNOWN,
+        citation=citation,
+        description="The waiting period could not be evaluated from the available facts.",
+        detail="Required inputs for the waiting-period clock are unresolved.",
+        phase="waiting_period",
+    )
+
+
+def _finalize_remedy(
+    *,
+    remedy: str,
+    outcome: Outcome,
+    reasons: list[Reason],
+    conditions: list[Condition],
+    earliest_date: Optional[date] = None,
+    waiting_period_citation: Optional[str] = None,
+) -> RemedyResult:
+    explanation = _build_explanation(
+        remedy=remedy,
+        outcome=outcome,
+        conditions=conditions,
+        reasons=reasons,
+        earliest_date=earliest_date,
+    )
+    return RemedyResult(
+        remedy=remedy,
+        outcome=outcome,
+        reasons=reasons,
+        earliest_date=earliest_date,
+        waiting_period_citation=waiting_period_citation,
+        conditions=conditions,
+        explanation=explanation,
+    )
+
+
 def _evaluate_remedy(
     inputs: EligibilityInputs,
     periods: Iterable[WaitingPeriod],
@@ -555,8 +788,12 @@ def _evaluate_remedy(
 ) -> RemedyResult:
     reasons: list[Reason] = []
     unknown_exclusions: list[Reason] = []
+    conditions: list[Condition] = []
 
     for code, fired, citation, text, unknown_text in _exclusions(inputs):
+        conditions.append(
+            _exclusion_condition(code, fired, citation, text, unknown_text)
+        )
         if fired is True:
             reasons.append(Reason(code, citation, text))
         elif fired is None:
@@ -579,6 +816,16 @@ def _evaluate_remedy(
                     "This offence may be sealed but not expunged.",
                 )
             )
+            conditions.append(
+                Condition(
+                    code="sealing_only_category",
+                    status=ConditionStatus.FAILED,
+                    citation="R.C. 2953.32(A)(2)",
+                    description="This offence may be sealed but not expunged.",
+                    detail="R.C. 2953.32(A)(2) bars expungement for this category.",
+                    phase="sealing_only",
+                )
+            )
         elif sealing_only is None:
             unknown_exclusions.append(
                 Reason(
@@ -587,13 +834,53 @@ def _evaluate_remedy(
                     "Cannot determine whether this is a sealing-only category.",
                 )
             )
+            conditions.append(
+                Condition(
+                    code="sealing_only_category",
+                    status=ConditionStatus.UNKNOWN,
+                    citation="R.C. 2953.32(A)(2)",
+                    description="Cannot determine whether this is a sealing-only category.",
+                    detail="Available facts do not settle whether expungement is barred under (A)(2).",
+                    phase="sealing_only",
+                )
+            )
+        else:
+            conditions.append(
+                Condition(
+                    code="sealing_only_category",
+                    status=ConditionStatus.PASSED,
+                    citation="R.C. 2953.32(A)(2)",
+                    description="This offence is not limited to sealing only.",
+                    detail="The sealing-only exception does not apply.",
+                    phase="sealing_only",
+                )
+            )
+    else:
+        conditions.append(
+            Condition(
+                code="sealing_only_category",
+                status=ConditionStatus.NOT_APPLICABLE,
+                citation="R.C. 2953.32(A)(2)",
+                description="Sealing-only categories affect expungement, not sealing.",
+                detail="This condition does not apply when evaluating sealing.",
+                phase="sealing_only",
+            )
+        )
 
     # A definite exclusion settles the question even if other facts are unknown.
     if reasons:
-        return RemedyResult(remedy=remedy, outcome=Outcome.LIKELY_INELIGIBLE, reasons=reasons)
+        return _finalize_remedy(
+            remedy=remedy,
+            outcome=Outcome.LIKELY_INELIGIBLE,
+            reasons=reasons,
+            conditions=conditions,
+        )
 
     elapsed, earliest, wp_citation, wp_reasons = _waiting_period_result(
         inputs, periods, remedy
+    )
+    conditions.append(
+        _waiting_period_condition(elapsed, earliest, wp_citation, wp_reasons)
     )
 
     blockers: list[Reason] = []
@@ -623,6 +910,21 @@ def _evaluate_remedy(
                 "of a sentence, but where the line falls is unsettled.",
             )
         )
+        conditions.append(
+            Condition(
+                code="discharge_not_established",
+                status=ConditionStatus.UNKNOWN,
+                citation="R.C. 2953.32(B)(1)",
+                description=(
+                    "A sentence-related fine or fee is outstanding, so final "
+                    "discharge may not have occurred."
+                ),
+                detail=(
+                    "Treated as unresolved discharge timing, not as a statutory bar."
+                ),
+                phase="waiting_period",
+            )
+        )
     elif inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction is None:
         unknown_exclusions.append(
             Reason(
@@ -630,6 +932,29 @@ def _evaluate_remedy(
                 "R.C. 2953.32(B)(1)",
                 "Unknown whether a sentence-related fine or fee is outstanding, "
                 "so it is not established that final discharge has occurred.",
+            )
+        )
+        conditions.append(
+            Condition(
+                code="outstanding_penalty_unknown",
+                status=ConditionStatus.UNKNOWN,
+                citation="R.C. 2953.32(B)(1)",
+                description=(
+                    "Unknown whether a sentence-related fine or fee is outstanding."
+                ),
+                detail="Final discharge is not established from the available facts.",
+                phase="waiting_period",
+            )
+        )
+    else:
+        conditions.append(
+            Condition(
+                code="outstanding_penalty",
+                status=ConditionStatus.PASSED,
+                citation="R.C. 2953.32(B)(1)",
+                description="No outstanding sentence-related fine or fee is recorded.",
+                detail="Does not undermine the recorded final discharge date.",
+                phase="waiting_period",
             )
         )
 
@@ -641,12 +966,43 @@ def _evaluate_remedy(
                 "The applicant has pending criminal charges.",
             )
         )
+        conditions.append(
+            Condition(
+                code="pending_charges",
+                status=ConditionStatus.FAILED,
+                citation="R.C. 2953.32(D)(1)(b), (D)(2)",
+                description="The applicant has pending criminal charges.",
+                detail="Pending charges block granting the remedy at this time.",
+                phase="grant_condition",
+            )
+        )
     elif inputs.has_pending_criminal_charges is None:
         unknown_exclusions.append(
             Reason(
                 "pending_charges_unknown",
                 "R.C. 2953.32(D)(1)(b), (D)(2)",
                 "Unknown whether the applicant has pending criminal charges.",
+            )
+        )
+        conditions.append(
+            Condition(
+                code="pending_charges",
+                status=ConditionStatus.UNKNOWN,
+                citation="R.C. 2953.32(D)(1)(b), (D)(2)",
+                description="Unknown whether the applicant has pending criminal charges.",
+                detail="This grant condition could not be evaluated.",
+                phase="grant_condition",
+            )
+        )
+    else:
+        conditions.append(
+            Condition(
+                code="pending_charges",
+                status=ConditionStatus.PASSED,
+                citation="R.C. 2953.32(D)(1)(b), (D)(2)",
+                description="No pending criminal charges are recorded for the applicant.",
+                detail="This grant condition does not bar the remedy.",
+                phase="grant_condition",
             )
         )
 
@@ -664,19 +1020,21 @@ def _evaluate_remedy(
         #
         # The date is still shown, because it is the earliest the remedy could
         # become available, but it is now shown next to what might prevent it.
-        return RemedyResult(
+        return _finalize_remedy(
             remedy=remedy,
             outcome=Outcome.LIKELY_INELIGIBLE,
             reasons=blockers + unknown_exclusions,
+            conditions=conditions,
             earliest_date=earliest,
             waiting_period_citation=wp_citation,
         )
 
     if elapsed is None or unknown_exclusions:
-        return RemedyResult(
+        return _finalize_remedy(
             remedy=remedy,
             outcome=Outcome.NEEDS_REVIEW,
             reasons=(wp_reasons if elapsed is None else []) + unknown_exclusions,
+            conditions=conditions,
             # A date computed from a discharge that may not have happened would
             # read as authoritative on screen. Withhold it.
             earliest_date=None if discharge_unestablished else earliest,
@@ -694,10 +1052,11 @@ def _evaluate_remedy(
             decisive=False,
         )
     ]
-    return RemedyResult(
+    return _finalize_remedy(
         remedy=remedy,
         outcome=Outcome.LIKELY_ELIGIBLE,
         reasons=advisory,
+        conditions=conditions,
         earliest_date=earliest,
         waiting_period_citation=wp_citation,
     )
@@ -726,10 +1085,33 @@ def evaluate(
             "convictions; sealing a dismissal or acquittal runs under a "
             "different section and is out of scope for this determination.",
         )
+        scope = Condition(
+            code="not_a_conviction",
+            status=ConditionStatus.NOT_APPLICABLE,
+            citation="R.C. 2953.32; cf. R.C. 2953.33",
+            description=reason.text,
+            detail=(
+                "R.C. 2953.32 conviction rules do not apply; non-conviction "
+                "sealing is out of scope for this determination."
+            ),
+            phase="scope",
+        )
+        seal = _finalize_remedy(
+            remedy="seal",
+            outcome=Outcome.NEEDS_REVIEW,
+            reasons=[reason],
+            conditions=[scope],
+        )
+        expunge = _finalize_remedy(
+            remedy="expunge",
+            outcome=Outcome.NEEDS_REVIEW,
+            reasons=[reason],
+            conditions=[scope],
+        )
         return Determination(
             charge_id=inputs.charge_id,
-            seal=RemedyResult("seal", Outcome.NEEDS_REVIEW, [reason]),
-            expunge=RemedyResult("expunge", Outcome.NEEDS_REVIEW, [reason]),
+            seal=seal,
+            expunge=expunge,
             scenario=scenario,
         )
 

@@ -17,11 +17,157 @@ from typing import Any, Optional
 
 from db.connection import apply_rules_schema, has_rules_schema
 
+from .inputs import EligibilityInputs
 from .loader import load_charge_inputs, load_waiting_periods
 from .rules import Determination, Outcome, evaluate
 from .seed import map_charges_to_offenses, seed_ruleset
 
 ENGINE_VERSION = "python-mirror-0.1"
+
+
+def _tri_label(value: Optional[bool]) -> str:
+    if value is True:
+        return "Yes"
+    if value is False:
+        return "No"
+    return "Unknown"
+
+
+def facts_used_from_inputs(inputs: EligibilityInputs) -> list[dict[str, Any]]:
+    """Human-readable facts the engine used for this charge (for transparency UI)."""
+    statute = None
+    if inputs.statute_chapter and inputs.statute_section:
+        statute = (
+            f"{inputs.statute_chapter}.{inputs.statute_section}"
+            f"{inputs.statute_subsection or ''}"
+        )
+
+    facts: list[dict[str, Any]] = [
+        {"label": "Disposition", "value": inputs.outcome or "Unknown"},
+        {
+            "label": "Statute",
+            "value": f"R.C. {statute}" if statute else "Unknown",
+            "citation": "R.C. 2953.32(A)(1)",
+        },
+        {
+            "label": "Degree",
+            "value": inputs.degree_raw or "Unknown",
+            "citation": inputs.degree_citation or "R.C. 2953.32(A)(1), (B)(1)",
+        },
+        {
+            "label": "Final discharge date",
+            "value": (
+                inputs.final_discharge_date.isoformat()
+                if inputs.final_discharge_date
+                else "Unknown"
+            ),
+            "citation": "R.C. 2953.32(B)(1)",
+        },
+        {
+            "label": "Assessed as of",
+            "value": inputs.current_date.isoformat(),
+        },
+        {
+            "label": "Felony offence of violence",
+            "value": _tri_label(inputs.is_felony_offense_of_violence),
+            "citation": "R.C. 2901.01",
+        },
+        {
+            "label": "Sexually oriented offence (R.C. 2950.01)",
+            "value": _tri_label(inputs.is_sexually_oriented_offense_under_rc_2950_01),
+            "citation": "R.C. 2950.01",
+        },
+        {
+            "label": "Subject to Chapter 2950 registration",
+            "value": _tri_label(inputs.applicant_subject_to_chapter_2950_requirements),
+            "citation": "R.C. 2953.32(A)(1)(c), (B)(1)(a)(iv)",
+        },
+        {
+            "label": "Victim under 13 in offence circumstances",
+            "value": _tri_label(inputs.victim_under_13_in_offense_circumstances),
+            "citation": "R.C. 2953.32(A)(1)(d)",
+        },
+        {
+            "label": "Outstanding sentence-related fine or fee",
+            "value": _tri_label(
+                inputs.outstanding_fine_or_fee_that_is_penalty_for_conviction
+            ),
+            "citation": "R.C. 2953.32(B)(1)",
+        },
+        {
+            "label": "Pending criminal charges",
+            "value": _tri_label(inputs.has_pending_criminal_charges),
+            "citation": "R.C. 2953.32(D)(1)(b), (D)(2)",
+        },
+    ]
+
+    if inputs.is_domestic_violence_statute:
+        facts.append(
+            {
+                "label": "Domestic violence statute (R.C. 2919.25)",
+                "value": "Yes",
+                "citation": "R.C. 2953.32(A)(1)(g)",
+            }
+        )
+    if inputs.is_theft_in_office_statute:
+        facts.append(
+            {
+                "label": "Theft in office (R.C. 2921.41)",
+                "value": "Yes",
+                "citation": "R.C. 2953.32(A)(1)(e)",
+            }
+        )
+    if inputs.record_includes_2921_43:
+        facts.append(
+            {
+                "label": "Record includes R.C. 2921.43 conviction",
+                "value": "Yes",
+                "citation": "R.C. 2953.32(B)(1)(a)(iii)",
+            }
+        )
+    if inputs.felony_degree == 3 or (
+        inputs.felony_count is not None and inputs.felony_count > 0
+    ):
+        facts.append(
+            {
+                "label": "Felony conviction count (after R.C. 2953.32(A)(3))",
+                "value": (
+                    str(inputs.felony_count)
+                    if inputs.felony_count is not None
+                    else "Unknown"
+                ),
+                "citation": "R.C. 2953.32(A)(1)(h); R.C. 2953.32(A)(3)",
+            }
+        )
+        facts.append(
+            {
+                "label": "Third-degree felony count",
+                "value": (
+                    str(inputs.third_degree_felony_count)
+                    if inputs.third_degree_felony_count is not None
+                    else "Unknown"
+                ),
+                "citation": "R.C. 2953.32(A)(1)(h)",
+            }
+        )
+    if inputs.registry_requirements_end_date is not None:
+        facts.append(
+            {
+                "label": "Chapter 2950 requirements end date",
+                "value": inputs.registry_requirements_end_date.isoformat(),
+                "citation": "R.C. 2953.32(B)(1)(a)(iv)",
+            }
+        )
+    if inputs.degree_source:
+        facts.append(
+            {
+                "label": "Degree source",
+                "value": inputs.degree_source.replace("_", " "),
+                "citation": inputs.degree_citation,
+            }
+        )
+
+    return facts
 
 # The Catala spec this engine mirrors. Recorded alongside results so a later
 # differential run can say which spec revision an answer came from.
@@ -188,6 +334,7 @@ def evaluate_client(
             "degree_note": inputs.degree_note,
             "outcome": inputs.outcome,
             "missing_facts": [m.as_dict() for m in inputs.missing()],
+            "facts_used": facts_used_from_inputs(inputs),
             "default": default.as_dict(),
         }
 

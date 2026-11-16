@@ -321,6 +321,329 @@
   color: var(--color-text-muted);
 }
 
+.decision-logic-trigger {
+  margin-top: 12px;
+}
+
+.modal-card--decision {
+  width: min(720px, 100%);
+}
+
+.decision-identity {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.decision-identity strong {
+  color: var(--color-text);
+  font-weight: 700;
+}
+
+.decision-outcome-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 16px;
+}
+
+.decision-earliest {
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.decision-earliest strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.decision-explanation {
+  margin: 14px 0 0;
+  padding: 2px 0 2px 12px;
+  border-left: 3px solid var(--color-navy);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.decision-rule-ref {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.decision-section {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+
+.decision-section-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-navy);
+}
+
+.facts-used-list,
+.missing-logic-list,
+.decision-path,
+.path-condition-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.path-intro {
+  margin: 0 0 14px;
+}
+
+.decision-path {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+}
+
+.path-step {
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  gap: 12px;
+  align-items: stretch;
+}
+
+.path-step-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.path-step-number {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid var(--color-border);
+  background: var(--color-white);
+  color: var(--color-text-muted);
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.path-step--cleared .path-step-number {
+  border-color: var(--color-success);
+  color: var(--color-success);
+}
+
+.path-step--stopped .path-step-number,
+.path-step--settling.path-step--stopped .path-step-number {
+  border-color: var(--color-error);
+  color: var(--color-error);
+}
+
+.path-step--blocked .path-step-number {
+  border-color: var(--color-warning);
+  color: var(--color-warning);
+}
+
+.path-step-number--outcome {
+  border-color: var(--color-navy);
+  color: var(--color-navy);
+}
+
+.path-step-line {
+  flex: 1;
+  width: 2px;
+  min-height: 16px;
+  margin: 4px 0;
+  background: var(--color-border);
+}
+
+.path-step-body {
+  min-width: 0;
+  padding-bottom: 8px;
+}
+
+.path-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.path-step-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.path-step-badge {
+  padding: 1px 0 1px 9px;
+  border-left: 3px solid var(--color-border);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.path-step-badge--cleared {
+  border-left-color: var(--color-success);
+  color: var(--color-text);
+}
+
+.path-step-badge--stopped {
+  border-left-color: var(--color-error);
+  color: var(--color-text);
+}
+
+.path-step-badge--blocked {
+  border-left-color: var(--color-warning);
+  color: var(--color-text);
+}
+
+.path-step-badge--skipped {
+  border-left-color: var(--color-border);
+}
+
+.path-step-summary {
+  margin: 0 0 8px;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.path-step--settling .path-step-body {
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-left-width: 3px;
+  border-radius: 2px;
+  background: var(--color-white);
+}
+
+.path-step--settling.path-step--stopped .path-step-body {
+  border-left-color: var(--color-error);
+}
+
+.path-step--settling.path-step--blocked .path-step-body {
+  border-left-color: var(--color-warning);
+}
+
+.path-step--settling.path-step--cleared .path-step-body {
+  border-left-color: var(--color-success);
+}
+
+.path-condition {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr;
+  gap: 10px;
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.path-condition:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.path-condition--decisive {
+  background: transparent;
+}
+
+.path-condition-copy {
+  min-width: 0;
+}
+
+.path-arrow {
+  margin: 4px 0 12px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--color-navy);
+}
+
+.path-step--outcome {
+  margin-top: 4px;
+}
+
+.path-step--outcome .path-step-body {
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-navy);
+  border-radius: 2px;
+}
+
+.condition-status {
+  padding: 1px 0 1px 9px;
+  border-left: 3px solid;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  align-self: start;
+}
+
+.condition-status--passed {
+  border-left-color: var(--color-success);
+}
+
+.condition-status--failed {
+  border-left-color: var(--color-error);
+}
+
+.condition-status--unknown {
+  border-left-color: var(--color-warning);
+}
+
+.condition-status--not_applicable {
+  border-left-color: var(--color-border);
+  color: var(--color-text-muted);
+}
+
+.condition-description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.condition-detail {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+
+.fact-used,
+.missing-logic-item {
+  padding: 8px 0;
+  border-top: 1px solid var(--color-border);
+}
+
+.fact-used:first-child,
+.missing-logic-item:first-child {
+  border-top: none;
+  padding-top: 0;
+}
+
+.fact-used-label {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.fact-used-value {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
 @media (max-width: 640px) {
   .remedy-grid,
   .scenario-grid {
