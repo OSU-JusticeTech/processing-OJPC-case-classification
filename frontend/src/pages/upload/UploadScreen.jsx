@@ -11,40 +11,48 @@ import './UploadScreen.css'
 
 export default function UploadScreen() {
   const navigate = useNavigate()
-  const { workflow, setWorkflow } = useWorkflow()
+  const {
+    workflow,
+    activeSessionId,
+    setWorkflow,
+    createSession,
+    updateSession,
+    isActiveSession,
+  } = useWorkflow()
   const { fileName, data, selectedCaseIds } = workflow.upload
   const [error, setError] = useState(null)
 
-  function clearUpload() {
-    setError(null)
-    setWorkflow((current) => ({
-      ...current,
-      upload: { fileName: null, data: null, selectedCaseIds: [] },
-      client: null,
-      cases: [],
-      forms: null,
-      signature: null,
-    }))
-  }
-
   async function handleFileSelected(file) {
-    clearUpload()
+    setError(null)
+    const targetSessionId = activeSessionId
+    const targetIsDraft = Boolean(
+      targetSessionId && !workflow.upload.data && !workflow.client && workflow.cases.length === 0,
+    )
     try {
       const result = await uploadSpreadsheet(file)
       // Eligible cases start checked, but allow users to uncheck any the client isn't filing
       const selected = result.cases.filter((c) => c.eligible).map((c) => c.id)
-      setWorkflow((current) => ({
-        ...current,
+      const nextWorkflow = {
+        ...workflow,
         upload: { fileName: file.name, data: result, selectedCaseIds: selected },
         client: clientFromSpreadsheet(result.client),
-      }))
+        cases: [],
+        forms: null,
+        signature: null,
+      }
+      if (targetIsDraft) {
+        if (!updateSession(targetSessionId, nextWorkflow)) {
+          setError('This client session was removed before the upload finished.')
+        }
+      } else {
+        createSession(nextWorkflow, { activate: isActiveSession(targetSessionId) })
+      }
     } catch (err) {
       setError(err.message || 'Upload failed. Please try again.')
     }
   }
 
   function handleInvalidFile(message) {
-    clearUpload()
     setError(message)
   }
 

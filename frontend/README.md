@@ -66,7 +66,9 @@ handy for UI work without Java installed.
 | `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
-spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
+spreadsheet has been uploaded. Multiple client workflows are kept separately in
+`sessionStorage` for this browser tab, so refreshes resume each case. Sign out clears
+all cases; closing the tab ends the browser session.
 
 ## Testing
 
@@ -129,7 +131,4 @@ de-identified data only for development and testing.
 
 ## Not Yet Built
 
-- Real authentication — Sign In skips the credential check (`TODO(auth)`); `src/api/auth.js`
-  has the `fetch()` ready for a backend `POST /api/auth/login`
-- Persisting wizard state across refreshes
 - Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)

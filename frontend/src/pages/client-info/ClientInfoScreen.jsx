@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
@@ -37,16 +37,6 @@ export default function ClientInfoScreen() {
   const [confirmMissingOpen, setConfirmMissingOpen] = useState(false)
   const [ssnRevealed, setSsnRevealed] = useState(false)
   const [ssnEditing, setSsnEditing] = useState(false)
-
-  useEffect(() => {
-    if (!client) return undefined
-    function warnBeforeLeaving(event) {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warnBeforeLeaving)
-    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
-  }, [client])
 
   if (!client || workflow.cases.length === 0) {
     return <Navigate to="/upload" replace />

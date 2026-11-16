@@ -109,10 +109,12 @@ py -3 -m testing_cli
 | `/applications` | Review / edit each court application | Working (UI only) |
 | `/download` | Attorney sign-off, then PDF download | Working (needs Submission API) |
 
-Submission wizard state (upload → client info → applications → download) lives in
-memory in `WorkflowContext`; a page refresh starts the wizard over. Each download
-posts the reviewed data to `POST /api/forms`, which returns the filled Common Pleas
-or Municipal PDF; nothing is stored server-side. `GET /api/pdf-demo/common-pleas` and
+Submission wizard state (upload → client info → applications → download) and
+multiple client cases live in this tab's `sessionStorage`; refreshes resume the
+active case, and signing out clears the session. Closing the tab ends the browser
+session. Each download posts the reviewed data to `POST /api/forms`, which returns
+the filled Common Pleas or Municipal PDF; nothing is stored server-side.
+`GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
 `dev` profile (see [`backend/README.md`](backend/README.md)).
 

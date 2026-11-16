@@ -1,14 +1,18 @@
 import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../src/pages/auth/AuthContext.jsx'
 import AppNav from '../../src/shared/AppNav.jsx'
+import { WorkflowProvider } from '../../src/state/WorkflowContext.jsx'
 
 function renderNav(pathname = '/laws') {
   return render(
     <AuthProvider>
-      <MemoryRouter initialEntries={[pathname]}>
-        <AppNav />
-      </MemoryRouter>
+      <WorkflowProvider>
+        <MemoryRouter initialEntries={[pathname]}>
+          <AppNav />
+        </MemoryRouter>
+      </WorkflowProvider>
     </AuthProvider>,
   )
 }
@@ -48,5 +52,20 @@ describe('AppNav', () => {
     expect(screen.getByRole('link', { name: 'Stored' })).not.toHaveClass(
       'is-active',
     )
+  })
+
+  it('creates, switches, and removes client sessions', async () => {
+    renderNav('/upload')
+
+    await userEvent.click(screen.getByLabelText('Client cases, 0 open'))
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new client case' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Start a new client case' }))
+
+    expect(screen.getByLabelText('Client cases, 2 open')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'New client case' }))
+    expect(screen.getByRole('button', { name: 'New client case' })).toHaveAttribute('aria-current', 'page')
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove New client case (2)' }))
+    expect(screen.getByLabelText('Client cases, 1 open')).toBeInTheDocument()
   })
 })
