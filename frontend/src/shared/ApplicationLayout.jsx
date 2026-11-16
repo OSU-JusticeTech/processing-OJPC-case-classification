@@ -1,4 +1,6 @@
-import { NavLink, Outlet } from 'react-router-dom'
+import { useState } from 'react'
+import { NavLink, Outlet, useNavigate } from 'react-router-dom'
+import SaveDialog from '../pages/upload/SaveDialog.jsx'
 import { useWorkflow } from '../state/WorkflowContext.jsx'
 import AppNav from './AppNav.jsx'
 import './ApplicationLayout.css'
@@ -15,17 +17,37 @@ function linkClass({ isActive }) {
 }
 
 export default function ApplicationLayout() {
-  const { workflow } = useWorkflow()
+  const { workflow, activeSessionId, setWorkflow, removeSession } = useWorkflow()
+  const navigate = useNavigate()
+  const [confirmingLeave, setConfirmingLeave] = useState(false)
   const applicationName = workflow.client?.fullName || 'New application'
   // Matches the redirect to /upload these screens do when no cases are selected
   const hasCases = workflow.cases.length > 0
 
+  // A draft with an upload would vanish from view, so ask before leaving it
+  function guardDashboard(event) {
+    if (workflow.draft && workflow.upload.data) {
+      event.preventDefault()
+      setConfirmingLeave(true)
+    }
+  }
+
+  function leave(save) {
+    if (save) {
+      setWorkflow((current) => ({ ...current, draft: false }))
+    } else {
+      removeSession(activeSessionId)
+    }
+    setConfirmingLeave(false)
+    navigate('/dashboard')
+  }
+
   return (
     <>
-      <AppNav />
+      <AppNav onApplicationClick={guardDashboard} />
       <div className="application-layout">
         <nav className="application-sidebar" aria-label="Application">
-          <NavLink to="/dashboard" className="application-sidebar-back">
+          <NavLink to="/dashboard" className="application-sidebar-back" onClick={guardDashboard}>
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M19 12H5m0 0 6-6m-6 6 6 6" />
             </svg>
@@ -41,7 +63,9 @@ export default function ApplicationLayout() {
           )))}
           {!hasCases && (
             <p id="application-steps-hint" className="application-sidebar-hint">
-              Upload a spreadsheet and click Next to unlock the remaining steps.
+              {workflow.upload.data
+                ? 'Select the cases to file and click Next to continue.'
+                : 'Upload a spreadsheet to continue.'}
             </p>
           )}
         </nav>
@@ -49,6 +73,18 @@ export default function ApplicationLayout() {
           <Outlet />
         </div>
       </div>
+      {confirmingLeave && (
+        <SaveDialog
+          title="Save this application?"
+          message="This application hasn't been saved yet. Save it to the Dashboard before going back?"
+          onCancel={() => setConfirmingLeave(false)}
+          choices={[
+            { label: 'Cancel', variant: 'plain', onClick: () => setConfirmingLeave(false) },
+            { label: "Don't save", variant: 'danger', onClick: () => leave(false) },
+            { label: 'Save', variant: 'primary', onClick: () => leave(true) },
+          ]}
+        />
+      )}
     </>
   )
 }

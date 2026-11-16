@@ -67,8 +67,10 @@ handy for UI work without Java installed.
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Multiple client workflows are kept separately in
-`sessionStorage` for this browser tab, so refreshes resume each case. Sign out clears
-all cases; closing the tab ends the browser session.
+`sessionStorage` for this browser tab, so refreshes resume each case. A new
+application stays a hidden draft until the user clicks Next or saves it from the
+leave prompt. Closing the tab clears all cases; sign-out does not clear them yet
+(see TODO below).
 
 ## Testing
 
@@ -129,6 +131,18 @@ frontend/
 Per MR-14: **no real client data in this repo or in any AI tool.** Use synthetic or
 de-identified data only for development and testing.
 
+## Troubleshooting
+
+**The Dashboard shows old or unexpected applications after pulling new changes.**
+Applications are saved in the browser tab's `sessionStorage`, which survives page
+refreshes, so a tab opened before the change still holds data in the old format (for
+example, blank "Untitled" applications). Close the tab completely and open the app in
+a new tab to start with an empty session. Alternatively, in DevTools go to
+**Application → Session Storage**, select the app's origin, and delete the
+`ojpc.submission.sessions` key, then refresh.
+
 ## TODO (Before Handoff)
+
+- Clear every saved application on sign-out. Sign-out currently leaves them in the tab's `sessionStorage`, so the next person to sign in on that tab can see them. Must be done once real login authentication is in (`TODO(auth)`); clear both the in-memory sessions in `WorkflowProvider` and `sessionStorage` (`clearSessionData()` in `src/state/sessionData.js` only does the latter)
 
 - Full disclaimer popup on Sign & Download that must be read and confirmed before the acknowledgement box can be checked; text to come from the law student team (`TODO(disclaimer)` in `DownloadScreen.jsx`)

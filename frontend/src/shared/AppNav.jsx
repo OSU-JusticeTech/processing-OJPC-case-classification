@@ -9,7 +9,7 @@ import './AppNav.css'
 export const APPLICATION_STEP_PATHS = ['/upload', '/client-info', '/applications', '/download']
 const APPLICATION_PATHS = ['/dashboard', ...APPLICATION_STEP_PATHS]
 
-export default function AppNav() {
+export default function AppNav({ onApplicationClick }) {
   const { user, logout } = useAuth()
   const sessionManager = useOptionalWorkflow()
   const navigate = useNavigate()
@@ -42,7 +42,7 @@ export default function AppNav() {
           <NavLink to="/laws" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Law Rules
           </NavLink>
-          <NavLink to="/dashboard" className={inApplication ? 'is-active' : undefined}>
+          <NavLink to="/dashboard" className={inApplication ? 'is-active' : undefined} onClick={onApplicationClick}>
             Application
           </NavLink>
         </nav>

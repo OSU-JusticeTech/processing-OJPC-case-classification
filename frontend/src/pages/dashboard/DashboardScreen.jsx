@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import AppNav from '../../shared/AppNav.jsx'
-import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import { createInitialWorkflow, useWorkflow } from '../../state/WorkflowContext.jsx'
 import './DashboardScreen.css'
 
 const STEP_STATUS = {
@@ -33,8 +33,13 @@ export default function DashboardScreen() {
   // Removing deletes everything entered for an application, so it is confirmed first
   const [confirmingId, setConfirmingId] = useState(null)
 
+  // Drafts are new applications not yet past Upload; they stay off the Dashboard
+  const savedSessions = sessions.filter((session) => !session.workflow?.draft)
+
   function handleNewCase() {
-    createSession()
+    // Only one draft at a time, so abandoned drafts don't pile up
+    sessions.filter((session) => session.workflow?.draft).forEach((session) => removeSession(session.id))
+    createSession({ ...createInitialWorkflow(), draft: true })
     navigate('/upload')
   }
 
@@ -62,12 +67,12 @@ export default function DashboardScreen() {
     <main className="page dashboard-page">
       <div className="dashboard-header">
         <h1>Application Dashboard</h1>
-        {sessions.length > 0 && newCaseButton}
+        {savedSessions.length > 0 && newCaseButton}
       </div>
 
       {storageError && <p className="dashboard-error" role="alert">{storageError}</p>}
 
-      {sessions.length === 0 ? (
+      {savedSessions.length === 0 ? (
         <section className="card dashboard-empty">
           <h2 className="card-title">No applications yet</h2>
           <p>Start a new application to upload a client's eligibility spreadsheet.</p>
@@ -76,7 +81,7 @@ export default function DashboardScreen() {
       ) : (
         <section className="card dashboard-list">
           <ul className="dashboard-cases" aria-label="Applications">
-            {sessions.map((session) => {
+            {savedSessions.map((session) => {
               const name = session.workflow?.client?.fullName || 'Untitled'
               const fileName = session.workflow?.upload?.fileName
               const isActive = session.id === activeSessionId

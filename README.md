@@ -111,8 +111,8 @@ py -3 -m testing_cli
 
 Submission wizard state (upload → client info → applications → download) and
 multiple client cases live in this tab's `sessionStorage`; refreshes resume the
-active case, and signing out clears the session. Closing the tab ends the browser
-session. Each download posts the reviewed data to `POST /api/forms`, which returns
+active case. Closing the tab clears them; sign-out does not clear them yet (see
+the TODO in [`frontend/README.md`](frontend/README.md)). Each download posts the reviewed data to `POST /api/forms`, which returns
 the filled Common Pleas or Municipal PDF; nothing is stored server-side.
 `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the

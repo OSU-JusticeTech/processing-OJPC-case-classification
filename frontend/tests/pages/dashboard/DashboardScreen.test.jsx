@@ -50,10 +50,24 @@ describe('DashboardScreen', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New application' }))
     expect(screen.getByTestId('path')).toHaveTextContent('/upload')
 
+    // Not saved until the user moves past Upload, so it stays off the Dashboard
     await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
-    const list = screen.getByRole('list', { name: 'Applications' })
-    expect(within(list).getAllByRole('listitem')).toHaveLength(1)
-    expect(within(list).getByText('Untitled')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
+  })
+
+  it('hides drafts and keeps only one draft at a time', async () => {
+    seedSessions([
+      { id: 'saved', workflow: { client: { fullName: 'Saved Client' } } },
+      { id: 'draft', workflow: { client: { fullName: 'Draft Client' }, draft: true } },
+    ])
+    renderDashboard()
+    expect(screen.getByText('Saved Client')).toBeInTheDocument()
+    expect(screen.queryByText('Draft Client')).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'New application' }))
+    const saved = JSON.parse(window.sessionStorage.getItem(WORKFLOW_STORAGE_KEY)).sessions
+    expect(saved.map((session) => session.id)).not.toContain('draft')
+    expect(saved.filter((session) => session.workflow.draft)).toHaveLength(1)
   })
 
   it('lists cases by client name, or Untitled when blank', () => {
@@ -142,7 +156,16 @@ describe('DashboardScreen', () => {
     expect(within(sidebar).queryByRole('link', { name: 'Client Information' })).not.toBeInTheDocument()
     expect(within(sidebar).getByText('Client Information')).toHaveAttribute('aria-disabled', 'true')
     expect(within(sidebar).getByText('Client Information')).toHaveAccessibleDescription(
-      'Upload a spreadsheet and click Next to unlock the remaining steps.',
+      'Upload a spreadsheet to continue.',
+    )
+  })
+
+  it('asks to select cases once a spreadsheet is uploaded but Next not clicked', () => {
+    seedSessions([{ id: 'a', workflow: { upload: { fileName: 'a.xlsx', data: { cases: [] }, selectedCaseIds: [] } } }])
+    renderDashboard('/upload')
+    const sidebar = screen.getByRole('navigation', { name: 'Application' })
+    expect(within(sidebar).getByText('Client Information')).toHaveAccessibleDescription(
+      'Select the cases to file and click Next to continue.',
     )
   })
 })

@@ -5,7 +5,8 @@ import FileDropzone from './FileDropzone.jsx'
 import ExtractedInfo from './ExtractedInfo.jsx'
 import ApplicationSummary from './ApplicationSummary.jsx'
 import { clientFromSpreadsheet } from '../client-info/clientInfo.js'
-import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import { createInitialWorkflow, useWorkflow } from '../../state/WorkflowContext.jsx'
+import SaveDialog from './SaveDialog.jsx'
 import './UploadScreen.css'
 
 export default function UploadScreen() {
@@ -20,31 +21,47 @@ export default function UploadScreen() {
   } = useWorkflow()
   const { fileName, data, selectedCaseIds } = workflow.upload
   const [error, setError] = useState(null)
+  // File waiting on the Replace / Start new / Cancel choice
+  const [pendingFile, setPendingFile] = useState(null)
+  // A saved application has been past this page, so its work is kept unless the user
+  // chooses to replace it. A draft (new, not yet past Upload) is simply replaced.
+  const isSavedWithData = Boolean(activeSessionId && !workflow.draft && data)
 
-  async function handleFileSelected(file) {
+  function handleFileSelected(file) {
     setError(null)
+    if (isSavedWithData) {
+      setPendingFile(file)
+    } else {
+      uploadFile(file, { asNewApplication: false })
+    }
+  }
+
+  function choose(asNewApplication) {
+    const file = pendingFile
+    setPendingFile(null)
+    uploadFile(file, { asNewApplication })
+  }
+
+  async function uploadFile(file, { asNewApplication }) {
     const targetSessionId = activeSessionId
-    const targetIsDraft = Boolean(
-      targetSessionId && !workflow.upload.data && !workflow.client && workflow.cases.length === 0,
-    )
     try {
       const result = await uploadSpreadsheet(file)
       // Eligible cases start checked, but allow users to uncheck any the client isn't filing
       const selected = result.cases.filter((c) => c.eligible).map((c) => c.id)
-      const nextWorkflow = {
-        ...workflow,
+      const uploaded = {
         upload: { fileName: file.name, data: result, selectedCaseIds: selected },
         client: clientFromSpreadsheet(result.client),
         cases: [],
         forms: null,
         signature: null,
       }
-      if (targetIsDraft) {
-        if (!updateSession(targetSessionId, nextWorkflow)) {
-          setError('This client session was removed before the upload finished.')
-        }
-      } else {
-        createSession(nextWorkflow, { activate: isActiveSession(targetSessionId) })
+      if (asNewApplication || !targetSessionId) {
+        createSession(
+          { ...createInitialWorkflow(), ...uploaded, draft: true },
+          { activate: isActiveSession(targetSessionId) },
+        )
+      } else if (!updateSession(targetSessionId, { ...workflow, ...uploaded })) {
+        setError('This application was removed before the upload finished.')
       }
     } catch (err) {
       setError(err.message || 'Upload failed. Please try again.')
@@ -84,7 +101,8 @@ export default function UploadScreen() {
             caseInfo.eligibility?.toLowerCase().includes('seal') ? 'SEAL' : ''
         ),
       }))
-    setWorkflow((current) => ({ ...current, cases, forms: null, signature: null }))
+    // Moving past Upload saves the application to the Dashboard
+    setWorkflow((current) => ({ ...current, cases, forms: null, signature: null, draft: false }))
     navigate('/client-info')
   }
 
@@ -140,6 +158,18 @@ export default function UploadScreen() {
         </div>
       </section>
     </main>
+    {pendingFile && (
+      <SaveDialog
+        title="Replace this spreadsheet?"
+        message={`Replacing the spreadsheet for ${workflow.client?.fullName || 'this application'} discards its client information and review edits. You can also open ${pendingFile.name} as a new application instead.`}
+        onCancel={() => setPendingFile(null)}
+        choices={[
+          { label: 'Cancel', variant: 'plain', onClick: () => setPendingFile(null) },
+          { label: 'Start new application', variant: 'secondary', onClick: () => choose(true) },
+          { label: 'Replace', variant: 'danger', onClick: () => choose(false) },
+        ]}
+      />
+    )}
     </>
   )
 }
