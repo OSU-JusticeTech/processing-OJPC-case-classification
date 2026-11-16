@@ -414,44 +414,85 @@
 }
 
 /*
-  A cleared step folds down to its summary line. The control stays visible
-  either way so the full reasoning is always one click from the screen, never
-  removed from it.
+  Everything below the verdict folds. A cleared step costs one line instead of
+  a block, and the audit trail stays one click away rather than being removed
+  from the screen. Both controls share a caret and hide the native marker.
 */
-.path-conditions-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
+.path-step-toggle,
+.decision-fold-toggle {
   cursor: pointer;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--color-navy);
   list-style: none;
 }
 
-.path-conditions-toggle::-webkit-details-marker {
+.path-step-toggle::-webkit-details-marker,
+.decision-fold-toggle::-webkit-details-marker {
   display: none;
 }
 
-.path-conditions-toggle::before {
+.path-step-toggle::before,
+.decision-fold-toggle::before {
   content: '▸';
+  float: left;
+  width: 12px;
+  margin-top: 1px;
   font-size: 10px;
-  line-height: 1;
+  line-height: 1.6;
+  color: var(--color-text-muted);
 }
 
-.path-conditions[open] > .path-conditions-toggle::before {
+.path-step-fold[open] > .path-step-toggle::before,
+.decision-fold[open] > .decision-fold-toggle::before {
   content: '▾';
 }
 
-.path-conditions-toggle:hover,
-.path-conditions-toggle:focus-visible {
-  text-decoration: underline;
+.path-step-toggle:focus-visible,
+.decision-fold-toggle:focus-visible {
+  outline: 2px solid var(--color-navy);
+  outline-offset: 2px;
 }
 
-.path-conditions[open] > .path-conditions-toggle {
-  margin-bottom: 4px;
+/* Section-level fold: heading and item count sit on the toggle row. */
+.decision-fold-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.decision-fold-toggle .decision-section-title {
+  margin: 0;
+}
+
+.decision-fold-count {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+}
+
+.decision-fold[open] > .decision-fold-toggle {
+  margin-bottom: 10px;
+}
+
+/* Step-level fold: collapsed, this is the whole step. */
+.path-step-toggle .path-step-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.path-step-toggle .path-step-summary {
+  display: block;
+  margin: 2px 0 0 12px;
+}
+
+.path-step-fold[open] > .path-step-toggle {
+  margin-bottom: 8px;
+}
+
+.path-step-fold > .path-condition-list {
+  margin-left: 12px;
 }
 
 .unresolved-list .path-condition:first-child {
@@ -628,14 +669,6 @@
 
 .path-condition-copy {
   min-width: 0;
-}
-
-.path-arrow {
-  margin: 4px 0 12px;
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  color: var(--color-navy);
 }
 
 .path-step--outcome {

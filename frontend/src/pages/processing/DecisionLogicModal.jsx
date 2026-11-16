@@ -30,14 +30,6 @@ const PHASE_LABEL = {
   grant_condition: 'Grant conditions',
 }
 
-const PHASE_ARROW = {
-  scope: 'Next: check statutory exclusions',
-  exclusion: 'Next: sealing-only and waiting-period rules',
-  sealing_only: 'Next: waiting period',
-  waiting_period: 'Next: grant conditions',
-  grant_condition: 'Next: final determination',
-}
-
 function groupByPhase(conditions) {
   const groups = new Map()
   for (const phase of PHASE_ORDER) groups.set(phase, [])
@@ -170,21 +162,25 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
             {index < steps.length - 1 && <span className="path-step-line" />}
           </div>
           <div className="path-step-body">
-            <div className="path-step-head">
-              <h4 className="path-step-title">{step.label}</h4>
-              <span className={`path-step-badge path-step-badge--${step.role}`}>
-                {step.role === 'stopped' && 'Stopped here'}
-                {step.role === 'blocked' && 'Needs information'}
-                {step.role === 'cleared' && 'Cleared'}
-                {step.role === 'skipped' && 'Does not apply'}
-              </span>
-            </div>
-            <p className="path-step-summary">{step.summary}</p>
-            <details className="path-conditions" open={step.startOpen}>
-              <summary className="path-conditions-toggle">
-                {step.conditions.length === 1
-                  ? '1 rule check'
-                  : `${step.conditions.length} rule checks`}
+            {/*
+              The whole step folds, not just its rule checks. Collapsed, it is
+              one line carrying the three things worth scanning -- which phase,
+              how it came out, and the one-sentence reason -- so a cleared step
+              costs a line instead of a block. Expanding adds the rule checks
+              underneath; nothing is dropped from the screen.
+            */}
+            <details className="path-step-fold" open={step.startOpen}>
+              <summary className="path-step-toggle">
+                <span className="path-step-head">
+                  <h4 className="path-step-title">{step.label}</h4>
+                  <span className={`path-step-badge path-step-badge--${step.role}`}>
+                    {step.role === 'stopped' && 'Stopped here'}
+                    {step.role === 'blocked' && 'Needs information'}
+                    {step.role === 'cleared' && 'Cleared'}
+                    {step.role === 'skipped' && 'Does not apply'}
+                  </span>
+                </span>
+                <span className="path-step-summary">{step.summary}</span>
               </summary>
               <ul className="path-condition-list">
                 {step.conditions.map((condition) => (
@@ -219,11 +215,6 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
                 ))}
               </ul>
             </details>
-            {index < steps.length - 1 && (
-              <p className="path-arrow" aria-hidden="true">
-                ↓ {PHASE_ARROW[step.phase] || 'Continue'}
-              </p>
-            )}
           </div>
         </li>
       ))}
@@ -283,6 +274,7 @@ export default function DecisionLogicModal({
   // The overview an attorney asked for: everything the engine did not clear,
   // in evaluation order, without walking the whole path. 'unknown' is included
   // deliberately — a rule nobody could evaluate is not a rule that passed.
+  const stepCount = groupByPhase(conditions).length
   const unresolved = PHASE_ORDER.flatMap((phase) =>
     conditions.filter(
       (c) =>
@@ -398,42 +390,62 @@ export default function DecisionLogicModal({
           </section>
         )}
 
+        {/*
+          The full path is the audit trail, not the headline. It opens by
+          default only when something did not pass, which is the case a
+          reviewer is actually checking; otherwise the verdict and the summary
+          above already answer the question and this stays out of the way.
+        */}
         <section className="decision-section" aria-labelledby="decision-path-heading">
-          <h3 id="decision-path-heading" className="decision-section-title">
-            Decision path
-          </h3>
-          <p className="hint path-intro">
-            Steps follow the order the eligibility engine actually ran. A
-            &ldquo;Stopped here&rdquo; step is what settled the determination;
-            later engine phases are omitted when an earlier bar already decides
-            the remedy.
-          </p>
-          <DecisionPath
-            conditions={conditions}
-            result={result}
-            outcomeLabelText={label}
-          />
+          <details className="decision-fold" open={unresolved.length > 0}>
+            <summary className="decision-fold-toggle">
+              <h3 id="decision-path-heading" className="decision-section-title">
+                Decision path
+              </h3>
+              <span className="decision-fold-count">
+                {stepCount === 1 ? '1 step' : `${stepCount} steps`}
+              </span>
+            </summary>
+            <p className="hint path-intro">
+              Steps follow the order the engine ran them. A &ldquo;Stopped
+              here&rdquo; step settled the determination; later phases are
+              omitted once an earlier bar decides the remedy.
+            </p>
+            <DecisionPath
+              conditions={conditions}
+              result={result}
+              outcomeLabelText={label}
+            />
+          </details>
         </section>
 
+        {/* The input snapshot: needed to audit a determination, not to read one. */}
         <section className="decision-section" aria-labelledby="decision-facts-heading">
-          <h3 id="decision-facts-heading" className="decision-section-title">
-            Facts used
-          </h3>
-          {factsUsed.length === 0 ? (
-            <p className="hint">No fact snapshot was included with this evaluation.</p>
-          ) : (
-            <ul className="facts-used-list">
-              {factsUsed.map((fact) => (
-                <li key={fact.label} className="fact-used">
-                  <span className="fact-used-label">{fact.label}</span>
-                  <span className="fact-used-value">{fact.value}</span>
-                  {fact.citation && (
-                    <span className="reason-citation">{fact.citation}</span>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
+          <details className="decision-fold">
+            <summary className="decision-fold-toggle">
+              <h3 id="decision-facts-heading" className="decision-section-title">
+                Facts used
+              </h3>
+              <span className="decision-fold-count">
+                {factsUsed.length === 1 ? '1 fact' : `${factsUsed.length} facts`}
+              </span>
+            </summary>
+            {factsUsed.length === 0 ? (
+              <p className="hint">No fact snapshot was included with this evaluation.</p>
+            ) : (
+              <ul className="facts-used-list">
+                {factsUsed.map((fact) => (
+                  <li key={fact.label} className="fact-used">
+                    <span className="fact-used-label">{fact.label}</span>
+                    <span className="fact-used-value">{fact.value}</span>
+                    {fact.citation && (
+                      <span className="reason-citation">{fact.citation}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
         </section>
 
         {missingFacts.length > 0 && (

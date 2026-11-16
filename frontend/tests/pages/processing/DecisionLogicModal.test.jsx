@@ -165,10 +165,17 @@ describe('DecisionLogicModal', () => {
         })}
       />,
     )
-    const folds = [...container.querySelectorAll('details.path-conditions')]
+    const folds = [...container.querySelectorAll('details.path-step-fold')]
     expect(folds).toHaveLength(2)
     expect(folds[0].open).toBe(true) // statutory exclusions — stopped here
     expect(folds[1].open).toBe(false) // waiting period — cleared
+
+    // Collapsed is not hidden: the cleared step still states its outcome.
+    expect(folds[1]).toHaveTextContent('Waiting period')
+    expect(folds[1]).toHaveTextContent('Cleared')
+
+    // The path section itself opens when something did not pass.
+    expect(container.querySelector('details.decision-fold').open).toBe(true)
   })
 
   it('folds every step when nothing stopped the determination', () => {
@@ -181,10 +188,36 @@ describe('DecisionLogicModal', () => {
         result={baseResult()}
       />,
     )
-    const folds = [...container.querySelectorAll('details.path-conditions')]
+    const folds = [...container.querySelectorAll('details.path-step-fold')]
     expect(folds).toHaveLength(2)
     expect(folds.some((fold) => fold.open)).toBe(false)
-    expect(screen.getAllByText('1 rule check')).toHaveLength(2)
+
+    // Each collapsed step still carries its phase, verdict and one-line reason.
+    expect(folds[0]).toHaveTextContent('Statutory exclusions')
+    expect(folds[0]).toHaveTextContent('Cleared')
+    expect(folds[0]).toHaveTextContent(/modeled exclusion checks cleared/i)
+
+    // With nothing to check, the whole path section starts folded away.
+    const sections = [...container.querySelectorAll('details.decision-fold')]
+    expect(sections.every((section) => section.open)).toBe(false)
+  })
+
+  it('keeps the facts snapshot behind a fold', () => {
+    const { container } = render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        result={baseResult()}
+      />,
+    )
+    const facts = container.querySelector('#decision-facts-heading').closest('details')
+    expect(facts.open).toBe(false)
+    expect(facts).toHaveTextContent('2 facts')
+    // Folded, not dropped — the values are still in the document.
+    expect(screen.getByText('Disposition')).toBeInTheDocument()
+    expect(screen.getByText('convicted')).toBeInTheDocument()
   })
 
   it('lists everything that did not pass above the decision path', () => {
