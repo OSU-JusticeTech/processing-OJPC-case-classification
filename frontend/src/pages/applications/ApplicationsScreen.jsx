@@ -1,6 +1,5 @@
 import { useId, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import AppNav from '../../shared/AppNav.jsx'
 import { formatCharges, formatDate } from '../upload/ExtractedInfo.jsx'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import CommonPleasForm, {
@@ -140,7 +139,6 @@ export default function ApplicationsScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page">
       <p className="breadcrumb">Dashboard / {client.fullName} / Review &amp; Edit</p>
       <h1>Review &amp; Edit Applications</h1>

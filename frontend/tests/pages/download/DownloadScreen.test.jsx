@@ -48,6 +48,7 @@ function renderScreen(state = {}) {
         <MemoryRouter initialEntries={['/download']}>
           <Routes>
             <Route path="/upload" element={<p>Upload page</p>} />
+            <Route path="/dashboard" element={<p>Dashboard page</p>} />
             <Route path="/applications" element={<ApplicationsScreen />} />
             <Route path="/download" element={<DownloadScreen />} />
           </Routes>
@@ -109,7 +110,7 @@ async function zipContents(blob) {
 }
 
 async function sign(name = 'Jessica R.') {
-  await userEvent.type(screen.getByLabelText('Attorney name'), name)
+  await userEvent.type(screen.getByLabelText('Reviewer name'), name)
   await userEvent.click(screen.getByRole('checkbox'))
   await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
 }
@@ -389,7 +390,7 @@ describe('DownloadScreen', () => {
       const signButton = screen.getByRole('button', { name: 'Sign' })
 
       expect(signButton).toBeDisabled()
-      await userEvent.type(screen.getByLabelText('Attorney name'), 'Jessica R.')
+      await userEvent.type(screen.getByLabelText('Reviewer name'), 'Jessica R.')
       expect(signButton).toBeDisabled()
       await userEvent.click(screen.getByRole('checkbox', { name: /I have reviewed these applications/ }))
       expect(signButton).toBeEnabled()
@@ -462,7 +463,7 @@ describe('DownloadScreen', () => {
       renderScreen()
       await sign()
 
-      expect(screen.queryByLabelText('Attorney name')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('Reviewer name')).not.toBeInTheDocument()
       expect(screen.getByText('Jessica R.')).toBeInTheDocument()
       const [year, month, day] = todayValue().split('-')
       expect(screen.getByText(`${month}/${day}/${year}`)).toBeInTheDocument()
@@ -476,7 +477,7 @@ describe('DownloadScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Resign' }))
 
-      expect(screen.getByLabelText('Attorney name')).toHaveValue('Jessica R.')
+      expect(screen.getByLabelText('Reviewer name')).toHaveValue('Jessica R.')
       expect(screen.getByRole('checkbox')).not.toBeChecked()
       expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
       downloadButtons().forEach((button) => expect(button).toBeDisabled())
@@ -503,10 +504,32 @@ describe('DownloadScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Back' }))
       await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-      expect(screen.getByLabelText('Attorney name')).toHaveValue('Jessica R.')
+      expect(screen.getByLabelText('Reviewer name')).toHaveValue('Jessica R.')
       expect(screen.getByLabelText('Date')).toHaveValue(todayValue())
       expect(screen.getByRole('checkbox')).not.toBeChecked()
       downloadButtons().forEach((button) => expect(button).toBeDisabled())
+    })
+  })
+
+  describe('Dashboard', () => {
+    it('goes to the Dashboard', async () => {
+      renderScreen()
+
+      await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
+
+      expect(screen.getByText('Dashboard page')).toBeInTheDocument()
+    })
+
+    it('saves the sign-off so the Dashboard can mark the application Done, and clears it on Resign', async () => {
+      const signedOff = () => JSON.parse(window.sessionStorage.getItem('ojpc.submission.sessions'))
+        .sessions[0].workflow.signature?.signedOff
+      renderScreen()
+
+      await sign()
+      await waitFor(() => expect(signedOff()).toBe(true))
+
+      await userEvent.click(screen.getByRole('button', { name: 'Resign' }))
+      await waitFor(() => expect(signedOff()).toBe(false))
     })
   })
 })
