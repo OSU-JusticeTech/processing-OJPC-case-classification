@@ -19,6 +19,7 @@ describe('Microsoft login', () => {
   it('replaces password collection with one Microsoft button', async () => {
     const { msal } = renderLogin()
     const button = await screen.findByRole('button', { name: 'Sign in with Microsoft' })
+    expect(screen.getByText('Use your OJPC or OSU organizational account.')).toBeInTheDocument()
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
     expect(document.querySelector('input')).toBeNull()
     await userEvent.click(button)

@@ -60,10 +60,10 @@ npm run dev:all
 ```
 
 Open http://localhost:5173 → **Sign in with Microsoft** → **Case Search**.
-Microsoft Entra configuration and an approved user identity are required; missing
+Microsoft Entra configuration and an OSU/OJPC organizational account are required; missing
 configuration denies access. Follow [Microsoft authentication setup](docs/authentication.md)
 for both organizations' tenant IDs, the SPA and two API registrations, administrator
-consent, and the server-side approved-user list. No passwords or client secrets are
+consent, and server-side tenant validation. No per-user list is maintained. No passwords or client secrets are
 collected by the frontend.
 
 Script variants (from `frontend/`):
@@ -107,7 +107,7 @@ py -3 -m testing_cli
 
 | Path | Screen | Status |
 |---|---|---|
-| `/login` | Microsoft sign-in | Public; approved OJPC/OSU organizational users only |
+| `/login` | Microsoft sign-in | Public; OJPC/OSU organizational users only |
 | `/auth/callback` | Microsoft authentication response | Public callback; no client data |
 | `/access-restricted` | Access denied | Public explanation and account switching |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |

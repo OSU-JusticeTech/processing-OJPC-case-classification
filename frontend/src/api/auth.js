@@ -9,7 +9,7 @@ const RETURN_TO = 'ojpc.auth.return-to'
 const LOGOUT_SEEN = 'ojpc.auth.logout-seen'
 const SIGNED_OUT = 'ojpc.auth.signed-out'
 export const LOGOUT_EVENT_KEY = 'ojpc.auth.logout'
-const RESTRICTED = 'Access restricted. This account is not approved for the OJPC application. Contact your project administrator.'
+const RESTRICTED = 'Access restricted. Use an OJPC or OSU organizational account with the required Microsoft API permission. Contact your administrator if access is denied.'
 const EXPIRED = 'Your session has expired or Microsoft needs your approval. Sign in again to continue.'
 
 export function safeReturnTo(path) {

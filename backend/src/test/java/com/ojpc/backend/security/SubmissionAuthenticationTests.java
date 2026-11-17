@@ -53,7 +53,6 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
         "AUTH_OSU_TENANT_ID=22222222-2222-4222-8222-222222222222",
         "SUBMISSION_API_AUDIENCE=33333333-3333-4333-8333-333333333333",
         "AUTH_SPA_CLIENT_ID=44444444-4444-4444-8444-444444444444",
-        "AUTH_APPROVED_USERS=11111111-1111-4111-8111-111111111111:55555555-5555-4555-8555-555555555555,22222222-2222-4222-8222-222222222222:66666666-6666-4666-8666-666666666666",
         "AUTH_REQUIRED_SCOPE=access_as_user",
         "AUTH_CORS_ORIGINS=https://app.example.test,http://localhost:5173"
 })
@@ -90,10 +89,15 @@ class SubmissionAuthenticationTests {
         }
     }
 
+    static Stream<Arguments> organizationUsers() {
+        return Stream.of(OJPC, OSU).flatMap(tenant -> Stream.of(OJPC_USER, OSU_USER,
+                        "77777777-7777-4777-8777-777777777777")
+                .map(oid -> Arguments.of(tenant, oid)));
+    }
+
     @ParameterizedTest
-    @ValueSource(strings = {OJPC, OSU})
-    void approvedOrganizationsCanAuthenticate(String tenant) throws Exception {
-        String oid = tenant.equals(OJPC) ? OJPC_USER : OSU_USER;
+    @MethodSource("organizationUsers")
+    void usersInEitherConfiguredOrganizationCanAuthenticateWithoutEnrollment(String tenant, String oid) throws Exception {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
                         b.claim("tid", tenant).issuer(EntraSettings.issuer(tenant)).claim("oid", oid))))
                 .andExpect(status().isOk())
@@ -104,27 +108,22 @@ class SubmissionAuthenticationTests {
                 .andExpect(result -> assertNull(result.getRequest().getSession(false)));
     }
 
-    @Test
-    void domainLookingUsernameNeverApprovesAnUnknownUser() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"external@ohiojpc.org", "external@osu.edu"})
+    void domainLookingUsernameCannotAuthorizeAnotherOrganization(String username) throws Exception {
+        String otherTenant = "88888888-8888-4888-8888-888888888888";
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
-                        b.claim("oid", "77777777-7777-4777-8777-777777777777")
-                                .claim("preferred_username", "not-approved@ohiojpc.org"))))
-                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail").value(
-                        "Access restricted. Your account is not approved for this application or lacks its required scope."));
-    }
-
-    @Test
-    void sameObjectIdInAnotherTenantDoesNotInheritApproval() throws Exception {
-        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
-                        b.claim("tid", OSU).issuer(EntraSettings.issuer(OSU)))))
-                .andExpect(status().isForbidden());
+                        b.claim("tid", otherTenant).issuer(EntraSettings.issuer(otherTenant))
+                                .claim("preferred_username", username).claim("email", username))))
+                .andExpect(status().isUnauthorized());
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"", "unrelated_scope", "access_as_user.extra"})
     void exactDelegatedScopeIsRequired(String scope) throws Exception {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b -> b.claim("scp", scope))))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail").value(
+                        "Access restricted. Your account lacks the required permission for this application."));
     }
 
     @Test
@@ -236,15 +235,14 @@ class SubmissionAuthenticationTests {
     void aValidSignatureCannotUseAKeyOutsideItsIssuerScope(String path) {
         var settings = EntraSettings.from(new MockEnvironment()
                 .withProperty("AUTH_OJPC_TENANT_ID", OJPC).withProperty("AUTH_OSU_TENANT_ID", OSU)
-                .withProperty("AUTH_SPA_CLIENT_ID", SPA).withProperty("SUBMISSION_API_AUDIENCE", AUDIENCE)
-                .withProperty("AUTH_APPROVED_USERS", OJPC + ":" + OJPC_USER));
+                .withProperty("AUTH_SPA_CLIENT_ID", SPA).withProperty("SUBMISSION_API_AUDIENCE", AUDIENCE));
         var decoder = new EntraJwtDecoder(settings, tenant -> EntraJwtDecoder.decoderForTenant(tenant,
                 URI.create("http://127.0.0.1:" + JWKS.getAddress().getPort() + "/" + path)));
         assertThrows(JwtException.class, () -> decoder.decode(token(b -> {})));
     }
 
     @Test
-    void approvedRequestsReachRealSubmissionControllers() throws Exception {
+    void authorizedOrganizationRequestsReachRealSubmissionControllers() throws Exception {
         String bearer = "Bearer " + token(b -> {});
         // Invalid bodies now reach domain validation (400), rather than authentication (401/403).
         mvc.perform(post("/api/forms").header("Authorization", bearer)

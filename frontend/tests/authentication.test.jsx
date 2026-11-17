@@ -38,8 +38,10 @@ describe('route authentication and server authorization', () => {
     },
   )
 
-  it.each([OJPC_TENANT, OSU_TENANT])('opens protected content only after the API approves %s', async (tenant) => {
-    const fixture = testAuth({ account: syntheticAccount(tenant) })
+  it.each([OJPC_TENANT, OSU_TENANT].flatMap((tenant) =>
+    [USER_ID, '88888888-8888-4888-8888-888888888888'].map((oid) => [tenant, oid]),
+  ))('opens protected content for tenant %s user %s after the API confirms access', async (tenant, oid) => {
+    const fixture = testAuth({ account: { ...syntheticAccount(tenant), localAccountId: oid } })
     guard(fixture)
     expect(screen.queryByText('Protected client functionality')).not.toBeInTheDocument()
     expect(await screen.findByText('Protected client functionality')).toBeInTheDocument()
@@ -55,10 +57,11 @@ describe('route authentication and server authorization', () => {
     expect(fixture.network.mock.calls[0][0]).toBe('/api/processing/auth/me')
   })
 
-  it('rejects an unapproved user even with an allowed email suffix', async () => {
+  it('restricts an organizational account when the API denies its required permission', async () => {
     const fixture = testAuth({ fetcher: vi.fn(async () => ({ status: 403 })) })
     guard(fixture)
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
+    expect(screen.getByText(/check the application's Microsoft API permissions/)).toBeInTheDocument()
     expect(screen.queryByText('Protected client functionality')).not.toBeInTheDocument()
     expect(fixture.client.getSnapshot().user).toBeNull()
     expect(fixture.msal.loginRedirect).not.toHaveBeenCalled()

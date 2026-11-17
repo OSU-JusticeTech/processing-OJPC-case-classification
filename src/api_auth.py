@@ -2,8 +2,9 @@
 
 The browser's sign-in state is never an authorization source. Each request is
 verified against tenant-specific Microsoft signing keys, this API's audience,
-and an administrator-maintained (tenant ID, object ID) allowlist. Configuration
-is read once per process; restart the API after changing access permissions.
+and the two configured organizational tenants. Any valid delegated user in
+either tenant may access the API; email claims never grant access. Configuration
+is read once per process; restart the API after changing the tenant policy.
 """
 
 from __future__ import annotations
@@ -51,7 +52,6 @@ class AuthSettings:
     audience: str
     spa_client_id: str
     required_scope: str
-    approved_users: frozenset[tuple[str, str]]
 
     @classmethod
     def from_environment(cls) -> "AuthSettings":
@@ -68,17 +68,7 @@ class AuthSettings:
             scope = os.environ.get("AUTH_REQUIRED_SCOPE", "access_as_user").strip()
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", scope):
                 raise ValueError("Configure one delegated scope name")
-            entries = os.environ.get("AUTH_APPROVED_USERS", "").split(",")
-            approved = set()
-            for entry in entries:
-                tenant, user = entry.strip().split(":")
-                pair = (_uuid(tenant), _uuid(user))
-                if pair[0] not in tenants:
-                    raise ValueError("Approved user belongs to an untrusted tenant")
-                approved.add(pair)
-            if not approved:
-                raise ValueError("No approved users configured")
-            return cls(tenants, audience, spa_client_id, scope, frozenset(approved))
+            return cls(tenants, audience, spa_client_id, scope)
         except (TypeError, ValueError) as exc:
             raise AuthConfigurationError("Microsoft authentication is not configured.") from exc
 
@@ -193,9 +183,8 @@ class EntraTokenValidator:
         if (
             not isinstance(scopes, str)
             or self.settings.required_scope not in scopes.split()
-            or (tenant, user) not in self.settings.approved_users
         ):
-            raise AccessDenied(403, "Access restricted. Your account is not approved for this application or lacks its required permission.")
+            raise AccessDenied(403, "Access restricted. The access token lacks the required delegated application permission.")
         return {"tid": tenant, "oid": user}
 
 

@@ -10,7 +10,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"AUTH_OJPC_TENANT_ID=", "AUTH_OSU_TENANT_ID=", "AUTH_APPROVED_USERS=",
+@SpringBootTest(properties = {"AUTH_OJPC_TENANT_ID=", "AUTH_OSU_TENANT_ID=",
         "AUTH_SPA_CLIENT_ID=", "SUBMISSION_API_AUDIENCE="})
 class UnconfiguredAuthenticationTests {
     @Autowired WebApplicationContext context;

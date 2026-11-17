@@ -8,12 +8,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 /** Server-owned authorization policy. Invalid or incomplete configuration denies access. */
 public record EntraSettings(
         boolean configured, Set<String> tenantIds, String audience, String spaClientId,
-        String requiredScope, Set<String> approvedUsers, List<String> corsOrigins) {
+        String requiredScope, List<String> corsOrigins) {
 
     private static final Pattern UUID = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -31,21 +30,12 @@ public record EntraSettings(
             }
             String scope = environment.getProperty("AUTH_REQUIRED_SCOPE", "access_as_user").trim();
             if (!scope.matches("[A-Za-z][A-Za-z0-9_.-]*")) throw new IllegalArgumentException("Invalid scope.");
-            Set<String> users = Arrays.stream(value(environment, "AUTH_APPROVED_USERS").split(",", -1))
-                    .map(String::trim)
-                    .map(pair -> {
-                        String[] parts = pair.split(":", -1);
-                        if (parts.length != 2) throw new IllegalArgumentException("Invalid approved identity.");
-                        String tenant = uuid(parts[0]);
-                        if (!tenants.contains(tenant)) throw new IllegalArgumentException("Untrusted tenant.");
-                        return tenant + ":" + uuid(parts[1]);
-                    }).collect(Collectors.toUnmodifiableSet());
             String origins = environment.getProperty("AUTH_CORS_ORIGINS", "").trim();
             List<String> cors = origins.isEmpty() ? List.of() : Arrays.stream(origins.split(",", -1))
                     .map(String::trim).map(EntraSettings::origin).toList();
-            return new EntraSettings(true, tenants, audience, spa, scope, users, cors);
+            return new EntraSettings(true, tenants, audience, spa, scope, cors);
         } catch (IllegalArgumentException exception) {
-            return new EntraSettings(false, Set.of(), "", "", "", Set.of(), List.of());
+            return new EntraSettings(false, Set.of(), "", "", "", List.of());
         }
     }
 
@@ -71,10 +61,6 @@ public record EntraSettings(
             throw new IllegalArgumentException("CORS origins must be exact origins.");
         }
         return value;
-    }
-
-    public boolean approved(String tenant, String objectId) {
-        return configured && approvedUsers.contains(tenant + ":" + objectId);
     }
 
     public static String issuer(String tenant) {

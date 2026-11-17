@@ -1,4 +1,4 @@
-# Microsoft authentication and approved-user access
+# Microsoft authentication and organization access
 
 The joint application uses one React SPA and two independently protected APIs.
 Microsoft sign-in uses MSAL and authorization code flow with PKCE. The SPA is a
@@ -20,17 +20,26 @@ and `oid`. Direct requests to the APIs undergo the same checks as browser reques
 
 Each API validates a Microsoft-signed RS256 **v2 access token**: issuer, its own
 audience, expiration and other token times, allowed tenant, the SPA client (`azp`),
-required delegated scope (`scp`), and an approved tenant/user identity pair.
+required delegated scope (`scp`), and stable tenant/user identifiers (`tid`, `oid`).
 The browser requests each API's scope separately. Neither API accepts a Microsoft
 Graph token, SPA ID token, or the other API's access token.
 
-The two permitted organizations are configured by tenant ID. Approved users are
-explicit `(tid, oid)` pairs in `AUTH_APPROVED_USERS`, not everyone in either tenant.
-The enrollment email-domain policy is `ohiojpc.org` for OJPC staff and `osu.edu`
-for approved OSU project developers. Email, UPN, display name, and
-`preferred_username` are **never runtime authorization keys**. There is no
-registration UI, password fallback, development bypass, or automatic domain enrollment.
-Missing or malformed security configuration denies access.
+The two permitted organizations are configured by tenant ID: OJPC (`ohiojpc.org`)
+and OSU (`osu.edu`). **Every user who can obtain a valid delegated token for this
+application from either configured tenant is allowed.** This is an intentional
+organization-wide access policy; OSU access is no longer limited to project
+developers. No individual user IDs, groups, or application roles are maintained
+by this application. The former `AUTH_APPROVED_USERS` setting is removed and has
+no effect; remove it from existing deployments to avoid suggesting it restricts access.
+
+The API still checks `tid` and `oid` and returns this stable identity from
+`/auth/me`. Email, UPN, display name, and `preferred_username` are **never runtime
+authorization keys**. A tenant's guest identities may also qualify if that tenant
+issues them a permitted token for this app. This policy checks the issuing directory,
+not employment status, student status, home tenant, or an email suffix. Tenant
+administrators control guest access and enterprise-application restrictions.
+There is no password fallback or development bypass. Missing or malformed tenant,
+application, or scope configuration denies access.
 
 The APIs use bearer headers, not authentication cookies or server login sessions.
 They do not accept tokens in query strings. No cookie-authenticated mutations are
@@ -54,7 +63,7 @@ tenant IDs, deployed hostnames, credentials, or evidence of administrator approv
    **three distinct applications**: the browser SPA, Processing API, and Submission
    API. For each, choose **Accounts in any organizational directory**
    (`AzureADMultipleOrgs`), excluding personal Microsoft accounts. Runtime tenant
-   checks and the approved-user list narrow this multitenant registration to the
+   and delegated-token checks narrow this multitenant registration to the
    two organizations. Record all three application/client IDs separately.
 3. For each API, set the manifest's `api.requestedAccessTokenVersion` to `2`.
    Under **Expose an API**, set its Application ID URI to `api://<that-api-client-id>`.
@@ -79,52 +88,46 @@ tenant IDs, deployed hostnames, credentials, or evidence of administrator approv
    necessary enterprise applications/service principals. Tenant consent policies,
    cross-tenant restrictions, Conditional Access, or verified-publisher requirements
    may require additional administrator action; this code cannot approve them.
-7. Where tenant policy supports it, require assignment to the enterprise
-   application and assign only reviewed project users or a deliberately maintained
-   group. Such assignment is an additional control; the implemented API policy
-   remains the explicit identity allowlist. No existing application roles/groups
-   were present in this checkout, and none are silently treated as authorization.
+7. Agree the organization-wide policy with the administrators. The application
+   itself requires no per-user or group assignment. An enterprise application's
+   assignment requirement, guest restrictions, or Conditional Access can still
+   narrow access; only the organization may change those policies. Do not remove
+   organization-managed restrictions just to make a local test pass.
 
 Microsoft documents [SPA authorization code with PKCE](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow),
 [multitenant registrations and consent](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant),
 and [exposing custom API scopes](https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-expose-web-apis).
 
-## Enrolling and removing approved users
+## What the settings mean
 
-Enrollment is an administrative process outside the application's public UI:
+- **Tenant ID:** Microsoft's identifier for an organization's directory. OSU and
+  OJPC have different tenant IDs. It is not an email address or a password.
+- **SPA client ID / `AUTH_SPA_CLIENT_ID`:** the application ID of the browser UI.
+  SPA means "single-page application." Each API checks that the token was issued
+  to this browser app, using the signed `azp` claim.
+- **Processing API audience:** the application ID of the Python backend. An
+  access token must name this API as its intended recipient (`aud`). This prevents
+  using a Microsoft Graph, browser-login, or Submission token against Processing.
+- **Submission API audience:** the same recipient check for the Java backend.
+- **Scope:** the permission the browser requests to call a backend. The full
+  frontend value is `api://<that-api-client-id>/access_as_user`; the backend checks
+  the short permission name `access_as_user`.
+- **Redirect URI:** the local browser address Microsoft returns to after login.
+  **Logout URI:** the address it returns to after sign-out.
+- **CORS origins:** the exact browser origins allowed to call the API.
+- **User Object ID:** still present in Microsoft-issued tokens as `oid`, but
+  nobody needs to copy it into configuration or maintain a user list.
 
-1. An authorized project/OJPC administrator confirms the person is current OJPC
-   staff or an approved OSU project developer. OSU affiliation alone is insufficient.
-2. The organization's directory administrator verifies the organization's tenant
-   ID and the user's **Object ID** in that tenant. Obtain the object ID from the
-   Entra user record, not a display name, application ID, browser-submitted claim,
-   or an unverified pasted JWT. The `oid` is tenant-specific; a guest object is not
-   interchangeable with the user's home-tenant object.
-3. Verify the person's institutional email against the directory and organization
-   administrator: an OJPC account must have an approved `@ohiojpc.org` address;
-   an OSU developer must have an approved `@osu.edu` address. Do not enroll a
-   personal/guest account solely because its UPN, alias, or display text resembles
-   one of those domains. Resolve guest or alternate-login arrangements with both
-   administrators before enrolling the exact identity that will issue the token.
-4. Record the verification, approver, role, and review date in the organization's
-   access record outside Git. Add the verified pair to **both backends'**
-   `AUTH_APPROVED_USERS`, separated by commas:
+These identifiers are configuration, not client secrets. The SPA and both APIs
+need **no client secret**. Microsoft creates the application IDs when the three
+applications are registered; an email address cannot supply those application IDs.
+Use an organizational owner and document ownership so future teams can manage
+registrations without depending on a departing developer's personal credentials.
+Removing access is handled by the organization's Microsoft account/application
+policies. Previously issued access tokens may remain valid until expiration.
 
-   ```dotenv
-   AUTH_APPROVED_USERS=<ojpc-tenant-id>:<approved-ojpc-user-object-id>,<osu-tenant-id>:<approved-osu-developer-object-id>
-   ```
-
-5. Restart both APIs after changing configuration. Test `/auth/me` in each API
-   with that user's corresponding access token. Review access periodically and
-   remove developers when their project involvement ends.
-
-Removing a pair from both running APIs' configuration and restarting denies that
-identity on subsequent API requests, even if its access token has not expired.
-Logout alone does not perform this administrative removal. Never put real user
-identity lists or client records into example files or test fixtures.
-
-Microsoft recommends immutable `tid` plus `oid` for authorization and warns against
-authorizing by mutable identity names in its [claims-validation guidance](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation).
+Microsoft explains audience, tenant, user, and client validation in its
+[claims-validation guidance](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation).
 
 ## Configuration ownership
 
@@ -146,15 +149,13 @@ leaving them in place intentionally prevents access.
 | `PROCESSING_API_AUDIENCE` | Root `.env`: Processing API application/client UUID |
 | `SUBMISSION_API_AUDIENCE` | `backend/.env`: Submission API application/client UUID |
 | `AUTH_REQUIRED_SCOPE` | Both API environments: `access_as_user` (scope name, not full URI) |
-| `AUTH_APPROVED_USERS` | Both API environments: reviewed `tid:oid` pairs |
 | `AUTH_CORS_ORIGINS` | Both APIs: `http://localhost:5173` for development; exact public HTTPS SPA origin in production |
 
 For v2 access tokens the API audience is its **application/client UUID**, whereas
 the requested scope includes the `api://` URI. All three app IDs must be distinct.
-The allowlist belongs only to API configuration, never in `VITE_*` variables.
-The domain policy is documented in the examples for enrollment; it is deliberately
-not a browser-controlled or email-claim authorization setting. These components
-need no confidential-client secret. Do not introduce one into frontend configuration.
+Tenant authorization belongs to both APIs; browser configuration alone cannot
+grant access. There is no user allowlist to synchronize. These components need
+no confidential-client secret. Do not introduce one into frontend configuration.
 
 On macOS/Linux, from the repository root:
 
@@ -252,11 +253,13 @@ Run `npm audit` from `frontend/` when reviewing dependency updates.
 After administrators complete setup, perform these live acceptance checks using
 synthetic client data:
 
-- Approved OJPC staff and approved OSU developer can sign in, use their authorized
-  workflow, switch workflows, and consent to each API when prompted.
-- An unenrolled user in either tenant is restricted; another organization and a
-  personal Microsoft account cannot reach client data. An email suffix alone
-  never changes the outcome.
+- Multiple users in each verified OJPC/OSU tenant can sign in without individual
+  application enrollment, switch workflows, and consent to each API when prompted.
+- A token from another organization or a personal Microsoft directory cannot
+  reach client data. An allowed-looking email suffix never changes the outcome.
+  Review guests represented inside an allowed tenant under that tenant's policies.
+- Missing API permission is denied even for an allowed-tenant user. App-only
+  tokens do not qualify as delegated user sessions.
 - Direct signed-out links to `/stored`, `/laws`, `/upload`, `/client-info`,
   `/applications`, and `/download` lead to login without rendering client data.
 - With no bearer header, directly request upload, forms, cases, documents, rules,
@@ -273,4 +276,4 @@ synthetic client data:
 
 Those live identity-provider and organization-policy checks require real OJPC/OSU
 accounts and administrator setup. Passing synthetic tests does not establish that
-tenant consent, enrollment, or production sign-in has been completed.
+tenant consent, organization access policies, or production sign-in has been completed.

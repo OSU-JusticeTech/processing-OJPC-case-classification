@@ -1,7 +1,7 @@
 """HTTP security boundary tests with generated keys and synthetic identities.
 
 Only the Microsoft JWKS HTTP response is replaced. The actual bearer parsing,
-key selection, RSA verification, claims validation, allowlist, and middleware
+key selection, RSA verification, claims validation, tenant policy, and middleware
 run for every request. No network or real account is needed.
 """
 
@@ -30,7 +30,6 @@ OJPC = "11111111-1111-4111-8111-111111111111"
 OSU = "22222222-2222-4222-8222-222222222222"
 OTHER_TENANT = "33333333-3333-4333-8333-333333333333"
 OJPC_USER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
-OSU_USER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
 OTHER_USER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 AUDIENCE = "44444444-4444-4444-8444-444444444444"
 SPA = "55555555-5555-4555-8555-555555555555"
@@ -47,13 +46,14 @@ def signing_keys():
 
 @pytest.fixture
 def auth_environment(monkeypatch, tmp_path):
+    # Tenant-wide access must work without any per-user enrollment setting.
+    monkeypatch.delenv("AUTH_APPROVED_USERS", raising=False)
     for name, value in {
         "AUTH_OJPC_TENANT_ID": OJPC,
         "AUTH_OSU_TENANT_ID": OSU,
         "AUTH_SPA_CLIENT_ID": SPA,
         "PROCESSING_API_AUDIENCE": AUDIENCE,
         "AUTH_REQUIRED_SCOPE": "access_as_user",
-        "AUTH_APPROVED_USERS": f"{OJPC}:{OJPC_USER},{OSU}:{OSU_USER}",
         "OJPC_DB_PATH": str(tmp_path / "synthetic-auth.sqlite"),
     }.items():
         monkeypatch.setenv(name, value)
@@ -128,8 +128,9 @@ def bearer(token):
     return {"Authorization": f"Bearer {token}"}
 
 
-@pytest.mark.parametrize("tenant,user", [(OJPC, OJPC_USER), (OSU, OSU_USER)])
-def test_approved_org_users_pass_real_signature_and_identity_checks(security_client, token, tenant, user):
+@pytest.mark.parametrize("tenant", [OJPC, OSU])
+@pytest.mark.parametrize("user", [OJPC_USER, OTHER_USER])
+def test_any_user_in_either_configured_tenant_passes_without_an_allowlist(security_client, token, tenant, user):
     response = security_client.get(
         "/api/processing/auth/me", headers=bearer(token(tenant=tenant, user=user))
     )
@@ -145,20 +146,34 @@ def test_approved_org_users_pass_real_signature_and_identity_checks(security_cli
 
 
 @pytest.mark.parametrize("username", ["someone@osu.edu", "someone@ohiojpc.org", "someone@example.invalid"])
-def test_email_suffix_never_approves_a_user(security_client, token, username):
+def test_email_suffix_never_approves_an_unrelated_tenant(security_client, token, jwks, username):
     response = security_client.get(
         "/api/processing/auth/me",
-        headers=bearer(token(user=OTHER_USER, overrides={"preferred_username": username, "email": username})),
+        headers=bearer(token(tenant=OTHER_TENANT, user=OTHER_USER,
+                             overrides={"preferred_username": username, "email": username})),
     )
-    assert response.status_code == 403
-    assert "Access restricted" in response.json()["detail"]
+    assert response.status_code == 401
+    assert jwks[1] == []
 
 
-def test_identity_pair_cannot_be_reused_in_another_trusted_tenant(security_client, token):
+def test_same_object_id_keeps_its_tenant_identity(security_client, token):
+    identities = []
+    for tenant in (OJPC, OSU):
+        response = security_client.get(
+            "/api/processing/auth/me", headers=bearer(token(tenant=tenant, user=OJPC_USER))
+        )
+        assert response.status_code == 200
+        identities.append(response.json())
+    assert identities == [{"tid": OJPC, "oid": OJPC_USER}, {"tid": OSU, "oid": OJPC_USER}]
+
+
+def test_retired_user_allowlist_does_not_restrict_tenant_access(security_client, token, monkeypatch):
+    monkeypatch.setenv("AUTH_APPROVED_USERS", f"{OJPC}:{OJPC_USER}")
+    api_auth.get_validator.cache_clear()
     response = security_client.get(
-        "/api/processing/cases", headers=bearer(token(tenant=OSU, user=OJPC_USER))
+        "/api/processing/cases", headers=bearer(token(tenant=OSU, user=OTHER_USER))
     )
-    assert response.status_code == 403
+    assert response.status_code == 200
 
 
 @pytest.mark.parametrize("authorization", [None, "", "Bearer", "Basic abc", "Bearer a.b.c", "Bearer token extra"])
@@ -264,9 +279,6 @@ def test_app_role_does_not_replace_delegated_scope(security_client, token):
     ("PROCESSING_API_AUDIENCE", ""), ("PROCESSING_API_AUDIENCE", SPA),
     ("PROCESSING_API_AUDIENCE", "00000003-0000-0000-c000-000000000000"),
     ("AUTH_SPA_CLIENT_ID", ""), ("AUTH_REQUIRED_SCOPE", ""),
-    ("AUTH_APPROVED_USERS", ""), ("AUTH_APPROVED_USERS", f"{OJPC}:*"),
-    ("AUTH_APPROVED_USERS", f"{OTHER_TENANT}:{OTHER_USER}"),
-    ("AUTH_APPROVED_USERS", f"{OJPC}:{OJPC_USER},broken"),
 ])
 def test_missing_or_invalid_configuration_denies_access(security_client, token, monkeypatch, name, value):
     monkeypatch.setenv(name, value)

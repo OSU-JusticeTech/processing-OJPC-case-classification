@@ -64,7 +64,7 @@ successful Submission API authorization check; mock mode never bypasses access c
 |---|---|---|
 | `/login` | `pages/auth/` | Public Microsoft sign-in; no password collection |
 | `/auth/callback` | `pages/auth/` | Public MSAL redirect callback; hidden iframe renewal uses the MSAL bridge |
-| `/access-restricted` | `pages/auth/` | Public explanation and sign-out for an unapproved account |
+| `/access-restricted` | `pages/auth/` | Public explanation and sign-out for an unsupported organization or missing API permission |
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
@@ -79,9 +79,10 @@ spreadsheet has been uploaded. Wizard state is in memory only, so a refresh rese
 ## Microsoft authentication
 
 Follow [the shared Entra setup guide](../docs/authentication.md) for the three app
-registrations, tenant verification, administrator consent, and approved-user enrollment.
+registrations, tenant verification, and administrator consent.
 Copy `.env.example` to `.env`; frontend values are public build-time configuration.
-The server-side approved-user list is never bundled into the SPA. Rebuild when
+All users with valid delegated API tokens from either tenant are eligible; there
+is no per-user allowlist. The APIs enforce the tenant and permission policy. Rebuild when
 frontend configuration changes. A missing or invalid tenant, SPA client ID, API
 scope, or redirect URL disables sign-in. Both API scopes must be configured even
 when running only one backend locally.
@@ -129,7 +130,7 @@ Tests use **Vitest** (shares `vite.config.js`), **React Testing Library** +
 **user-event**, and **jsdom**. Test files live in `tests/`, mirroring `src/`:
 
 - `tests/authentication.test.jsx` — real guards/transport with synthetic MSAL and API fixtures:
-  approved OJPC/OSU identities, restricted/missing sessions, direct routes, token
+  multiple OJPC/OSU identities, restricted/missing sessions, direct routes, token
   separation, expiry, failed configuration, logout races and cross-tab cleanup
 - `tests/pages/auth/` — sign-in/callback screens, provider and iframe bridge
 - `tests/api/` — unit tests for response mapping (`authorizedFetch` delegates to mocked `fetch` only inside these tests)
@@ -152,7 +153,7 @@ frontend/
     main.jsx                  entry point
     App.jsx                   routes + AuthProvider + WorkflowProvider
     api/                      all backend calls — components never call fetch() directly
-      auth.js                 MSAL session, per-API tokens, approved-user checks, logout
+      auth.js                 MSAL session, per-API tokens, API authorization checks, logout
       processing.js           Case Search: search, lookup, documents, validate, eligibility, export
       laws.js                 Law Rules: rulesets and draft edits
       upload.js               uploadSpreadsheet() — POST /api/upload, maps the response for the UI

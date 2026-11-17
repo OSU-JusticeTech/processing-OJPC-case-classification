@@ -5,7 +5,8 @@ alongside the code they cover, not afterward.
 
 `test_api_auth.py` exercises the real authentication middleware using generated
 RSA-signed tokens, synthetic OJPC/OSU identities, and a local Microsoft JWKS
-response fixture. It covers both approved organizations, denied identities,
+response fixture. It covers multiple users in both configured organizations,
+untrusted tenants and missing permissions,
 signature/issuer/audience/lifetime/scope checks, closed configuration, and direct
 unauthenticated requests to every registered sensitive route. It needs no Entra
 credentials or network access. Existing API workflow tests explicitly request

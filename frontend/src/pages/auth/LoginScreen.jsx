@@ -15,13 +15,13 @@ export default function LoginScreen() {
       <h1>OJPC</h1><p className="login-subtitle">Application Prep Tool</p>
     </div>
     <div className="login-form">
-      <p>Use your approved OJPC or OSU organizational account.</p>
+      <p>Use your OJPC or OSU organizational account.</p>
       {authError && <p className="login-error" role="alert">{authError}</p>}
       <button type="button" disabled={pending || status === 'configurationError'} onClick={() => login(target)}>
         {pending ? 'Signing in…' : 'Sign in with Microsoft'}
       </button>
     </div>
-    <p className="login-footer">Access is restricted to approved @ohiojpc.org staff and @osu.edu project developers. Contact your administrator to request access.</p>
+    <p className="login-footer">Access is available to users in the OJPC and OSU Microsoft organizations. Personal Microsoft accounts and other organizations are not supported.</p>
   </div></div>
 }
 
@@ -36,8 +36,8 @@ export function AccessRestricted() {
   const { logout } = useAuth()
   return <div className="login-page"><main className="login-card">
     <h1>Access restricted</h1>
-    <p>This account is not approved for this application. Only enrolled OJPC staff and OSU project developers may access client information.</p>
-    <p>Contact your project administrator to verify your organization and request enrollment.</p>
+    <p>This account could not access the application. Sign in with an OJPC or OSU organizational account.</p>
+    <p>If you already use one of these organizations, contact your administrator to check the application's Microsoft API permissions.</p>
     <button onClick={() => logout()}>Sign out of Microsoft</button>
     <p>Sign out to return to login and choose a different account.</p>
   </main></div>

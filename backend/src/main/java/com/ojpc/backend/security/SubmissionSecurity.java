@@ -67,8 +67,10 @@ public class SubmissionSecurity {
                             Object scopes = jwt.getClaims().get("scp");
                             boolean scope = scopes instanceof String value
                                     && Arrays.asList(value.split(" ")).contains(settings.requiredScope());
-                            return new AuthorizationDecision(scope && settings.approved(
-                                    jwt.getClaimAsString("tid"), jwt.getClaimAsString("oid")));
+                            // All delegated users in either configured organization are authorized.
+                            // The decoder validates the tenant, stable user ID, and API token before this check.
+                            return new AuthorizationDecision(settings.configured() && scope
+                                    && settings.tenantIds().contains(jwt.getClaimAsString("tid")));
                         }))
                 .exceptionHandling(c -> c
                         .authenticationEntryPoint((request, response, exception) -> failure(response, 401))
@@ -86,7 +88,7 @@ public class SubmissionSecurity {
         response.setHeader("Cache-Control", "no-store");
         response.setHeader("WWW-Authenticate", status == 401 ? "Bearer" : "Bearer error=\"insufficient_scope\"");
         String detail = status == 401 ? "Microsoft sign-in is required or the API access token is invalid."
-                : "Access restricted. Your account is not approved for this application or lacks its required scope.";
+                : "Access restricted. Your account lacks the required permission for this application.";
         response.getWriter().write("{\"status\":" + status + ",\"detail\":\"" + detail + "\"}");
     }
 }

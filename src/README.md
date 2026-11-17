@@ -26,8 +26,9 @@ Current pieces:
   (including smart Search: load stored case or Clerk → store).
 - `api_server.py` — FastAPI app exposing `/api/processing/*` for the React UI
   (search, documents, validation save, eligibility, CHS export, rulesets for Law Rules).
-- `api_auth.py` — Microsoft Entra bearer-token validation and approved `tid:oid`
-  authorization for every API request except the public health check. Missing
+- `api_auth.py` — Microsoft Entra bearer-token validation and OJPC/OSU tenant
+  authorization for every API request except the public health check. User identities
+  remain stable `tid`/`oid` pairs, with no per-user allowlist. Missing
   configuration denies access. See [authentication setup](../docs/authentication.md).
 - `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
 - `chs_export.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.
