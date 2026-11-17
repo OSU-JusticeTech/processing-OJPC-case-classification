@@ -4,6 +4,10 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
+    "setup:dev": "node ../scripts/setup-local-dev.js",
+    "setup:entra": "node ../scripts/setup-local-dev.js --disable",
+    "dev:local": "node ../scripts/run-local-dev.js",
+    "test:local-dev": "node --test ../scripts/local-dev.test.cjs",
     "dev": "vite",
     "dev:processing-api": "node ../scripts/run-processing-api.js",
     "dev:backend": "node -e \"const { spawn } = require('child_process'); const cmd = process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'; const args = ['spring-boot:run', '-Dspring-boot.run.profiles=dev']; const child = spawn(cmd, args, { cwd: '../backend', stdio: 'inherit', shell: process.platform === 'win32' }); child.on('exit', code => process.exit(code ?? 0));\"",

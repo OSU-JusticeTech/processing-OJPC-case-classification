@@ -6,6 +6,11 @@ determination with the reasoning behind it.
 
 Current pieces:
 
+- `dev_auth.py` / `dev_data.py` — temporary local-only opaque sessions, synthetic
+  in-memory database/document fixtures, and signed CHS export. Activated only by
+  the verified loopback runner with explicit backend opt-in; no live court or
+  existing database access. See [local development](../docs/authentication.md#temporary-local-development-mode).
+
 - `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
   (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
   The core schema mirrors the conviction history spreadsheet: `clients` holds the header,

@@ -14,6 +14,7 @@ import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import org.springframework.web.filter.CorsFilter;
 
 import java.io.IOException;
 import java.util.Arrays;
@@ -22,9 +23,24 @@ import java.util.List;
 @Configuration
 public class SubmissionSecurity {
     @Bean
-    EntraSettings entraSettings(Environment environment) {
+    LocalDevSettings localDevSettings(Environment environment) { return LocalDevSettings.from(environment); }
+
+    @Bean
+    LocalDevSessions localDevSessions(LocalDevSettings settings) { return new LocalDevSessions(settings); }
+
+    @Bean
+    LocalDevDataPolicy localDevDataPolicy(LocalDevSettings settings) { return new LocalDevDataPolicy(settings); }
+
+    @Bean
+    LocalDevBindingVerifier localDevBindingVerifier(LocalDevSettings settings) { return new LocalDevBindingVerifier(settings); }
+
+    @Bean
+    EntraSettings entraSettings(Environment environment, LocalDevSettings dev) {
         EntraSettings settings = EntraSettings.from(environment);
-        if (!settings.configured()) {
+        if (dev.enabled()) {
+            LoggerFactory.getLogger(SubmissionSecurity.class)
+                    .warn("LOCAL DEVELOPMENT authentication enabled; synthetic data only.");
+        } else if (!settings.configured()) {
             LoggerFactory.getLogger(SubmissionSecurity.class)
                     .warn("Submission authentication configuration is missing or invalid; protected requests will be denied.");
         }
@@ -38,9 +54,9 @@ public class SubmissionSecurity {
 
     @Bean
     SecurityFilterChain submissionSecurityFilterChain(HttpSecurity http, EntraSettings settings,
-                                                       JwtDecoder decoder) throws Exception {
+            JwtDecoder decoder, LocalDevSettings dev, LocalDevSessions sessions) throws Exception {
         var cors = new CorsConfiguration();
-        cors.setAllowedOrigins(settings.corsOrigins());
+        cors.setAllowedOrigins(dev.enabled() ? List.of("http://localhost:5173") : settings.corsOrigins());
         cors.setAllowedMethods(List.of("GET", "POST", "OPTIONS"));
         cors.setAllowedHeaders(List.of("Authorization", "Content-Type"));
         cors.setExposedHeaders(List.of("Content-Disposition"));
@@ -56,7 +72,23 @@ public class SubmissionSecurity {
                 .formLogin(c -> c.disable())
                 .httpBasic(c -> c.disable())
                 .logout(c -> c.disable())
-                .authorizeHttpRequests(c -> c
+                .exceptionHandling(c -> c
+                        .authenticationEntryPoint((request, response, exception) -> failure(response, 401))
+                        .accessDeniedHandler((request, response, exception) -> failure(response, 403)));
+        if (dev.enabled()) {
+            http.addFilterBefore(new LocalDevRequestFilter(dev), CorsFilter.class)
+                    .authorizeHttpRequests(c -> c
+                            .requestMatchers(HttpMethod.GET, "/api/health", "/api/auth/dev").permitAll()
+                            .requestMatchers(HttpMethod.POST, "/api/auth/dev/login").permitAll()
+                            .requestMatchers("/api/pdf-demo/**").denyAll()
+                            .requestMatchers("/api/forms", "/api/cases/preview").hasAuthority("submission:pdf")
+                            .requestMatchers("/api/upload", "/api/auth/dev/sample").hasAuthority("submission:upload")
+                            .anyRequest().authenticated())
+                    .oauth2ResourceServer(c -> c.opaqueToken(token -> token.introspector(sessions))
+                            .authenticationEntryPoint((request, response, exception) -> failure(response, 401))
+                            .accessDeniedHandler((request, response, exception) -> failure(response, 403)));
+        } else {
+            http.authorizeHttpRequests(c -> c
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
                         .anyRequest().access((authentication, context) -> {
                             var auth = authentication.get();
@@ -72,13 +104,11 @@ public class SubmissionSecurity {
                             return new AuthorizationDecision(settings.configured() && scope
                                     && settings.tenantIds().contains(jwt.getClaimAsString("tid")));
                         }))
-                .exceptionHandling(c -> c
-                        .authenticationEntryPoint((request, response, exception) -> failure(response, 401))
-                        .accessDeniedHandler((request, response, exception) -> failure(response, 403)))
                 .oauth2ResourceServer(c -> c
                         .jwt(jwt -> jwt.decoder(decoder))
                         .authenticationEntryPoint((request, response, exception) -> failure(response, 401))
                         .accessDeniedHandler((request, response, exception) -> failure(response, 403)));
+        }
         return http.build();
     }
 

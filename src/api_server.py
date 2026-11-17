@@ -16,19 +16,19 @@ import sys
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from db.connection import DEFAULT_DB_PATH  # noqa: E402
-from api_auth import EntraAuthenticationMiddleware, cors_origins  # noqa: E402
+from api_auth import EntraAuthenticationMiddleware, authentication_mode, cors_origins  # noqa: E402
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client  # noqa: E402
 from eligibility import rules_admin  # noqa: E402
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
@@ -47,6 +47,15 @@ from scraper.hamilton_docs import (  # noqa: E402
     fetch_document_bytes,
     list_case_documents,
 )
+
+AUTH_MODE = authentication_mode()
+if AUTH_MODE == "dev":
+    import dev_auth
+    import dev_data
+
+    # An env variable alone can never enable local auth under an arbitrary ASGI
+    # host. The runner must already own the actual loopback listening socket.
+    dev_auth.require_local_runtime()
 
 _connection: sqlite3.Connection | None = None
 _client_id: int | None = None
@@ -79,9 +88,14 @@ def _require_published() -> bool:
 async def lifespan(_app: FastAPI):
     global _connection, _client_id
     # FastAPI may run sync endpoints on worker threads; allow shared use.
-    _connection, _client_id = open_workflow_db(
-        _db_path(), check_same_thread=False
-    )
+    if AUTH_MODE == "dev":
+        dev_auth.require_local_runtime()
+        dev_auth.sessions.clear()
+        _connection, _client_id = dev_data.open_demo_database()
+    else:
+        _connection, _client_id = open_workflow_db(
+            _db_path(), check_same_thread=False
+        )
     # Layer the rules tables and seed the bundled ruleset. Idempotent.
     ensure_rules_ready(_connection)
     try:
@@ -93,6 +107,8 @@ async def lifespan(_app: FastAPI):
             _client_id = None
         _document_cache.clear()
         _document_meta.clear()
+        if AUTH_MODE == "dev":
+            dev_auth.sessions.clear()
 
 
 app = FastAPI(
@@ -104,15 +120,18 @@ app = FastAPI(
     openapi_url=None,
 )
 
-app.add_middleware(EntraAuthenticationMiddleware)
-# CORS wraps authentication so permitted preflight requests need no token.
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=cors_origins(),
-    allow_credentials=False,
-    allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type"],
-)
+app.add_middleware(EntraAuthenticationMiddleware, mode=AUTH_MODE)
+if AUTH_MODE == "entra":
+    # In Entra, CORS wraps authentication so permitted preflights need no token.
+    # Local mode accepts only its same-origin Vite proxy, never cross-origin
+    # requests that could skip the local request gates via CORS middleware.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cors_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 
 class SearchRequest(BaseModel):
@@ -363,8 +382,27 @@ def health() -> dict[str, str]:
 
 
 @app.get("/api/processing/auth/me")
-def current_user(request: Request) -> dict[str, str]:
+def current_user(request: Request) -> dict[str, Any]:
     return request.state.principal
+
+
+if AUTH_MODE == "dev":
+    class DevLoginRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        profile: Literal["osu-developer", "ojpc-staff"]
+
+    @app.get("/api/processing/auth/dev")
+    def dev_discovery() -> dict[str, Any]:
+        return dev_auth.discovery()
+
+    @app.post("/api/processing/auth/dev/login")
+    def dev_login(body: DevLoginRequest) -> dict[str, Any]:
+        return dev_auth.sessions.login(body.profile)
+
+    @app.post("/api/processing/auth/dev/logout")
+    def dev_logout(request: Request) -> dict[str, str]:
+        dev_auth.sessions.logout(request.headers.get("authorization"))
+        return {"status": "signed_out"}
 
 
 @app.get("/api/processing/cases")
@@ -398,9 +436,14 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
     trimmed = body.case_number.strip()
     if not trimmed:
         raise HTTPException(status_code=400, detail="Case number is required.")
+    if AUTH_MODE == "dev":
+        dev_data.require_synthetic_case(trimmed)
+        # Do not let a force-refresh request reach the live court scraper.
+        if not get_cases_from_db(connection, trimmed):
+            raise HTTPException(status_code=404, detail="Synthetic case not found.")
 
     try:
-        if body.force_refresh:
+        if body.force_refresh and AUTH_MODE != "dev":
             payload = search_and_store_case(
                 connection,
                 client_id=client_id,
@@ -516,7 +559,12 @@ def case_documents(
 ) -> dict[str, Any]:
     trimmed = case_number.strip()
     try:
-        docs = list_case_documents(trimmed, timeout=45)
+        if AUTH_MODE == "dev":
+            docs = dev_data.synthetic_documents(trimmed)
+        else:
+            docs = list_case_documents(trimmed, timeout=45)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
@@ -534,6 +582,8 @@ def case_documents(
 
 @app.get("/api/processing/cases/documents/{doc_id}")
 def get_document(doc_id: str) -> Response:
+    if AUTH_MODE == "dev":
+        return Response(content=dev_data.synthetic_pdf(doc_id), media_type="application/pdf")
     if doc_id in _document_cache:
         content, content_type = _document_cache[doc_id]
         return Response(
@@ -669,6 +719,8 @@ def export_case(body: ExportRequest) -> Response:
             case_id=body.case_id,
             signed_by=body.signed_by,
         )
+        if AUTH_MODE == "dev":
+            content = dev_data.sign_dev_workbook(content)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

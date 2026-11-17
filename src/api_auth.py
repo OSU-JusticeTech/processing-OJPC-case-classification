@@ -35,6 +35,13 @@ class AccessDenied(Exception):
         self.detail = detail
 
 
+def authentication_mode() -> str:
+    mode = os.environ.get("AUTH_MODE", "entra")
+    if mode not in ("entra", "dev"):
+        raise AuthConfigurationError("AUTH_MODE must be entra or dev; authentication cannot be disabled.")
+    return mode
+
+
 def _uuid(value: Any) -> str:
     if not isinstance(value, str) or not re.fullmatch(
         r"[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}", value
@@ -204,13 +211,34 @@ def authenticate_bearer(authorization: str | None) -> dict[str, str]:
 
 
 class EntraAuthenticationMiddleware(BaseHTTPMiddleware):
+    def __init__(self, app, *, mode: str = "entra"):
+        super().__init__(app)
+        self.mode = mode
+
     async def dispatch(self, request: Request, call_next):
-        if request.url.path == "/api/processing/health" and request.method in ("GET", "HEAD"):
+        if self.mode == "entra" and request.url.path == "/api/processing/health" and request.method in ("GET", "HEAD"):
             return await call_next(request)
         try:
-            request.state.principal = await run_in_threadpool(
-                authenticate_bearer, request.headers.get("authorization")
-            )
+            if self.mode == "dev":
+                from dev_auth import check_local_request, sessions
+
+                check_local_request(request)
+                public = (
+                    (request.method == "GET" and request.url.path in ("/api/processing/auth/dev", "/api/processing/health"))
+                    or (request.method == "POST" and request.url.path == "/api/processing/auth/dev/login")
+                )
+                if not public:
+                    request.state.principal = sessions.authenticate(request.headers.get("authorization"))
+                    if (
+                        request.url.path.startswith("/api/processing/rulesets")
+                        and request.method not in ("GET", "HEAD")
+                        and "rules:write" not in request.state.principal["permissions"]
+                    ):
+                        raise AccessDenied(403, "Access restricted. Only the synthetic OSU developer may edit local rules.")
+            else:
+                request.state.principal = await run_in_threadpool(
+                    authenticate_bearer, request.headers.get("authorization")
+                )
         except AccessDenied as exc:
             headers = {"Cache-Control": "no-store"}
             if exc.status == 401:

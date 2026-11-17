@@ -38,6 +38,14 @@ Leave `VITE_API_URL` unset so the browser uses relative `/api/...` paths.
 
 ## Run locally
 
+For the temporary **synthetic local sandbox without Microsoft credentials**, see
+[local development authentication](docs/authentication.md#temporary-local-development-mode).
+After installing the requirements below, run `npm run setup:dev` and
+`npm run dev:local` from `frontend/`. Both APIs must explicitly opt in; there is
+no production bypass. The launcher binds only loopback addresses, uses a fresh
+in-memory database and developer sessions, and disables live court lookups.
+Use `npm run setup:entra` and restart with `npm run dev:all` to return to Microsoft.
+
 Requirements: **Python 3.11+**, **Node.js**, and **Java 25** (Submission API only).
 On Windows, `winget install EclipseAdoptium.Temurin.25.JDK` installs a suitable JDK;
 make sure `JAVA_HOME` points at it (`.\mvnw.cmd -v` must report Java 25).
@@ -70,6 +78,7 @@ Script variants (from `frontend/`):
 
 | Script | What it starts |
 |---|---|
+| `npm run dev:local` | Temporary synthetic sandbox: both loopback APIs + Developer Login UI |
 | `npm run dev:all` | Processing `:8000` + Submission `:8080` + UI |
 | `npm run dev:processing` | Processing API + UI (no upload / PDF features) |
 | `npm run dev:submission` | Submission API + UI (no case search) |

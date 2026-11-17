@@ -78,6 +78,14 @@ spreadsheet has been uploaded. Wizard state is in memory only, so a refresh rese
 
 ## Microsoft authentication
 
+Temporary local testing without Microsoft registration is available through
+`npm run setup:dev` then `npm run dev:local`. See the
+[local sandbox guide](../docs/authentication.md#temporary-local-development-mode).
+The Developer Login UI appears only in the dedicated loopback Vite run after both
+APIs confirm developer mode. A build-time hint is not an authentication credential;
+the servers independently guard their sessions and permissions. Production builds,
+preview, and ordinary Entra development do not activate it.
+
 Follow [the shared Entra setup guide](../docs/authentication.md) for the three app
 registrations, tenant verification, and administrator consent.
 Copy `.env.example` to `.env`; frontend values are public build-time configuration.

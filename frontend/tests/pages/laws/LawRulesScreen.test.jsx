@@ -5,11 +5,12 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
   authorizedFetch: (_service, ...args) => fetch(...args),
 }))
 
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import LawRulesScreen from '../../../src/pages/laws/LawRulesScreen.jsx'
+import { devFixture } from '../../devAuthFixtures.js'
 
 const VOCAB = {
   degrees: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'MM', 'unclassified', 'varies'],
@@ -138,9 +139,9 @@ function mockApi({
   return writes
 }
 
-function renderScreen() {
+function renderScreen(client) {
   return render(
-    <AuthProvider>
+    <AuthProvider client={client}>
       <MemoryRouter initialEntries={['/laws']}>
         <LawRulesScreen />
       </MemoryRouter>
@@ -149,6 +150,32 @@ function renderScreen() {
 }
 
 describe('LawRulesScreen', () => {
+  it('gives synthetic staff read-only controls even for an editable draft', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('ojpc-staff')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByText(/synthetic staff profile has read-only access/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start a draft/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/months, sealing, misdemeanour/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
+  it('keeps draft editing available for the synthetic OSU developer', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('osu-developer')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByRole('button', { name: /Start a draft/ })).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
   it('lists the statutes with their degree and exclusions', async () => {
     mockApi()
     renderScreen()

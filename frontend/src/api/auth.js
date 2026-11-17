@@ -1,6 +1,7 @@
 import { PublicClientApplication } from '@azure/msal-browser'
 import { clearDocumentCache } from '../pages/processing/documentCache.js'
 import { clearSessionData } from '../state/sessionData.js'
+import { discoverDevelopment, startDevelopmentSession, revokeDevelopmentSessions, DEV_EXPIRED, DEV_RESTRICTED } from './devAuth.js'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RESERVED_ID = /^(?:00000000-0000-0000-0000-000000000000|00000003-0000-0000-c000-000000000000)$/i
@@ -59,9 +60,11 @@ export function createAuthClient({
   browser = window,
   createMsal = (config) => new PublicClientApplication(config),
   fetcher = (...args) => fetch(...args),
+  localDevelopment = import.meta.env.DEV && typeof __OJPC_LOCAL_DEV__ !== 'undefined' && __OJPC_LOCAL_DEV__,
 } = {}) {
-  let snapshot = { status: 'initializing', user: null, authError: null, isAuthenticating: false, epoch: 0, authorization: {} }
+  let snapshot = { status: 'initializing', mode: 'entra', devProfiles: [], user: null, authError: null, isAuthenticating: false, epoch: 0, authorization: {} }
   let config, msal, account, initialization, refreshTimer
+  let devSessions = {}
   let generation = 0
   const subscribers = new Set()
   const pending = new Set()
@@ -78,6 +81,9 @@ export function createAuthClient({
     try { return browser.localStorage.getItem(LOGOUT_EVENT_KEY) || '' } catch { return '' }
   }
   function clearLocal(status = 'signedOut', message = null) {
+    const expiredSessions = devSessions
+    devSessions = {}
+    const revocation = revokeDevelopmentSessions(expiredSessions, fetcher)
     generation += 1
     clearTimeout(refreshTimer)
     for (const controller of pending) controller.abort()
@@ -88,6 +94,7 @@ export function createAuthClient({
     storage.removeItem(RETURN_TO)
     storage.setItem(SIGNED_OUT, '1')
     setSnapshot({ status, user: null, authError: message, isAuthenticating: false, authorization: {}, epoch: generation })
+    return revocation
   }
   function acceptAccount(next) {
     if (!next) {
@@ -111,6 +118,13 @@ export function createAuthClient({
     initialization = (async () => {
       const version = generation
       try {
+        const devProfiles = localDevelopment ? await discoverDevelopment(env, browser, fetcher) : null
+        ensureCurrent(version)
+        if (devProfiles) {
+          config = { apiOrigin: browser.location.origin, scopes: { processing: 'local', submission: 'local' } }
+          setSnapshot({ mode: 'dev', devProfiles, status: 'signedOut' })
+          return
+        }
         config = readAuthConfig(env, browser.location.origin)
         msal = createMsal({
           auth: { clientId: config.clientId, authority: 'https://login.microsoftonline.com/organizations', redirectUri: config.redirectUri, postLogoutRedirectUri: config.logoutUri, navigateToLoginRequestUrl: false },
@@ -158,6 +172,24 @@ export function createAuthClient({
         ? 'Sign-in was cancelled. You can try again.' : 'Microsoft sign-in failed. Please try again or contact your administrator.' })
     }
   }
+  async function loginDev(profile, returnTo = '/processing') {
+    await initialize()
+    if (snapshot.mode !== 'dev' || snapshot.status !== 'signedOut' || snapshot.isAuthenticating) return
+    const version = generation
+    setSnapshot({ isAuthenticating: true, authError: null })
+    try {
+      const result = await startDevelopmentSession(profile, fetcher, () => ensureCurrent(version))
+      ensureCurrent(version)
+      devSessions = result.sessions
+      storage.setItem(RETURN_TO, safeReturnTo(returnTo))
+      storage.removeItem(SIGNED_OUT)
+      setSnapshot({ status: 'signedIn', user: result.user, isAuthenticating: false })
+      const expiresAt = Math.min(...Object.values(devSessions).map((session) => session.expires_at))
+      refreshTimer = setTimeout(() => { clearLocal('signedOut', DEV_EXPIRED) }, Math.max(0, expiresAt * 1000 - Date.now()))
+    } catch (error) {
+      if (version === generation) setSnapshot({ status: 'signedOut', user: null, isAuthenticating: false, authError: error.message })
+    }
+  }
   function returnTo() { return safeReturnTo(storage.getItem(RETURN_TO)) }
   function assertTarget(service, input) {
     if (!config?.scopes[service]) throw authError('Microsoft sign-in is not configured.', 'configuration')
@@ -169,6 +201,14 @@ export function createAuthClient({
     }
   }
   async function token(service, version, forceRefresh = false) {
+    if (snapshot.mode === 'dev') {
+      if (snapshot.status !== 'signedIn' || !devSessions[service]) throw authError('Choose a synthetic profile to continue.', 'signed_out')
+      if (Object.values(devSessions).some((session) => session.expires_at * 1000 <= Date.now())) {
+        clearLocal('signedOut', DEV_EXPIRED)
+        throw authError(DEV_EXPIRED, 'session_expired')
+      }
+      return devSessions[service].access_token
+    }
     if (snapshot.status !== 'signedIn' || !account) throw authError('Sign in with Microsoft to continue.', 'signed_out')
     try {
       const result = await msal.acquireTokenSilent({ account, authority: `https://login.microsoftonline.com/${account.tenantId}`, scopes: [config.scopes[service]], forceRefresh })
@@ -211,8 +251,9 @@ export function createAuthClient({
       ensureCurrent(version)
       if (response.status === 401 || response.status === 403) {
         const denied = response.status === 403
-        clearLocal(denied ? 'restricted' : 'signedOut', denied ? RESTRICTED : EXPIRED)
-        throw authError(denied ? RESTRICTED : EXPIRED, denied ? 'access_restricted' : 'session_expired')
+        const message = snapshot.mode === 'dev' ? (denied ? DEV_RESTRICTED : DEV_EXPIRED) : (denied ? RESTRICTED : EXPIRED)
+        clearLocal(denied ? 'restricted' : 'signedOut', message)
+        throw authError(message, denied ? 'access_restricted' : 'session_expired')
       }
       // Body reads can finish after logout even when fetch already resolved.
       return new Proxy(response, { get(target, property) {
@@ -237,13 +278,15 @@ export function createAuthClient({
       try {
         if (refresh && snapshot.authorization[service] !== 'approved') setSnapshot({ authorization: { ...snapshot.authorization, [service]: 'checking' } })
         const prefix = service === 'processing' ? '/api/processing' : '/api'
-        const response = await request(service, `${env.VITE_API_URL || ''}${prefix}/auth/me`, { forceRefresh: refresh })
+        const baseUrl = snapshot.mode === 'dev' ? '' : env.VITE_API_URL || ''
+        const response = await request(service, `${baseUrl}${prefix}/auth/me`, { forceRefresh: refresh })
         if (!response.ok) throw new Error('The application service is unavailable. Try again.')
         const identity = await response.json()
         ensureCurrent(version)
         if (identity.tid?.toLowerCase() !== snapshot.user?.tid || identity.oid?.toLowerCase() !== snapshot.user?.oid) {
-          clearLocal('restricted', RESTRICTED)
-          throw authError(RESTRICTED, 'access_restricted')
+          const message = snapshot.mode === 'dev' ? DEV_RESTRICTED : RESTRICTED
+          clearLocal('restricted', message)
+          throw authError(message, 'access_restricted')
         }
         setSnapshot({ authorization: { ...snapshot.authorization, [service]: 'approved' }, authError: null })
       } catch (error) {
@@ -255,16 +298,18 @@ export function createAuthClient({
     return operation
   }
   async function localLogout() {
-    clearLocal()
+    const revocation = clearLocal()
     account = null
     await msal?.clearCache()
+    await revocation
   }
   async function logout() {
     const previous = account
-    clearLocal()
+    const revocation = clearLocal()
     account = null
     // Only an opaque notification is shared; no tokens or client data.
     try { browser.localStorage.setItem(LOGOUT_EVENT_KEY, `${Date.now()}-${Math.random()}`) } catch { /* storage may be disabled */ }
+    if (snapshot.mode === 'dev') { await revocation; return }
     try {
       if (msal) {
         await msal.clearCache()
@@ -282,7 +327,7 @@ export function createAuthClient({
     browser.addEventListener('pageshow', onPageShow)
     return () => { browser.removeEventListener('storage', onStorage); browser.removeEventListener('pageshow', onPageShow) }
   }
-  return { initialize, login, logout, authorize, request, returnTo, listen, getSnapshot: () => snapshot,
+  return { initialize, login, loginDev, logout, authorize, request, returnTo, listen, getSnapshot: () => snapshot,
     subscribe: (listener) => { subscribers.add(listener); return () => subscribers.delete(listener) } }
 }
 

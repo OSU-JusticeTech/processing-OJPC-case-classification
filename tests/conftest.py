@@ -5,7 +5,14 @@ PyJWT validation using synthetic signed access tokens and a local JWKS fixture.
 There is intentionally no production environment switch to bypass auth.
 """
 
+import os
+
 import pytest
+
+# Test collection imports the production application. Keep that application in
+# Entra mode even when pytest is launched from a local-demo shell. Local-mode
+# tests create a separate app with the actual socket/runtime guards enabled.
+os.environ["AUTH_MODE"] = "entra"
 
 
 @pytest.fixture

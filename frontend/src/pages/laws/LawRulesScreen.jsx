@@ -11,6 +11,7 @@ import {
   setWaitingPeriod,
 } from '../../api/laws.js'
 import AppNav from '../../shared/AppNav.jsx'
+import { useAuth } from '../auth/AuthContext.jsx'
 // Shared page chrome (.card, .case-table, .button-*, .banner, ...) comes from
 // ProcessingScreen.css, same as the Stored page, so this screen matches the
 // rest of the app by construction rather than by restating its rules.
@@ -34,6 +35,8 @@ function matches(offense, query) {
 }
 
 export default function LawRulesScreen() {
+  const { mode, user } = useAuth()
+  const canEdit = mode !== 'dev' || Boolean(user?.permissions?.includes('rules:write'))
   const [vocab, setVocab] = useState(null)
   const [rulesets, setRulesets] = useState([])
   const [version, setVersion] = useState('')
@@ -109,7 +112,7 @@ export default function LawRulesScreen() {
   }
 
   const ruleset = detail?.ruleset
-  const editable = Boolean(ruleset?.editable)
+  const editable = canEdit && Boolean(ruleset?.editable)
   const offenses = detail?.offenses ?? []
   const visible = useMemo(
     () => offenses.filter((offense) => matches(offense, query)),
@@ -199,6 +202,7 @@ export default function LawRulesScreen() {
 
         <section className="card">
           <h2 className="card-title">Ruleset</h2>
+          {!canEdit && <p className="hint">This synthetic staff profile has read-only access to Law Rules.</p>}
 
           {loading && <p className="hint">Loading rulesets…</p>}
 
@@ -221,7 +225,7 @@ export default function LawRulesScreen() {
                     </option>
                   ))}
                 </select>
-                <button
+                {canEdit && <button
                   type="button"
                   className="button-secondary"
                   disabled={busy || !version}
@@ -234,7 +238,7 @@ export default function LawRulesScreen() {
                   }
                 >
                   Start a draft from this
-                </button>
+                </button>}
                 {editable && (
                   <>
                     <button

@@ -4,7 +4,7 @@ import { useAuth } from './AuthContext.jsx'
 import './LoginScreen.css'
 
 export default function LoginScreen() {
-  const { status, isAuthenticating, authError, login, client } = useAuth()
+  const { status, mode, devProfiles, isAuthenticating, authError, login, client } = useAuth()
   const location = useLocation()
   const target = safeReturnTo(location.state?.returnTo || client.returnTo())
   if (status === 'restricted') return <Navigate to="/access-restricted" replace />
@@ -15,13 +15,15 @@ export default function LoginScreen() {
       <h1>OJPC</h1><p className="login-subtitle">Application Prep Tool</p>
     </div>
     <div className="login-form">
-      <p>Use your OJPC or OSU organizational account.</p>
+      {mode === 'dev' ? <><h2>Developer Login</h2><p>Choose a synthetic profile. This local session lasts 15 minutes and ends when the page reloads. Use synthetic data only.</p></> : <p>Use your OJPC or OSU organizational account.</p>}
       {authError && <p className="login-error" role="alert">{authError}</p>}
-      <button type="button" disabled={pending || status === 'configurationError'} onClick={() => login(target)}>
+      {mode === 'dev' ? devProfiles.map((profile) => <button key={profile.id} type="button" disabled={pending} onClick={() => client.loginDev(profile.id, target)}>
+        {pending ? 'Signing in…' : profile.name}
+      </button>) : <button type="button" disabled={pending || status === 'configurationError'} onClick={() => login(target)}>
         {pending ? 'Signing in…' : 'Sign in with Microsoft'}
-      </button>
+      </button>}
     </div>
-    <p className="login-footer">Access is available to users in the OJPC and OSU Microsoft organizations. Personal Microsoft accounts and other organizations are not supported.</p>
+    <p className="login-footer">{mode === 'dev' ? 'Developer profiles are fictional. They do not sign in to Microsoft or grant access to production client records.' : 'Access is available to users in the OJPC and OSU Microsoft organizations. Personal Microsoft accounts and other organizations are not supported.'}</p>
   </div></div>
 }
 
@@ -33,12 +35,15 @@ export function AuthCallback() {
 }
 
 export function AccessRestricted() {
-  const { logout } = useAuth()
+  const { logout, mode, status } = useAuth()
+  if (mode === 'dev' && status === 'signedOut') return <Navigate to="/login" replace />
   return <div className="login-page"><main className="login-card">
     <h1>Access restricted</h1>
-    <p>This account could not access the application. Sign in with an OJPC or OSU organizational account.</p>
-    <p>If you already use one of these organizations, contact your administrator to check the application's Microsoft API permissions.</p>
-    <button onClick={() => logout()}>Sign out of Microsoft</button>
-    <p>Sign out to return to login and choose a different account.</p>
+    {mode === 'dev' ? <p>This synthetic profile does not have permission for that operation. The OSU developer profile can edit Law Rules; the OJPC staff profile can read them.</p> : <>
+      <p>This account could not access the application. Sign in with an OJPC or OSU organizational account.</p>
+      <p>If you already use one of these organizations, contact your administrator to check the application's Microsoft API permissions.</p>
+    </>}
+    <button onClick={() => logout()}>{mode === 'dev' ? 'Return to developer login' : 'Sign out of Microsoft'}</button>
+    <p>Sign out to return to login and choose a different {mode === 'dev' ? 'synthetic profile' : 'account'}.</p>
   </main></div>
 }

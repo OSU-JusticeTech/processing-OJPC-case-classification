@@ -12,8 +12,10 @@ import DownloadScreen from './pages/download/DownloadScreen.jsx'
 import { WorkflowProvider } from './state/WorkflowContext.jsx'
 
 export function ApplicationRoutes() {
-  const { epoch } = useAuth()
-  return <WorkflowProvider key={epoch}>
+  const { epoch, mode } = useAuth()
+  return <>
+    {mode === 'dev' && <div className="local-development-banner" role="status">Local development — synthetic data only</div>}
+    <WorkflowProvider key={epoch}>
     <Routes>
       <Route path="/login" element={<LoginScreen />} />
       <Route path="/auth/callback" element={<AuthCallback />} />
@@ -31,7 +33,8 @@ export function ApplicationRoutes() {
       </Route>
       <Route path="*" element={<Navigate to="/login" replace />} />
     </Routes>
-  </WorkflowProvider>
+    </WorkflowProvider>
+  </>
 }
 
 function App() {

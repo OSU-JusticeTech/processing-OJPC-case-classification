@@ -49,6 +49,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 @SpringBootTest(properties = {
+        "AUTH_MODE=entra",
         "AUTH_OJPC_TENANT_ID=11111111-1111-4111-8111-111111111111",
         "AUTH_OSU_TENANT_ID=22222222-2222-4222-8222-222222222222",
         "SUBMISSION_API_AUDIENCE=33333333-3333-4333-8333-333333333333",

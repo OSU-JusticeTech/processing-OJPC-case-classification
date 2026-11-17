@@ -7,13 +7,37 @@ import ExtractedInfo from './ExtractedInfo.jsx'
 import ApplicationSummary from './ApplicationSummary.jsx'
 import { clientFromSpreadsheet } from '../client-info/clientInfo.js'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import { useAuth } from '../auth/AuthContext.jsx'
+import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import './UploadScreen.css'
 
 export default function UploadScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
+  const { mode, client: authClient } = useAuth()
   const { fileName, data, selectedCaseIds } = workflow.upload
   const [error, setError] = useState(null)
+  const [sampleBusy, setSampleBusy] = useState(false)
+
+  async function downloadSample() {
+    const version = sessionVersion()
+    setSampleBusy(true)
+    setError(null)
+    try {
+      const response = await authClient.request('submission', '/api/auth/dev/sample')
+      if (!response.ok) throw new Error('The synthetic spreadsheet could not be downloaded. Try again.')
+      const url = createSessionObjectUrl(await response.blob(), version)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'synthetic-CHS.xlsx'
+      document.body.append(link)
+      link.click()
+      link.remove()
+      revokeSessionObjectUrl(url)
+    } catch (err) {
+      setError(err.message || 'The synthetic spreadsheet could not be downloaded.')
+    } finally { setSampleBusy(false) }
+  }
 
   function clearUpload() {
     setError(null)
@@ -90,6 +114,12 @@ export default function UploadScreen() {
 
       <section className="card">
         <h2 className="card-title">Upload Eligibility Spreadsheet</h2>
+        {mode === 'dev' && <div className="banner">
+          <p>Download the synthetic CHS spreadsheet, then upload that file below. Local development accepts only signed synthetic workbooks or synthetic Processing exports. Do not upload real client data.</p>
+          <button type="button" className="button-secondary" disabled={sampleBusy} onClick={downloadSample}>
+            {sampleBusy ? 'Downloading synthetic spreadsheet…' : 'Download synthetic CHS spreadsheet'}
+          </button>
+        </div>}
         <FileDropzone
           onFileSelected={handleFileSelected}
           onInvalidFile={handleInvalidFile}

@@ -5,6 +5,128 @@ Microsoft sign-in uses MSAL and authorization code flow with PKCE. The SPA is a
 public client: it has **no client secret**, and this application never collects
 Microsoft passwords. A Microsoft session does not by itself grant application access.
 
+## Temporary local development mode
+
+This opt-in sandbox lets the team test while Microsoft app registration and IT
+approval are pending. **It is not a Microsoft identity and is not a deployment mode.**
+The default remains `AUTH_MODE=entra`; missing Entra settings still deny access.
+No Microsoft code or access-token validation is replaced.
+
+Install Python 3.11+ (3.12 recommended), the repository Python dependencies,
+Java 25, and a current Node.js version supported by Vite. On macOS, from the repo root:
+
+```bash
+python3.12 -m venv .venv                 # first time only; keep an existing .venv
+.venv/bin/python -m pip install -r requirements.txt
+export JAVA_HOME=$(/usr/libexec/java_home -v 25)
+cd frontend
+npm ci
+npm run setup:dev
+npm run dev:local
+```
+
+`setup:dev` creates any missing ignored `.env` files and sets `AUTH_MODE=dev` plus
+`APP_ENV=development` in the two backend files. It preserves existing Microsoft
+configuration and generates no persistent secret. `dev:local` verifies those
+settings, creates a random capability only in the three child-process environments,
+and starts Processing on `127.0.0.1:8000`, Submission on `127.0.0.1:8080`, and
+Vite on `127.0.0.1:5173`. Stop old services first. Ctrl+C stops all three; a failure
+in any one shuts down the others. `dev:all` and individually launched servers do
+not generate the capability and cannot silently activate developer authentication.
+
+Open **http://localhost:5173/login**, using `localhost` exactly. The frontend
+discovers developer mode from both APIs; an unavailable or mismatched backend does
+not grant a developer session. Choose one of the clearly labeled synthetic profiles:
+
+| Profile | Permissions |
+| --- | --- |
+| Synthetic OSU Developer | Processing workflows, rule reading/editing, spreadsheet upload and PDF generation |
+| Synthetic OJPC Staff | Processing workflows, rule reading, spreadsheet upload and PDF generation; rule mutations return 403 |
+
+These are fixed server-defined identities with `example.invalid` addresses.
+The browser submits only an allowed profile key, never an email or a role list.
+Each API creates its own cryptographically random opaque bearer session, retains
+the identity and permissions in memory, and expires the session after 15 minutes.
+Tokens are specific to the issuing API's session store. They are not Microsoft
+tokens and are rejected by Entra mode. Frontend tokens stay in memory; refresh
+requires a new Developer Login. Logout revokes both API sessions and clears drafts,
+selected files, document caches, pending responses, and tracked download URLs.
+Expiry requires explicit login again. Cross-tab logout clears the other tab's
+application session as well.
+
+### Synthetic workflows and data isolation
+
+- Processing always uses a **new in-memory SQLite database** with the bundled
+  synthetic seed, ignoring `OJPC_DB_PATH`. It never opens the existing case
+  database. Start with **SYN-1001** or browse the 12 seeded cases in Stored.
+  Stored synthetic validation, eligibility and CHS export use the normal workflow.
+- Live court searching, force refreshes and real court document downloads are
+  disabled. Document previews come from synthetic fixtures. Restart resets the
+  database and document cache.
+- Download the synthetic CHS sample from Upload Spreadsheet, or export a CHS
+  workbook from Processing in the same run. Upload that downloaded workbook to
+  test the real parser, then continue through Client Info, Review & Edit and PDF/ZIP
+  download with synthetic values only.
+- Developer workbooks carry a ZIP-comment HMAC, verified by Submission before
+  parsing, using the per-run server capability. Unsigned workbooks, modified files
+  and files from a previous run are rejected. Editing synthetic fields in the UI
+  remains possible; use only invented values. PDF/preview requests must reference
+  synthetic `SYN-*` cases. Already downloaded files remain on your computer.
+
+For the sample's required Client Info fields, use invented values such as SSN
+`000-00-0000`, phone `202-555-0100`, street `123 Synthetic Way`, city/residential
+history `Example City`, state `OH`, ZIP `00000`, unemployed with income
+`Synthetic assistance`, and reason `Housing`. These values satisfy form-format
+checks for a local UI test; they are not a real identity. Use `Synthetic Attorney`
+for the demo sign-off. Do not submit these generated forms to a court.
+
+### Local-only enforcement
+
+Developer mode is rejected without the explicit backend settings, development
+runtime and fresh launcher capability. Python requires a registered, actually
+listening loopback socket before application startup. Java requires the isolated
+`dev` profile and loopback connector. Neither trusts a browser flag.
+
+Vite rejects foreign Host/Origin values, remote peers, cross-site requests and
+forwarding headers before proxying. Only then does its server-side proxy attach
+the capability and localhost Origin. Both APIs independently check local connection
+addresses, exact Host/Origin and the capability. It is never returned to the browser,
+placed in `VITE_*`, written to `.env`, or committed. Nonlocal requests fail even if
+they contain a developer token. Do not use this sandbox behind a tunnel or public
+reverse proxy. Production builds and preview cannot enable the developer UI/proxy.
+
+### Disable or remove the temporary mode
+
+Stop the sandbox with Ctrl+C, then run from `frontend/`:
+
+```bash
+npm run setup:entra
+npm run dev:all
+```
+
+`setup:entra` sets both backend modes back to `entra`. Complete the Microsoft
+registration/settings described below before signing in; no developer fallback is
+available if Entra is unconfigured. Restarting invalidates every developer token
+and workbook signature. Clear old synthetic downloads when no longer needed.
+To retire the feature entirely, remove the local launcher/proxy/session modules,
+Developer Login UI and corresponding tests in a reviewed change; leaving it disabled
+does not introduce an alternate production authentication path.
+
+Stop `dev:local` with Ctrl+C before running the checks: the Python security tests
+verify a real listener on port 8000, so that port must be free. Run all
+authentication/workflow tests plus launcher checks:
+
+```bash
+# From repository root
+PYTHONPATH=src .venv/bin/python -m pytest tests -q
+cd backend
+./mvnw test
+cd ../frontend
+npm run test:local-dev
+npm run test:run
+npm run build
+```
+
 ## Architecture and access policy
 
 | Component | Authentication boundary |
@@ -38,7 +160,7 @@ authorization keys**. A tenant's guest identities may also qualify if that tenan
 issues them a permitted token for this app. This policy checks the issuing directory,
 not employment status, student status, home tenant, or an email suffix. Tenant
 administrators control guest access and enterprise-application restrictions.
-There is no password fallback or development bypass. Missing or malformed tenant,
+In Microsoft mode there is no password fallback or developer authentication. Missing or malformed tenant,
 application, or scope configuration denies access.
 
 The APIs use bearer headers, not authentication cookies or server login sessions.

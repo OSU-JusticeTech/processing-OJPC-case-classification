@@ -2,9 +2,19 @@
 
 Spring Boot 4.1 (Java 25) backend for the OJPC capstone project. See the [root README](../README.md) for the full project picture.
 
-The Submission API has no database or file storage. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Microsoft Entra authentication, a verified OJPC/OSU tenant, and the delegated API permission are required, including in the `dev` profile. Use synthetic data for development and tests (MR-14).
+The Submission API has no database or file storage. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Microsoft Entra authentication, a verified OJPC/OSU tenant, and the delegated API permission are required by default, including in the `dev` profile. The explicit temporary local sandbox below is the only alternative. Use synthetic data for development and tests (MR-14).
 
-## Authentication
+## Temporary local sandbox
+
+From `frontend/`, run `npm run setup:dev` and `npm run dev:local` to test without
+Microsoft credentials. The shared [sandbox guide](../docs/authentication.md#temporary-local-development-mode)
+describes the loopback/profile/capability restrictions, 15-minute opaque sessions,
+signed synthetic spreadsheets, and return to Entra mode. Ordinary `spring-boot:run`
+does not generate the required local capability. Developer login is unavailable
+in production; an unsafe dev configuration stops startup. Legacy `/api/pdf-demo/*`
+routes are disabled in this sandbox; use its synthetic sample and normal `/api/forms`.
+
+## Microsoft authentication (default)
 
 Complete the shared [Microsoft Entra setup](../docs/authentication.md) before using protected endpoints. This API uses Spring Security's stateless OAuth2 resource server and Nimbus JWT validation. The SPA must send a **Submission API access token** as `Authorization: Bearer <token>`; an ID token, Microsoft Graph token, or Processing API token is not accepted.
 

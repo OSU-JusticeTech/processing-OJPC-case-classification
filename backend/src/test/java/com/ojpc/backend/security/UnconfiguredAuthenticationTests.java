@@ -10,7 +10,7 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@SpringBootTest(properties = {"AUTH_OJPC_TENANT_ID=", "AUTH_OSU_TENANT_ID=",
+@SpringBootTest(properties = {"AUTH_MODE=entra", "AUTH_OJPC_TENANT_ID=", "AUTH_OSU_TENANT_ID=",
         "AUTH_SPA_CLIENT_ID=", "SUBMISSION_API_AUDIENCE="})
 class UnconfiguredAuthenticationTests {
     @Autowired WebApplicationContext context;
@@ -25,6 +25,9 @@ class UnconfiguredAuthenticationTests {
         mvc.perform(post("/api/upload")).andExpect(status().isUnauthorized());
         mvc.perform(post("/api/forms")).andExpect(status().isUnauthorized());
         mvc.perform(post("/login").param("username", "fake@osu.edu").param("password", "fake"))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/dev")).andExpect(status().isUnauthorized());
+        mvc.perform(post("/api/auth/dev/login").contentType("application/json").content("{\"profile\":\"osu-developer\"}"))
                 .andExpect(status().isUnauthorized());
     }
 }

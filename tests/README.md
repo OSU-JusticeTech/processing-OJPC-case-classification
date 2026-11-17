@@ -13,6 +13,11 @@ credentials or network access. Existing API workflow tests explicitly request
 the `authorized_processing_api` fixture to isolate their business behavior;
 that substitution exists only in tests. There is no production auth bypass.
 
+`test_local_dev_auth.py` exercises the temporary sandbox's actual loopback listener,
+Host/Origin/capability restrictions, sessions and role checks. It proves an existing
+database stays untouched and live court network functions are never called.
+The local runner/proxy checks run with `npm run test:local-dev` from `frontend/`.
+
 Run all Python checks from the repository root with Python 3.11 or later:
 
 ```bash
