@@ -144,5 +144,3 @@ a new tab to start with an empty session. Alternatively, in DevTools go to
 ## TODO (Before Handoff)
 
 - Clear every saved application on sign-out. Sign-out currently leaves them in the tab's `sessionStorage`, so the next person to sign in on that tab can see them. Must be done once real login authentication is in (`TODO(auth)`); clear both the in-memory sessions in `WorkflowProvider` and `sessionStorage` (`clearSessionData()` in `src/state/sessionData.js` only does the latter)
-
-- Full disclaimer popup on Sign & Download that must be read and confirmed before the acknowledgement box can be checked; text to come from the law student team (`TODO(disclaimer)` in `DownloadScreen.jsx`)
