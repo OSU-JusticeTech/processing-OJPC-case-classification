@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import LoginScreen, { AuthCallback, AccessRestricted } from '../../../src/pages/auth/LoginScreen.jsx'
-import { testAuth, authEnv } from '../../authFixtures.js'
+import { testAuth } from '../../authFixtures.js'
 
 function renderLogin(fixture = testAuth({ account: null }), path = '/login') {
   render(<AuthProvider client={fixture.client}><MemoryRouter initialEntries={[path]}><Routes>
@@ -19,18 +19,18 @@ describe('Microsoft login', () => {
   it('replaces password collection with one Microsoft button', async () => {
     const { msal } = renderLogin()
     const button = await screen.findByRole('button', { name: 'Sign in with Microsoft' })
-    expect(screen.getByText('Use your OJPC or OSU organizational account.')).toBeInTheDocument()
+    expect(screen.getByText('Sign in with a personal, work, or school Microsoft account.')).toBeInTheDocument()
     expect(screen.queryByLabelText(/password/i)).not.toBeInTheDocument()
     expect(document.querySelector('input')).toBeNull()
     await userEvent.click(button)
-    expect(msal.loginRedirect).toHaveBeenCalledWith({ scopes: [authEnv.VITE_PROCESSING_API_SCOPE], prompt: 'select_account' })
+    expect(msal.loginRedirect).toHaveBeenCalledWith({ scopes: ['openid', 'profile'], prompt: 'select_account' })
     expect(screen.getByRole('button', { name: 'Signing in…' })).toBeDisabled()
   })
 
   it.each(['user_cancelled', 'access_denied'])('allows retry when Microsoft returns %s', async (errorCode) => {
     renderLogin(testAuth({ account: null, msalOptions: { loginRedirect: vi.fn().mockRejectedValue({ errorCode }) } }))
     await userEvent.click(await screen.findByRole('button', { name: 'Sign in with Microsoft' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('cancelled')
+    expect(await screen.findByRole('alert')).toHaveTextContent(errorCode === 'user_cancelled' ? 'cancelled' : 'denied')
     expect(screen.getByRole('button', { name: 'Sign in with Microsoft' })).toBeEnabled()
   })
 

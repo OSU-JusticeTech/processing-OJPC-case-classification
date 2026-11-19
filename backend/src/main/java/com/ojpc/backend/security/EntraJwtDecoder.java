@@ -1,8 +1,7 @@
 package com.ojpc.backend.security;
 
-import com.nimbusds.jwt.JWTParser;
 import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.jwk.source.JWKSourceBuilder;
+import com.nimbusds.jose.KeySourceException;
 import com.nimbusds.jose.proc.JWSVerificationKeySelector;
 import com.nimbusds.jose.proc.SecurityContext;
 import com.nimbusds.jwt.proc.DefaultJWTProcessor;
@@ -14,75 +13,70 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
-import org.springframework.security.oauth2.jwt.JwtIssuerValidator;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
+import java.net.URI;
+import java.text.ParseException;
 import java.time.Duration;
 import java.time.Instant;
-import java.net.URI;
-import java.util.HashMap;
-import java.util.Map;
-import java.util.function.Function;
 
-/** Selects only preconfigured Microsoft issuers; all trust decisions follow signature validation. */
+/** Authenticates Microsoft users; the security filter separately authorizes protected records. */
 public final class EntraJwtDecoder implements JwtDecoder {
-    private final Map<String, JwtDecoder> decoders;
+    private static final URI MICROSOFT_KEYS = URI.create("https://login.microsoftonline.com/common/discovery/v2.0/keys");
+    private final NimbusJwtDecoder decoder;
 
     public EntraJwtDecoder(EntraSettings settings) {
-        this(settings, tenant -> decoderForTenant(tenant, URI.create(
-                "https://login.microsoftonline.com/" + tenant + "/discovery/v2.0/keys")));
+        this(settings, MICROSOFT_KEYS);
     }
 
-    static NimbusJwtDecoder decoderForTenant(String tenant, URI keyUri) {
-        try {
-            var source = JWKSourceBuilder.<SecurityContext>create(keyUri.toURL(),
-                    new MicrosoftJwksRetriever(tenant)).build();
-            var processor = new DefaultJWTProcessor<SecurityContext>();
-            processor.setJWSKeySelector(new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, source));
-            // Spring's validator below owns time/issuer/required-claim validation after signature verification.
-            processor.setJWTClaimsSetVerifier((claims, context) -> {});
-            return new NimbusJwtDecoder(processor);
-        } catch (java.net.MalformedURLException exception) {
-            throw new IllegalArgumentException("Invalid signing key endpoint.", exception);
+    // Tests can supply synthetic JWKS; production never accepts token-supplied network locations.
+    EntraJwtDecoder(EntraSettings settings, URI keyUri) {
+        if (!settings.configured()) {
+            decoder = null;
+            return;
         }
-    }
-
-    // Package-private factory lets tests serve synthetic JWKS; production never accepts a caller's JWKS URL.
-    EntraJwtDecoder(EntraSettings settings, Function<String, NimbusJwtDecoder> factory) {
-        Map<String, JwtDecoder> configured = new HashMap<>();
-        if (settings.configured()) {
-            for (String tenant : settings.tenantIds()) {
-                NimbusJwtDecoder decoder = factory.apply(tenant);
-                decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
-                        new JwtTimestampValidator(Duration.ofSeconds(30)),
-                        new JwtIssuerValidator(EntraSettings.issuer(tenant)),
-                        jwt -> validateClaims(jwt, tenant, settings)));
-                configured.put(tenant, decoder);
+        var keys = new MicrosoftJwksRetriever(keyUri);
+        var selector = new JWSVerificationKeySelector<>(JWSAlgorithm.RS256, keys);
+        var processor = new DefaultJWTProcessor<SecurityContext>();
+        processor.setJWTClaimsSetAwareJWSKeySelector((header, claims, context) -> {
+            try {
+                String tenant = claims.getStringClaim("tid");
+                // Unverified claims only restrict key selection. They never select a URL or grant access.
+                if (!JWSAlgorithm.RS256.equals(header.getAlgorithm()) || header.getKeyID() == null
+                        || header.getKeyID().isBlank() || !EntraSettings.uuid(tenant).equals(tenant)
+                        || !EntraSettings.issuer(tenant).equals(claims.getIssuer())) {
+                    throw new KeySourceException("Invalid Microsoft issuer or signing key.");
+                }
+                return selector.selectJWSKeys(header, new MicrosoftJwksRetriever.IssuerContext(claims.getIssuer()));
+            } catch (ParseException | IllegalArgumentException exception) {
+                throw new KeySourceException("Invalid Microsoft identity claims.", exception);
             }
-        }
-        decoders = Map.copyOf(configured);
+        });
+        // Spring validates signed time and identity claims after Nimbus verifies the signature.
+        processor.setJWTClaimsSetVerifier((claims, context) -> {});
+        decoder = new NimbusJwtDecoder(processor);
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                new JwtTimestampValidator(Duration.ofSeconds(30)), jwt -> validateClaims(jwt, settings)));
     }
 
     @Override
     public Jwt decode(String token) throws JwtException {
+        if (decoder == null) throw new BadJwtException("Microsoft authentication is not configured.");
         try {
-            // This claim is only a lookup key, never an authenticated identity or a network location.
-            String tenant = JWTParser.parse(token).getJWTClaimsSet().getStringClaim("tid");
-            JwtDecoder decoder = decoders.get(tenant);
-            if (decoder == null) throw new BadJwtException("Untrusted tenant or authentication is not configured.");
             return decoder.decode(token);
-        } catch (JwtException exception) {
-            throw exception;
-        } catch (Exception exception) {
-            throw new BadJwtException("Invalid access token.", exception);
+        } catch (JwtException | IllegalArgumentException exception) {
+            // Key-selection failures are also invalid bearer credentials, never a servlet 500.
+            throw new BadJwtException("Invalid Microsoft API access token.", exception);
         }
     }
 
-    private OAuth2TokenValidatorResult validateClaims(Jwt jwt, String tenant, EntraSettings settings) {
+    private OAuth2TokenValidatorResult validateClaims(Jwt jwt, EntraSettings settings) {
         try {
-            boolean valid = tenant.equals(jwt.getClaimAsString("tid"))
+            String tenant = jwt.getClaimAsString("tid");
+            boolean valid = EntraSettings.uuid(tenant).equals(tenant)
+                    && EntraSettings.issuer(tenant).equals(jwt.getClaimAsString("iss"))
                     && EntraSettings.uuid(jwt.getClaimAsString("oid")).equals(jwt.getClaimAsString("oid"))
-                    && jwt.getAudience().equals(java.util.List.of(settings.audience()))
+                    && java.util.List.of(settings.audience()).equals(jwt.getAudience())
                     && settings.spaClientId().equals(jwt.getClaimAsString("azp"))
                     && "2.0".equals(jwt.getClaimAsString("ver"))
                     && jwt.getExpiresAt() != null && jwt.getNotBefore() != null && jwt.getIssuedAt() != null
@@ -91,7 +85,7 @@ public final class EntraJwtDecoder implements JwtDecoder {
                     && !jwt.getNotBefore().isAfter(jwt.getExpiresAt())
                     && jwt.getIssuedAt().isBefore(jwt.getExpiresAt())
                     && (!jwt.hasClaim("scp") || jwt.getClaims().get("scp") instanceof String)
-                    && !"app".equals(jwt.getClaimAsString("idtyp"));
+                    && (!jwt.hasClaim("idtyp") || "user".equals(jwt.getClaimAsString("idtyp")));
             if (valid) return OAuth2TokenValidatorResult.success();
         } catch (IllegalArgumentException exception) {
             // Invalid typed claims are authentication failures, never server errors.

@@ -1,16 +1,19 @@
 """Microsoft Entra access-token authentication for the Processing API.
 
-The browser's sign-in state is never an authorization source. Each request is
-verified against tenant-specific Microsoft signing keys, this API's audience,
-and the two configured organizational tenants. Any valid delegated user in
-either tenant may access the API; email claims never grant access. Configuration
-is read once per process; restart the API after changing the tenant policy.
+The browser's sign-in state is never an authorization source. Microsoft access
+tokens are verified independently of the application's access policy. Client
+data requires either configured organizational tenant or an explicitly approved
+personal tid/oid pair; email claims never grant access. The identity endpoint
+returns only verified IDs so an administrator can enroll a personal account.
+Configuration is read once per process; restart after changing access policy.
 """
 
 from __future__ import annotations
 
 import os
 import re
+import math
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
@@ -23,6 +26,9 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
+
+PERSONAL_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad"
+MICROSOFT_JWKS_URL = "https://login.microsoftonline.com/common/discovery/v2.0/keys"
 
 
 class AuthConfigurationError(ValueError):
@@ -59,13 +65,14 @@ class AuthSettings:
     audience: str
     spa_client_id: str
     required_scope: str
+    approved_personal_users: frozenset[tuple[str, str]] = frozenset()
 
     @classmethod
     def from_environment(cls) -> "AuthSettings":
         try:
             ojpc = _uuid(os.environ.get("AUTH_OJPC_TENANT_ID", ""))
             osu = _uuid(os.environ.get("AUTH_OSU_TENANT_ID", ""))
-            if ojpc == osu:
+            if ojpc == osu or PERSONAL_TENANT_ID in (ojpc, osu):
                 raise ValueError("Configure both organizations' tenant IDs")
             tenants = frozenset((ojpc, osu))
             audience = _uuid(os.environ.get("PROCESSING_API_AUDIENCE", ""))
@@ -75,7 +82,18 @@ class AuthSettings:
             scope = os.environ.get("AUTH_REQUIRED_SCOPE", "access_as_user").strip()
             if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", scope):
                 raise ValueError("Configure one delegated scope name")
-            return cls(tenants, audience, spa_client_id, scope)
+            approved_personal_users = set()
+            configured_users = os.environ.get("AUTH_APPROVED_PERSONAL_USERS", "").strip()
+            if configured_users:
+                for entry in configured_users.split(","):
+                    pair = entry.strip().split(":")
+                    if len(pair) != 2:
+                        raise ValueError("Approved personal identities must be tid:oid pairs")
+                    tenant, user = (_uuid(part.strip()) for part in pair)
+                    if tenant != PERSONAL_TENANT_ID:
+                        raise ValueError("Only Microsoft's personal-account tenant may appear in the personal allowlist")
+                    approved_personal_users.add((tenant, user))
+            return cls(tenants, audience, spa_client_id, scope, frozenset(approved_personal_users))
         except (TypeError, ValueError) as exc:
             raise AuthConfigurationError("Microsoft authentication is not configured.") from exc
 
@@ -106,60 +124,75 @@ def cors_origins() -> list[str]:
     return origins
 
 
-class TenantJwkClient(PyJWKClient):
-    """Also bind each Microsoft JWK's issuer metadata to the trusted tenant.
+class MicrosoftJwkClient(PyJWKClient):
+    """One bounded common JWKS cache, with per-request issuer binding.
 
-    PyJWT handles key caching and rotation. Filtering at get_jwk_set (including
-    cached reads) prevents a key for a different issuer from being selected.
-    Microsoft publishes either a tenant-specific issuer or a {tenantid} template.
+    PyJWT handles signatures, caching, unknown-kid refresh cooldown and rotation.
+    Each request filters even cached keys before kid selection: common JWKS may
+    contain tenant-specific keys with the same kid. ContextVar keeps concurrent
+    requests independent, without accumulating clients or caches per token tid.
     """
 
-    def __init__(self, tenant_id: str):
-        self.issuer = f"https://login.microsoftonline.com/{tenant_id}/v2.0"
-        self.tenant_id = tenant_id
+    def __init__(self):
+        self._token_tenant = ContextVar("microsoft_token_tenant")
         super().__init__(
-            f"https://login.microsoftonline.com/{tenant_id}/discovery/v2.0/keys",
+            MICROSOFT_JWKS_URL,
+            cache_keys=False,
             cache_jwk_set=True,
             lifespan=300,
             timeout=5,
+            cooldown_duration=30,
         )
 
-    def get_jwk_set(self, refresh: bool = False):
-        jwk_set = super().get_jwk_set(refresh)
+    def get_signing_key_for_tenant(self, kid: str, tenant: str):
+        context = self._token_tenant.set(tenant)
+        try:
+            return super().get_signing_key(kid)
+        finally:
+            self._token_tenant.reset(context)
+
+    def get_signing_keys(self, refresh: bool = False):
+        tenant = self._token_tenant.get(None)
+        if tenant is None:
+            raise jwt.PyJWKClientError("A token tenant is required for signing-key selection")
+        expected_issuer = f"https://login.microsoftonline.com/{tenant}/v2.0"
+        signing_keys = super().get_signing_keys(refresh)
         # PyJWT exposes standard JWK properties publicly. Microsoft's issuer
         # extension is retained in _jwk_data; never accept a key without it.
         # Check after the library cache lookup so a cached key is also bound.
-        keys = [
-            key for item in jwk_set.keys
+        return [
+            item for item in signing_keys
             if isinstance(key := getattr(item, "_jwk_data", None), dict)
             and isinstance(key.get("issuer"), str)
-            and key["issuer"].replace("{tenantid}", self.tenant_id) == self.issuer
+            and key["issuer"].replace("{tenantid}", tenant) == expected_issuer
             and key.get("kty") == "RSA"
             and key.get("use", "sig") == "sig"
             and key.get("alg", "RS256") == "RS256"
+            and (
+                "key_ops" not in key
+                or (isinstance(key["key_ops"], list) and "verify" in key["key_ops"])
+            )
         ]
-        if not keys:
-            raise jwt.PyJWKClientError("No trusted signing keys")
-        return jwt.PyJWKSet.from_dict({"keys": keys})
 
 
 class EntraTokenValidator:
     def __init__(self, settings: AuthSettings):
         self.settings = settings
-        self.key_clients = {tenant: TenantJwkClient(tenant) for tenant in settings.tenant_ids}
+        self.key_client = MicrosoftJwkClient()
 
     def authenticate(self, token: str) -> dict[str, str]:
         try:
             header = jwt.get_unverified_header(token)
             if header.get("alg") != "RS256" or not isinstance(header.get("kid"), str) or not header["kid"]:
                 raise jwt.InvalidTokenError("An RSA signing key is required")
-            # The unverified tid only selects from a fixed, configured key map.
-            # No URL, issuer, permission, or identity is trusted at this point.
+            # Unverified tid only selects eligible keys from the fixed common
+            # JWKS and constructs the issuer we subsequently verify. It never
+            # drives a network URL, grows a cache, or grants authorization.
             hint = jwt.decode(token, options={"verify_signature": False})
             tenant = _uuid(hint.get("tid"))
-            if tenant not in self.settings.tenant_ids:
-                raise jwt.InvalidIssuerError("Untrusted tenant")
-            signing_key = self.key_clients[tenant].get_signing_key_from_jwt(token)
+            if hint.get("tid") != tenant:
+                raise jwt.InvalidTokenError("A canonical tenant ID is required")
+            signing_key = self.key_client.get_signing_key_for_tenant(header["kid"], tenant)
             claims = jwt.decode(
                 token,
                 signing_key.key,
@@ -175,11 +208,14 @@ class EntraTokenValidator:
             actual_tenant = _uuid(claims.get("tid"))
             user = _uuid(claims.get("oid"))
             client_id = _uuid(claims.get("azp"))
-            if actual_tenant != tenant or claims.get("ver") != "2.0":
+            if actual_tenant != tenant or claims.get("tid") != actual_tenant or claims.get("ver") != "2.0":
                 raise jwt.InvalidTokenError("Invalid identity claims")
             if client_id != self.settings.spa_client_id or claims.get("idtyp", "user") != "user":
                 raise jwt.InvalidTokenError("A delegated token for the approved SPA is required")
-            if any(type(claims[name]) not in (int, float) for name in ("exp", "nbf", "iat")):
+            if any(
+                type(claims[name]) not in (int, float) or not math.isfinite(claims[name])
+                for name in ("exp", "nbf", "iat")
+            ):
                 raise jwt.InvalidTokenError("Invalid token timestamps")
             if claims["exp"] <= claims["iat"] or claims["exp"] <= claims["nbf"]:
                 raise jwt.InvalidTokenError("Invalid token lifetime")
@@ -194,18 +230,29 @@ class EntraTokenValidator:
             raise AccessDenied(403, "Access restricted. The access token lacks the required delegated application permission.")
         return {"tid": tenant, "oid": user}
 
+    def authorize(self, identity: dict[str, str]) -> None:
+        if (
+            identity["tid"] not in self.settings.tenant_ids
+            and (identity["tid"], identity["oid"]) not in self.settings.approved_personal_users
+        ):
+            raise AccessDenied(403, "Access restricted. This Microsoft account has not been approved for client-data access.")
+
 
 @lru_cache(maxsize=1)
 def get_validator() -> EntraTokenValidator:
     return EntraTokenValidator(AuthSettings.from_environment())
 
 
-def authenticate_bearer(authorization: str | None) -> dict[str, str]:
+def authenticate_bearer(authorization: str | None, *, require_authorization: bool = True) -> dict[str, str]:
     parts = authorization.split() if authorization else []
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise AccessDenied(401, "Sign in with Microsoft to access this API.")
     try:
-        return get_validator().authenticate(parts[1])
+        validator = get_validator()
+        identity = validator.authenticate(parts[1])
+        if require_authorization:
+            validator.authorize(identity)
+        return identity
     except AuthConfigurationError as exc:
         raise AccessDenied(401, "Microsoft authentication is not configured. Contact your administrator.") from exc
 
@@ -236,9 +283,15 @@ class EntraAuthenticationMiddleware(BaseHTTPMiddleware):
                     ):
                         raise AccessDenied(403, "Access restricted. Only the synthetic OSU developer may edit local rules.")
             else:
-                request.state.principal = await run_in_threadpool(
-                    authenticate_bearer, request.headers.get("authorization")
-                )
+                if request.method == "GET" and request.url.path == "/api/processing/auth/identity":
+                    request.state.principal = await run_in_threadpool(
+                        authenticate_bearer, request.headers.get("authorization"),
+                        require_authorization=False,
+                    )
+                else:
+                    request.state.principal = await run_in_threadpool(
+                        authenticate_bearer, request.headers.get("authorization")
+                    )
         except AccessDenied as exc:
             headers = {"Cache-Control": "no-store"}
             if exc.status == 401:

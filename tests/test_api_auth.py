@@ -34,6 +34,7 @@ OTHER_USER = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
 AUDIENCE = "44444444-4444-4444-8444-444444444444"
 SPA = "55555555-5555-4555-8555-555555555555"
 SUBMISSION = "66666666-6666-4666-8666-666666666666"
+PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad"
 
 
 @pytest.fixture(scope="module")
@@ -48,6 +49,7 @@ def signing_keys():
 def auth_environment(monkeypatch, tmp_path):
     # Tenant-wide access must work without any per-user enrollment setting.
     monkeypatch.delenv("AUTH_APPROVED_USERS", raising=False)
+    monkeypatch.delenv("AUTH_APPROVED_PERSONAL_USERS", raising=False)
     for name, value in {
         "AUTH_OJPC_TENANT_ID": OJPC,
         "AUTH_OSU_TENANT_ID": OSU,
@@ -76,10 +78,7 @@ def jwks(monkeypatch, signing_keys):
 
     def local_keys(request, **_kwargs):
         requested_urls.append(request.full_url)
-        assert request.full_url in {
-            f"https://login.microsoftonline.com/{OJPC}/discovery/v2.0/keys",
-            f"https://login.microsoftonline.com/{OSU}/discovery/v2.0/keys",
-        }
+        assert request.full_url == "https://login.microsoftonline.com/common/discovery/v2.0/keys"
         return io.BytesIO(json.dumps(document).encode())
 
     monkeypatch.setattr(urllib.request, "urlopen", local_keys)
@@ -152,8 +151,8 @@ def test_email_suffix_never_approves_an_unrelated_tenant(security_client, token,
         headers=bearer(token(tenant=OTHER_TENANT, user=OTHER_USER,
                              overrides={"preferred_username": username, "email": username})),
     )
-    assert response.status_code == 401
-    assert jwks[1] == []
+    assert response.status_code == 403
+    assert jwks[1] == [api_auth.MICROSOFT_JWKS_URL]
 
 
 def test_same_object_id_keeps_its_tenant_identity(security_client, token):
@@ -235,12 +234,12 @@ def test_symmetric_and_unsigned_tokens_are_rejected(security_client):
         assert security_client.get("/api/processing/cases", headers=bearer(value)).status_code == 401
 
 
-def test_untrusted_tenant_never_drives_a_network_request(security_client, token, jwks):
+def test_unapproved_tenant_uses_only_fixed_microsoft_keys_and_is_forbidden(security_client, token, jwks):
     response = security_client.get(
         "/api/processing/cases", headers=bearer(token(tenant=OTHER_TENANT))
     )
-    assert response.status_code == 401
-    assert jwks[1] == []
+    assert response.status_code == 403
+    assert jwks[1] == [api_auth.MICROSOFT_JWKS_URL]
 
 
 @pytest.mark.parametrize("issuer", [None, "https://attacker.example.invalid/v2.0", f"https://login.microsoftonline.com/{OSU}/v2.0"])
@@ -276,6 +275,7 @@ def test_app_role_does_not_replace_delegated_scope(security_client, token):
 @pytest.mark.parametrize("name,value", [
     ("AUTH_OJPC_TENANT_ID", ""), ("AUTH_OSU_TENANT_ID", ""),
     ("AUTH_OSU_TENANT_ID", OJPC), ("AUTH_OJPC_TENANT_ID", "organizations"),
+    ("AUTH_OSU_TENANT_ID", PERSONAL_TENANT), ("AUTH_OJPC_TENANT_ID", PERSONAL_TENANT),
     ("PROCESSING_API_AUDIENCE", ""), ("PROCESSING_API_AUDIENCE", SPA),
     ("PROCESSING_API_AUDIENCE", "00000003-0000-0000-c000-000000000000"),
     ("AUTH_SPA_CLIENT_ID", ""), ("AUTH_REQUIRED_SCOPE", ""),
@@ -342,3 +342,158 @@ def test_default_cors_does_not_allow_cross_origin_calls(security_client):
     assert response.status_code == 400
     assert "access-control-allow-origin" not in response.headers
     assert "access-control-allow-credentials" not in response.headers
+
+
+@pytest.mark.parametrize("tenant", [OJPC, OSU, OTHER_TENANT, PERSONAL_TENANT])
+def test_valid_identity_endpoint_returns_only_verified_ids(security_client, token, tenant):
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(
+        tenant=tenant, user=OTHER_USER,
+        overrides={"name": "Synthetic Person", "email": "person@osu.edu", "roles": ["admin"]},
+    )))
+    assert response.status_code == 200
+    assert response.json() == {"tid": tenant, "oid": OTHER_USER}
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize("tenant", [OTHER_TENANT, PERSONAL_TENANT])
+def test_valid_unapproved_identity_cannot_access_any_other_sensitive_route(security_client, token, tenant):
+    headers = bearer(token(tenant=tenant, user=OTHER_USER))
+    assert security_client.get("/api/processing/auth/identity", headers=headers).status_code == 200
+    for route in api_server.app.routes:
+        if route.path in ("/api/processing/health", "/api/processing/auth/identity"):
+            continue
+        for method in route.methods:
+            path = route.path.replace("{doc_id}", "synthetic-document").replace("{version}", "synthetic-version")
+            response = security_client.request(method, path, headers=headers)
+            assert response.status_code == 403, (method, path, response.text)
+            assert response.headers["cache-control"] == "no-store"
+
+
+def test_identity_exception_is_exact_get_route_only(security_client, token):
+    headers = bearer(token(tenant=OTHER_TENANT))
+    for method, path in [
+        ("POST", "/api/processing/auth/identity"), ("HEAD", "/api/processing/auth/identity"),
+        ("GET", "/api/processing/auth/identity/"), ("GET", "/api/processing/auth/identity/extra"),
+    ]:
+        assert security_client.request(method, path, headers=headers).status_code == 403
+
+
+@pytest.mark.parametrize("kwargs,status", [
+    ({"bad_key": True}, 401), ({"overrides": {"aud": SPA}}, 401),
+    ({"overrides": {"aud": SUBMISSION}}, 401),
+    ({"overrides": {"aud": "00000003-0000-0000-c000-000000000000"}}, 401),
+    ({"overrides": {"azp": SUBMISSION}}, 401), ({"overrides": {"exp": 1}}, 401),
+    ({"overrides": {"iss": "https://attacker.example.invalid/v2.0"}}, 401),
+    ({"overrides": {"oid": "not-an-object-id"}}, 401),
+    ({"overrides": {"scp": "User.Read"}}, 403), ({"omit": ("scp",)}, 403),
+])
+def test_identity_endpoint_requires_full_api_token_validation(security_client, token, kwargs, status):
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(tenant=PERSONAL_TENANT, **kwargs)))
+    assert response.status_code == status
+    assert "tid" not in response.json()
+    assert "oid" not in response.json()
+
+
+def test_only_explicit_personal_tid_oid_pair_gains_data_access(security_client, token, monkeypatch):
+    monkeypatch.setenv("AUTH_APPROVED_PERSONAL_USERS", f"{PERSONAL_TENANT}:{OTHER_USER}")
+    api_auth.get_validator.cache_clear()
+    for tenant, user, expected in [
+        (PERSONAL_TENANT, OTHER_USER, 200), (PERSONAL_TENANT, OJPC_USER, 403),
+        (OTHER_TENANT, OTHER_USER, 403), (OJPC, OJPC_USER, 200), (OSU, OTHER_USER, 200),
+    ]:
+        headers = bearer(token(tenant=tenant, user=user, omit=("preferred_username",)))
+        assert security_client.get("/api/processing/auth/me", headers=headers).status_code == expected
+        assert security_client.get("/api/processing/cases", headers=headers).status_code == expected
+
+
+def test_multiple_personal_pairs_and_canonical_identity_matching(security_client, token, monkeypatch):
+    monkeypatch.setenv("AUTH_APPROVED_PERSONAL_USERS", f" {PERSONAL_TENANT.upper()}:{OTHER_USER.upper()}, {PERSONAL_TENANT}:{OJPC_USER} ")
+    api_auth.get_validator.cache_clear()
+    for user in (OTHER_USER, OJPC_USER):
+        response = security_client.get("/api/processing/auth/me", headers=bearer(token(tenant=PERSONAL_TENANT, user=user)))
+        assert response.status_code == 200
+        assert response.json() == {"tid": PERSONAL_TENANT, "oid": user}
+
+
+@pytest.mark.parametrize("value", [
+    "*", PERSONAL_TENANT, f"{PERSONAL_TENANT}:*", f"{PERSONAL_TENANT}:invalid",
+    f"{PERSONAL_TENANT}:00000000-0000-0000-0000-000000000000",
+    f"{OTHER_TENANT}:{OTHER_USER}", f"{OJPC}:{OTHER_USER}",
+    f"{PERSONAL_TENANT}:{OTHER_USER},", f",{PERSONAL_TENANT}:{OTHER_USER}",
+    f"{PERSONAL_TENANT}:{OTHER_USER}:extra", f"{PERSONAL_TENANT}:{OTHER_USER},bad",
+])
+def test_malformed_personal_policy_denies_identity_and_client_data(security_client, token, monkeypatch, value):
+    monkeypatch.setenv("AUTH_APPROVED_PERSONAL_USERS", value)
+    api_auth.get_validator.cache_clear()
+    for path in ("/api/processing/auth/identity", "/api/processing/auth/me", "/api/processing/cases"):
+        assert security_client.get(path, headers=bearer(token())).status_code == 401
+
+
+def test_common_keys_cache_does_not_grow_or_fetch_per_arbitrary_tenant(security_client, token, jwks):
+    for tenant in [OJPC, OSU, PERSONAL_TENANT, *[f"{number:08x}-1111-4111-8111-111111111111" for number in range(1, 51)]]:
+        assert security_client.get("/api/processing/auth/identity", headers=bearer(token(tenant=tenant))).status_code == 200
+    assert jwks[1] == [api_auth.MICROSOFT_JWKS_URL]
+    validator = api_auth.get_validator()
+    assert validator.key_client.jwk_set_cache.lifespan == 300
+    assert validator.key_client.cooldown_duration == 30
+
+
+def test_unknown_kids_respect_shared_refresh_cooldown(security_client, token, jwks):
+    for number in range(10):
+        response = security_client.get("/api/processing/auth/identity", headers=bearer(token(
+            tenant=PERSONAL_TENANT, headers={"kid": f"unknown-{number}", "jku": "https://attacker.example.invalid/keys"},
+        )))
+        assert response.status_code == 401
+    assert jwks[1] == [api_auth.MICROSOFT_JWKS_URL]
+
+
+def test_same_kid_different_tenant_keys_are_selected_before_signature_verification(security_client, token, jwks, signing_keys):
+    jwks[0]["keys"][0]["issuer"] = f"https://login.microsoftonline.com/{OJPC}/v2.0"
+    personal_key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(signing_keys[1].public_key()))
+    personal_key.update({"kid": "synthetic-key-1", "alg": "RS256", "use": "sig", "issuer": f"https://login.microsoftonline.com/{PERSONAL_TENANT}/v2.0"})
+    jwks[0]["keys"].append(personal_key)
+    for tenant, bad_key in [(OJPC, False), (PERSONAL_TENANT, True), (OJPC, False)]:
+        response = security_client.get("/api/processing/auth/identity", headers=bearer(token(tenant=tenant, bad_key=bad_key)))
+        assert response.status_code == 200
+    # A cached key bound to OJPC still cannot authenticate a personal identity.
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(tenant=PERSONAL_TENANT)))
+    assert response.status_code == 401
+    assert jwks[1] == [api_auth.MICROSOFT_JWKS_URL]
+
+
+@pytest.mark.parametrize("operations,expected", [
+    (["verify"], 200), (["sign", "verify"], 200),
+    ([], 401), (["sign"], 401), (["encrypt"], 401),
+    (None, 401), ("verify", 401), ({"verify": True}, 401),
+])
+def test_signing_key_operations_must_allow_verification(security_client, token, jwks, operations, expected):
+    jwks[0]["keys"][0]["key_ops"] = operations
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token()))
+    assert response.status_code == expected
+
+
+@pytest.mark.parametrize("issuer_tenant", [PERSONAL_TENANT, PERSONAL_TENANT.upper()])
+def test_signed_tenant_must_be_canonical_without_issuer_case_normalization(security_client, token, jwks, issuer_tenant):
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(
+        tenant=PERSONAL_TENANT.upper(),
+        overrides={"iss": f"https://login.microsoftonline.com/{issuer_tenant}/v2.0"},
+    )))
+    assert response.status_code == 401
+    assert jwks[1] == []
+
+
+def test_issuer_casing_must_match_exact_signed_canonical_tenant(security_client, token):
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(
+        tenant=PERSONAL_TENANT,
+        overrides={"iss": f"https://login.microsoftonline.com/{PERSONAL_TENANT.upper()}/v2.0"},
+    )))
+    assert response.status_code == 401
+
+
+@pytest.mark.parametrize("claim", ["iat", "nbf", "exp"])
+@pytest.mark.parametrize("value", [float("nan"), float("inf"), float("-inf"), True])
+def test_timestamps_must_be_finite_numbers(security_client, token, claim, value):
+    response = security_client.get("/api/processing/auth/identity", headers=bearer(token(
+        tenant=PERSONAL_TENANT, overrides={claim: value},
+    )))
+    assert response.status_code == 401

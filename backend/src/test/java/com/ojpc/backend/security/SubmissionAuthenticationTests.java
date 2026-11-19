@@ -55,6 +55,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
         "SUBMISSION_API_AUDIENCE=33333333-3333-4333-8333-333333333333",
         "AUTH_SPA_CLIENT_ID=44444444-4444-4444-8444-444444444444",
         "AUTH_REQUIRED_SCOPE=access_as_user",
+        "AUTH_APPROVED_PERSONAL_USERS=9188040d-6c67-4c5b-b112-36a304b66dad:99999999-9999-4999-8999-999999999999",
         "AUTH_CORS_ORIGINS=https://app.example.test,http://localhost:5173"
 })
 @ActiveProfiles("dev")
@@ -66,7 +67,9 @@ class SubmissionAuthenticationTests {
     private static final String SPA = "44444444-4444-4444-8444-444444444444";
     private static final String OJPC_USER = "55555555-5555-4555-8555-555555555555";
     private static final String OSU_USER = "66666666-6666-4666-8666-666666666666";
+    private static final String PERSONAL_USER = "99999999-9999-4999-8999-999999999999";
     private static final RSAKey KEY = key();
+    private static final RSAKey PERSONAL_KEY = key("personal-key");
     private static final HttpServer JWKS = startKeys();
 
     @Autowired WebApplicationContext context;
@@ -85,8 +88,8 @@ class SubmissionAuthenticationTests {
     static class SyntheticKeys {
         @Bean @Primary
         JwtDecoder testJwtDecoder(EntraSettings settings) {
-            return new EntraJwtDecoder(settings, tenant -> EntraJwtDecoder.decoderForTenant(tenant,
-                    URI.create("http://127.0.0.1:" + JWKS.getAddress().getPort() + "/" + tenant)));
+            return new EntraJwtDecoder(settings,
+                    URI.create("http://127.0.0.1:" + JWKS.getAddress().getPort() + "/common"));
         }
     }
 
@@ -116,7 +119,47 @@ class SubmissionAuthenticationTests {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
                         b.claim("tid", otherTenant).issuer(EntraSettings.issuer(otherTenant))
                                 .claim("preferred_username", username).claim("email", username))))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"88888888-8888-4888-8888-888888888888", "9188040d-6c67-4c5b-b112-36a304b66dad"})
+    void unapprovedMicrosoftUsersCanOnlyDiscoverTheirOwnStableIdentity(String tenant) throws Exception {
+        String bearer = "Bearer " + token(b -> b.claim("tid", tenant).issuer(EntraSettings.issuer(tenant))
+                .claim("oid", OJPC_USER).claim("email", "claimed@ohiojpc.org"));
+        mvc.perform(get("/api/auth/identity").header("Authorization", bearer))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.tid").value(tenant))
+                .andExpect(jsonPath("$.oid").value(OJPC_USER)).andExpect(jsonPath("$.*").isArray())
+                .andExpect(content().json("{\"tid\":\"" + tenant + "\",\"oid\":\"" + OJPC_USER + "\"}",
+                        org.springframework.test.json.JsonCompareMode.STRICT))
+                .andExpect(header().string("Cache-Control", "no-store"));
+        for (String path : java.util.List.of("/api/auth/me", "/api/pdf-demo/municipal", "/api/cases",
+                "/api/future-sensitive-endpoint", "/api/auth/identity/")) {
+            mvc.perform(get(path).header("Authorization", bearer)).andExpect(status().isForbidden());
+        }
+        for (String path : java.util.List.of("/api/forms", "/api/cases/preview", "/api/auth/identity")) {
+            mvc.perform(post(path).header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                    .andExpect(status().isForbidden());
+        }
+        mvc.perform(multipart("/api/upload").file(new MockMultipartFile("file", new byte[] {1}))
+                        .header("Authorization", bearer)).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void approvedPersonalIdentityCanReachProtectedControllersAndIsScopedByTenant() throws Exception {
+        String bearer = "Bearer " + token(b -> b.claim("tid", EntraSettings.PERSONAL_TENANT)
+                .issuer(EntraSettings.issuer(EntraSettings.PERSONAL_TENANT)).claim("oid", PERSONAL_USER));
+        mvc.perform(get("/api/auth/me").header("Authorization", bearer)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.oid").value(PERSONAL_USER));
+        mvc.perform(post("/api/forms").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest());
+        mvc.perform(multipart("/api/upload").file(new MockMultipartFile("file", "bad.txt", "text/plain", new byte[] {1}))
+                        .header("Authorization", bearer)).andExpect(status().isBadRequest());
+        mvc.perform(get("/api/pdf-demo/municipal").header("Authorization", bearer)).andExpect(status().isOk());
+        String outside = "88888888-8888-4888-8888-888888888888";
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b -> b.claim("tid", outside)
+                        .issuer(EntraSettings.issuer(outside)).claim("oid", PERSONAL_USER))))
+                .andExpect(status().isForbidden());
     }
 
     @ParameterizedTest
@@ -125,12 +168,16 @@ class SubmissionAuthenticationTests {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b -> b.claim("scp", scope))))
                 .andExpect(status().isForbidden()).andExpect(jsonPath("$.detail").value(
                         "Access restricted. Your account lacks the required permission for this application."));
+        mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer " + token(b -> b.claim("scp", scope))))
+                .andExpect(status().isForbidden());
     }
 
     @Test
     void rolesDoNotReplaceTheDelegatedScope() throws Exception {
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
                         b.claim("scp", null).claim("roles", java.util.List.of("access_as_user")))))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer " + token(b -> b.claim("scp", null))))
                 .andExpect(status().isForbidden());
     }
 
@@ -146,6 +193,8 @@ class SubmissionAuthenticationTests {
                 Arguments.of("missing oid", token(b -> b.claim("oid", null))),
                 Arguments.of("malformed oid", token(b -> b.claim("oid", "test@osu.edu"))),
                 Arguments.of("missing tid", token(b -> b.claim("tid", null))),
+                Arguments.of("non-UUID tid", token(b -> b.claim("tid", "https://attacker.example"))),
+                Arguments.of("zero tid", token(b -> b.claim("tid", "00000000-0000-0000-0000-000000000000"))),
                 Arguments.of("missing issuer", token(b -> b.issuer(null))),
                 Arguments.of("wrong issuer", token(b -> b.issuer(EntraSettings.issuer(OSU)))),
                 Arguments.of("attacker issuer", token(b -> b.issuer("https://attacker.example/v2.0"))),
@@ -158,6 +207,8 @@ class SubmissionAuthenticationTests {
                 Arguments.of("missing authorized client", token(b -> b.claim("azp", null))),
                 Arguments.of("v1 token", token(b -> b.claim("ver", "1.0"))),
                 Arguments.of("application token", token(b -> b.claim("idtyp", "app"))),
+                Arguments.of("wrong identity type", token(b -> b.claim("idtyp", "unknown"))),
+                Arguments.of("personal key cannot sign organizational token", sign(claims().build(), PERSONAL_KEY)),
                 Arguments.of("malformed scope", token(b -> b.claim("scp", Map.of("scope", "access_as_user")))),
                 Arguments.of("incorrect signature", sign(claims().build(), key())),
                 Arguments.of("unsigned", new com.nimbusds.jwt.PlainJWT(claims().build()).serialize())
@@ -171,10 +222,12 @@ class SubmissionAuthenticationTests {
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.status").value(401));
+        mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer " + bearer))
+                .andExpect(status().isUnauthorized());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"/api/auth/me", "/api/pdf-demo/common-pleas", "/api/pdf-demo/municipal",
+    @ValueSource(strings = {"/api/auth/me", "/api/auth/identity", "/api/pdf-demo/common-pleas", "/api/pdf-demo/municipal",
             "/api/cases", "/api/future-sensitive-endpoint"})
     void sensitiveReadsRequireBearerAuthentication(String path) throws Exception {
         mvc.perform(get(path)).andExpect(status().isUnauthorized());
@@ -237,8 +290,8 @@ class SubmissionAuthenticationTests {
         var settings = EntraSettings.from(new MockEnvironment()
                 .withProperty("AUTH_OJPC_TENANT_ID", OJPC).withProperty("AUTH_OSU_TENANT_ID", OSU)
                 .withProperty("AUTH_SPA_CLIENT_ID", SPA).withProperty("SUBMISSION_API_AUDIENCE", AUDIENCE));
-        var decoder = new EntraJwtDecoder(settings, tenant -> EntraJwtDecoder.decoderForTenant(tenant,
-                URI.create("http://127.0.0.1:" + JWKS.getAddress().getPort() + "/" + path)));
+        var decoder = new EntraJwtDecoder(settings,
+                URI.create("http://127.0.0.1:" + JWKS.getAddress().getPort() + "/" + path));
         assertThrows(JwtException.class, () -> decoder.decode(token(b -> {})));
     }
 
@@ -269,19 +322,24 @@ class SubmissionAuthenticationTests {
     private static String token(Consumer<JWTClaimsSet.Builder> mutation) {
         var builder = claims();
         mutation.accept(builder);
-        return sign(builder.build(), KEY);
+        var claims = builder.build();
+        return sign(claims, EntraSettings.PERSONAL_TENANT.equals(claims.getClaim("tid")) ? PERSONAL_KEY : KEY);
     }
 
     private static String sign(JWTClaimsSet claims, RSAKey key) {
         try {
-            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID("synthetic-key").build(), claims);
+            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(key.getKeyID()).build(), claims);
             jwt.sign(new RSASSASigner(key));
             return jwt.serialize();
         } catch (JOSEException exception) { throw new IllegalStateException(exception); }
     }
 
     private static RSAKey key() {
-        try { return new RSAKeyGenerator(2048).keyID("synthetic-key").generate(); }
+        return key("synthetic-key");
+    }
+
+    private static RSAKey key(String id) {
+        try { return new RSAKeyGenerator(2048).keyID(id).generate(); }
         catch (JOSEException exception) { throw new IllegalStateException(exception); }
     }
 
@@ -291,12 +349,14 @@ class SubmissionAuthenticationTests {
             server.createContext("/", exchange -> {
                 Map<String, Object> jwk = new java.util.HashMap<>(KEY.toPublicJWK().toJSONObject());
                 String path = exchange.getRequestURI().getPath();
-                // The common Microsoft key template is accepted for either of our explicitly trusted tenants.
+                // Generic organizational and consumer-specific keys coexist in Microsoft's common JWKS.
                 jwk.put("issuer", "https://login.microsoftonline.com/{tenantid}/v2.0");
                 if (path.equals("/wrong-key-issuer")) jwk.put("issuer", EntraSettings.issuer(OSU));
                 if (path.equals("/missing-key-issuer")) jwk.remove("issuer");
                 if (path.equals("/encryption-key")) jwk.put("use", "enc");
-                byte[] body = JSONObjectUtils.toJSONString(Map.of("keys", java.util.List.of(jwk)))
+                Map<String, Object> personal = new java.util.HashMap<>(PERSONAL_KEY.toPublicJWK().toJSONObject());
+                personal.put("issuer", EntraSettings.issuer(EntraSettings.PERSONAL_TENANT));
+                byte[] body = JSONObjectUtils.toJSONString(Map.of("keys", java.util.List.of(jwk, personal)))
                         .getBytes(StandardCharsets.UTF_8);
                 exchange.getResponseHeaders().set("Content-Type", "application/json");
                 exchange.sendResponseHeaders(200, body.length);

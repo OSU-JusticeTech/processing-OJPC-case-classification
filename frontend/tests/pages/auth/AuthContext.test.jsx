@@ -21,9 +21,11 @@ describe('AuthContext', () => {
     await waitFor(() => expect(result.current.status).toBe('signedOut'))
     expect(msal.initialize).toHaveBeenCalledOnce()
     expect(createMsal.mock.calls[0][0]).toMatchObject({
-      auth: { authority: 'https://login.microsoftonline.com/organizations' }, cache: { cacheLocation: 'sessionStorage' },
+      auth: { authority: 'https://login.microsoftonline.com/common' }, cache: { cacheLocation: 'sessionStorage' },
     })
     expect(result.current.user).toBeNull()
+    expect(msal.handleRedirectPromise).toHaveBeenCalledWith({ navigateToLoginRequestUrl: false })
+    expect(createMsal.mock.calls[0][0].auth).not.toHaveProperty('navigateToLoginRequestUrl')
   })
 
   it.each([OJPC_TENANT, OSU_TENANT])('represents identity by tenant and object ID for %s', async (tenant) => {

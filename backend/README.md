@@ -2,12 +2,16 @@
 
 Spring Boot 4.1 (Java 25) backend for the OJPC capstone project. See the [root README](../README.md) for the full project picture.
 
-The Submission API has no database or file storage. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Microsoft Entra authentication, a verified OJPC/OSU tenant, and the delegated API permission are required by default, including in the `dev` profile. The explicit temporary local sandbox below is the only alternative. Use synthetic data for development and tests (MR-14).
+The Submission API has no database or file storage. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Case workflows require a delegated Submission API token and an authorized organizational or personal identity by default, including in the `dev` profile. The explicit temporary local sandbox below is the only alternative. Use synthetic data for development and tests (MR-14).
 
 ## Temporary local sandbox
 
-From `frontend/`, run `npm run setup:dev` and `npm run dev:local` to test without
-Microsoft credentials. The shared [sandbox guide](../docs/authentication.md#temporary-local-development-mode)
+Stop any previous OJPC run with Ctrl+C. From `frontend/`, run `npm run setup:dev`
+and `npm run dev:local` to test without Microsoft credentials. At
+http://localhost:5173/login, click **Continue in Developer Mode** to use the
+synthetic developer session for Submission uploads and PDFs. Processing issues
+its own session for case workflows and Law Rules draft editing.
+The shared [sandbox guide](../docs/authentication.md#temporary-local-development-mode)
 describes the loopback/profile/capability restrictions, 15-minute opaque sessions,
 signed synthetic spreadsheets, and return to Entra mode. Ordinary `spring-boot:run`
 does not generate the required local capability. Developer login is unavailable
@@ -20,9 +24,9 @@ Complete the shared [Microsoft Entra setup](../docs/authentication.md) before us
 
 Configure `AUTH_OJPC_TENANT_ID`, `AUTH_OSU_TENANT_ID`, `AUTH_SPA_CLIENT_ID`, `SUBMISSION_API_AUDIENCE`, and `AUTH_REQUIRED_SCOPE` from [`.env.example`](.env.example). Only `dev` loads `backend/.env`; production supplies server environment variables. Missing or malformed authorization configuration denies every protected request while leaving `GET /api/health` available. Startup does not contact Microsoft. The first valid-tenant token request loads Microsoft's signing keys, which Nimbus caches and refreshes.
 
-Validation checks RS256 signatures, the configured tenant's exact Microsoft v2 issuer, the Submission API audience, expiration/not-before/issued-at (with 30 seconds of clock tolerance), v2 token version, the SPA's `azp`, and UUID `tid`/`oid` claims. Microsoft's signing-key issuer metadata must bind the key to that tenant or the standard `{tenantid}` issuer template; keys intended for encryption or another tenant are rejected. Authorization also requires the exact delegated scope. Every user with such a valid token from either configured tenant is allowed, including any guests that organization's policies permit. No user IDs are configured, and `AUTH_APPROVED_USERS` no longer applies. Email, UPN, and display-name claims cannot grant access. Keep the tenant and scope settings synchronized across the two APIs and restart them after changes.
+Validation checks RS256 signatures, the signed tenant's exact Microsoft v2 issuer, the Submission API audience, expiration/not-before/issued-at (with 30 seconds of clock tolerance), v2 token version, the SPA's `azp`, and UUID `tid`/`oid` claims. Microsoft's signing-key issuer metadata must bind the key to that tenant or the standard `{tenantid}` issuer template; keys intended for encryption or another tenant are rejected. Authorization also requires the exact delegated scope. Every user with such a valid token from either configured tenant is allowed, including any guests that organization's policies permit. Personal users require explicit enrollment in `AUTH_APPROVED_PERSONAL_USERS`. An authenticated user with the delegated scope may use `GET /api/auth/identity` to see their own verified identifiers. Email, UPN, and display-name claims cannot grant access. Keep the tenant and scope settings synchronized across the two APIs and restart them after changes.
 
-Every endpoint except `GET /api/health` is protected, including uploads, PDF generation, dev PDF demonstrations, dev case preview, and `GET /api/auth/me`. The latter returns only `{ "tid": "...", "oid": "..." }` after authorization. Missing/invalid tokens return **401**; authenticated users without the required scope return **403** with an access-restricted message. Responses are not cached. Cookies, HTTP Basic, and form login never authenticate API requests. Because authentication only uses explicit bearer headers and there are no server sessions, cookie-based CSRF protection is not needed here.
+Every endpoint except `GET /api/health` is protected, including uploads, PDF generation, dev PDF demonstrations, dev case preview, and `GET /api/auth/me`. The latter returns only `{ "tid": "...", "oid": "..." }` after authorization. Missing/invalid tokens return **401**; authenticated users without the required scope or record permission return **403** with an access-restricted message. Responses are not cached. Cookies, HTTP Basic, and form login never authenticate API requests. Because authentication only uses explicit bearer headers and there are no server sessions, cookie-based CSRF protection is not needed here.
 
 The browser uses same-origin access through the Vite/production proxy. Vite's `changeOrigin` rewrites the upstream Host while forwarding the browser's Origin, so Spring sees a cross-origin request: set `AUTH_CORS_ORIGINS=http://localhost:5173` for development, as shown in `.env.example`. If a production proxy also rewrites Host, allow the exact public SPA HTTPS origin there; the same rule applies to explicitly cross-origin API access. The setting accepts a comma-separated list of exact origins (HTTP only for localhost/127.0.0.1 development), with no credentials or wildcards. An empty list is appropriate only when Origin and Host match at the API. CORS does not replace token validation.
 
@@ -197,7 +201,7 @@ curl --fail -H "Authorization: Bearer ${SUBMISSION_ACCESS_TOKEN}" \
 Both examples use Alex Example and request sealing a conviction. The downloads
 remain editable and printable, with applicant signatures, signing dates, and
 office-use identifiers blank. They are synthetic review examples, not filings.
-The endpoints exist only under the `dev` profile and require an OJPC/OSU user's
+The endpoints exist only under the `dev` profile and require an approved user's
 Submission API access token, but no database, spreadsheet upload, or request body. The backend processes the PDFs
 in memory; `curl -o` saves the downloaded examples on your machine.
 

@@ -1,4 +1,5 @@
 import { PublicClientApplication } from '@azure/msal-browser'
+import { classifyMicrosoftError } from './microsoftErrors.js'
 import { clearDocumentCache } from '../pages/processing/documentCache.js'
 import { clearSessionData } from '../state/sessionData.js'
 import { discoverDevelopment, startDevelopmentSession, revokeDevelopmentSessions, DEV_EXPIRED, DEV_RESTRICTED } from './devAuth.js'
@@ -6,11 +7,14 @@ import { discoverDevelopment, startDevelopmentSession, revokeDevelopmentSessions
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const RESERVED_ID = /^(?:00000000-0000-0000-0000-000000000000|00000003-0000-0000-c000-000000000000)$/i
 const validId = (value) => UUID.test(value || '') && !RESERVED_ID.test(value)
+const lowerId = (value) => typeof value === 'string' ? value.toLowerCase() : null
 const RETURN_TO = 'ojpc.auth.return-to'
 const LOGOUT_SEEN = 'ojpc.auth.logout-seen'
 const SIGNED_OUT = 'ojpc.auth.signed-out'
+const CONSENT_REQUEST = 'ojpc.auth.consent-request'
+const interactiveKinds = ['provision', 'consent', 'interaction']
 export const LOGOUT_EVENT_KEY = 'ojpc.auth.logout'
-const RESTRICTED = 'Access restricted. Use an OJPC or OSU organizational account with the required Microsoft API permission. Contact your administrator if access is denied.'
+const RESTRICTED = 'Access restricted. You are signed in to Microsoft, but this application has not granted access. Contact a project administrator to request access or check the API permission.'
 const EXPIRED = 'Your session has expired or Microsoft needs your approval. Sign in again to continue.'
 
 export function safeReturnTo(path) {
@@ -18,19 +22,19 @@ export function safeReturnTo(path) {
   return allowed.includes(path) ? path : '/processing'
 }
 
-export function serviceForPath(path) {
-  return ['/upload', '/client-info', '/applications', '/download'].includes(path) ? 'submission' : 'processing'
-}
-
 export function readAuthConfig(env = import.meta.env, origin = window.location.origin) {
   const clientId = env.VITE_ENTRA_CLIENT_ID?.trim()
-  const tenants = [env.VITE_OJPC_TENANT_ID?.trim().toLowerCase(), env.VITE_OSU_TENANT_ID?.trim().toLowerCase()]
   const scopes = { processing: env.VITE_PROCESSING_API_SCOPE?.trim(), submission: env.VITE_SUBMISSION_API_SCOPE?.trim() }
   const scopeIds = Object.values(scopes).map((scope) => /^api:\/\/([0-9a-f-]+)\/access_as_user$/i.exec(scope || '')?.[1])
   const fail = () => { throw new Error('Microsoft sign-in is not configured. Contact your project administrator.') }
-  if (!validId(clientId) || tenants.some((tenant) => !validId(tenant)) || tenants[0] === tenants[1]
+  if (!validId(clientId)
       || scopeIds.some((id) => !validId(id) || id.toLowerCase() === clientId.toLowerCase())
       || scopeIds[0]?.toLowerCase() === scopeIds[1]?.toLowerCase()) fail()
+  if (origin === 'http://127.0.0.1:5173'
+      && env.VITE_AUTH_REDIRECT_URI === 'http://localhost:5173/auth/callback'
+      && env.VITE_AUTH_LOGOUT_URI === 'http://localhost:5173/login') {
+    throw new Error('Open http://localhost:5173/login to sign in. Microsoft sign-in is configured for localhost and this page was opened using 127.0.0.1.')
+  }
   function localOrSecure(url) {
     return url.protocol === 'https:' || (url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname))
   }
@@ -46,12 +50,25 @@ export function readAuthConfig(env = import.meta.env, origin = window.location.o
         || apiUrl.pathname !== '/') fail()
     apiOrigin = apiUrl.origin
   } catch { fail() }
-  return { clientId, tenants, scopes, redirectUri: redirectUri.href, logoutUri: logoutUri.href, apiOrigin }
+  return { clientId, scopes, redirectUri: redirectUri.href, logoutUri: logoutUri.href, apiOrigin }
 }
 
 function authError(message, code) {
   return Object.assign(new Error(message), { code })
 }
+
+function signInError(error) {
+  const { kind, reference } = classifyMicrosoftError(error)
+  const messages = {
+    cancelled: 'Sign-in was cancelled. You can try again.',
+    denied: 'Microsoft denied the sign-in request. Contact your organization if you need access.',
+    admin: 'Your organization requires an administrator to approve Microsoft sign-in to OJPC.',
+    consent: 'Microsoft requires consent to sign in to OJPC. Try again or contact your administrator.',
+  }
+  return [messages[kind] || 'Microsoft sign-in failed. Please try again or contact your administrator.', reference].filter(Boolean).join(' ')
+}
+
+const accountKey = (account) => account?.homeAccountId || account?.localAccountId
 
 // Injectable MSAL/network boundaries exercise real guards without a tenant or a
 // production bypass. Passwords, ID tokens and Graph tokens are never API credentials.
@@ -62,10 +79,12 @@ export function createAuthClient({
   fetcher = (...args) => fetch(...args),
   localDevelopment = import.meta.env.DEV && typeof __OJPC_LOCAL_DEV__ !== 'undefined' && __OJPC_LOCAL_DEV__,
 } = {}) {
-  let snapshot = { status: 'initializing', mode: 'entra', devProfiles: [], user: null, authError: null, isAuthenticating: false, epoch: 0, authorization: {} }
+  let snapshot = { status: 'initializing', mode: 'entra', devProfiles: [], user: null, authError: null, isAuthenticating: false, epoch: 0, authorization: {}, restrictedService: null, consentService: null, consentKind: null }
   let config, msal, account, initialization, refreshTimer
+  let interactionClaims
   let devSessions = {}
   let generation = 0
+  let authenticationGeneration = 0
   const subscribers = new Set()
   const pending = new Set()
   const authorizing = new Map()
@@ -80,7 +99,8 @@ export function createAuthClient({
   function logoutMarker() {
     try { return browser.localStorage.getItem(LOGOUT_EVENT_KEY) || '' } catch { return '' }
   }
-  function clearLocal(status = 'signedOut', message = null) {
+  function clearLocal(status = 'signedOut', message = null, { keepIdentity = false, service = null, consentKind = null } = {}) {
+    const user = keepIdentity && snapshot.mode === 'entra' ? snapshot.user : null
     const expiredSessions = devSessions
     devSessions = {}
     const revocation = revokeDevelopmentSessions(expiredSessions, fetcher)
@@ -91,9 +111,15 @@ export function createAuthClient({
     authorizing.clear()
     clearSessionData()
     clearDocumentCache()
-    storage.removeItem(RETURN_TO)
-    storage.setItem(SIGNED_OUT, '1')
-    setSnapshot({ status, user: null, authError: message, isAuthenticating: false, authorization: {}, epoch: generation })
+    interactionClaims = undefined
+    storage.removeItem(CONSENT_REQUEST)
+    if (!user) {
+      authenticationGeneration += 1
+      storage.removeItem(RETURN_TO)
+      storage.setItem(SIGNED_OUT, '1')
+    }
+    setSnapshot({ status, user, authError: message, isAuthenticating: false, authorization: {}, epoch: generation,
+      restrictedService: status === 'restricted' ? service : null, consentService: status === 'interactionRequired' ? service : null, consentKind })
     return revocation
   }
   function acceptAccount(next) {
@@ -102,16 +128,66 @@ export function createAuthClient({
       setSnapshot({ status: 'signedOut', user: null, isAuthenticating: false })
       return
     }
-    const tenant = next.tenantId?.toLowerCase()
-    if (!config.tenants.includes(tenant) || !validId(next.localAccountId)) {
+    const tenant = lowerId(next.tenantId)
+    if (!validId(tenant) || !(next.homeAccountId || next.localAccountId)) {
       account = next
-      clearLocal('restricted', RESTRICTED)
+      clearLocal('signedOut', 'Microsoft did not return a usable account identity. Sign in again or contact your administrator.')
       return
     }
     account = next
     msal.setActiveAccount(next)
     storage.removeItem(SIGNED_OUT)
-    setSnapshot({ status: 'signedIn', user: { tid: tenant, oid: next.localAccountId.toLowerCase(), name: next.name || '', email: next.username || '' }, authError: null, isAuthenticating: false })
+    // MSAL localAccountId may be a consumer ID or pairwise sub. It is not
+    // necessarily oid. Only an explicit oid claim can be an identity hint;
+    // the receiving API supplies the authoritative identity and authorization.
+    const oid = lowerId(next.idTokenClaims?.oid)
+    setSnapshot({ status: 'signedIn', user: { tid: tenant, oid: validId(oid) ? oid : null, name: next.name || '', email: next.username || '' },
+      authError: null, isAuthenticating: false, restrictedService: null, consentService: null, consentKind: null })
+  }
+
+  function apiInteractionError(service, error, previousKind, hadClaims = false) {
+    const { kind, reference } = classifyMicrosoftError(error)
+    const api = service === 'processing' ? 'Processing API' : 'Submission API'
+    const messages = {
+      provision: `Microsoft could not find the ${api} in your directory. Set up this API or ask your directory administrator to provision it.`,
+      admin: `Your directory requires an administrator to approve the ${api}. Check API access again after approval.`,
+      consent: `Microsoft needs your consent for the ${api}. Continue with Microsoft to review the permission.`,
+      interaction: `Microsoft requires an additional sign-in step for the ${api}. Continue with Microsoft to complete it.`,
+      cancelled: `Microsoft approval was cancelled. You can retry access to the ${api} or sign out.`,
+      denied: `Microsoft denied the permission request for the ${api}. Contact your directory administrator if you need access.`,
+      unknown: `Microsoft could not complete the token request for the ${api}. Check API access again or contact your administrator.`,
+    }
+    const needsFreshClaims = hadClaims && !error?.claims && ['cancelled', 'interaction'].includes(kind)
+    const instruction = needsFreshClaims
+      ? `${kind === 'cancelled' ? 'Microsoft verification was cancelled.' : 'Microsoft requires fresh verification.'} Check API access again for the ${api}.`
+      : messages[kind]
+    const message = [instruction, reference].filter(Boolean).join(' ')
+    let consentKind = kind === 'cancelled' ? previousKind || 'interaction' : kind
+    if (needsFreshClaims) consentKind = 'retry'
+    clearLocal('interactionRequired', message, { keepIdentity: true, service, consentKind })
+    // Conditional Access challenges belong only to the next interaction in this tab.
+    if (interactiveKinds.includes(consentKind) && typeof error?.claims === 'string') interactionClaims = error.claims
+    return authError(message, 'interaction_required')
+  }
+
+  // MSAL owns OAuth state and token verification. This one-shot tab-local record
+  // only identifies the API interaction to resume. A route still requires /auth/me.
+  function finishConsentRedirect(storedRequest, result, error) {
+    let request
+    try { request = JSON.parse(storedRequest) } catch { /* Discard damaged tab state below. */ }
+    if (!['processing', 'submission'].includes(request?.service) || !interactiveKinds.includes(request.kind)
+        || !validId(request.tenant) || !request.accountKey) {
+      clearLocal('signedOut', 'The API consent request could not be restored. Sign in again.')
+      return
+    }
+    const matches = (candidate) => accountKey(candidate) === request.accountKey && lowerId(candidate?.tenantId) === request.tenant
+    const returning = result ? result.account : msal.getAllAccounts().find(matches)
+    if (!matches(returning)) {
+      clearLocal('signedOut', 'The Microsoft account that requested API consent is unavailable. Sign in again to continue.')
+      return
+    }
+    acceptAccount(returning)
+    if (error || !result) apiInteractionError(request.service, error || { errorCode: 'user_cancelled' }, request.kind, request.hadClaims)
   }
   async function initialize() {
     if (initialization) return initialization
@@ -127,11 +203,13 @@ export function createAuthClient({
         }
         config = readAuthConfig(env, browser.location.origin)
         msal = createMsal({
-          auth: { clientId: config.clientId, authority: 'https://login.microsoftonline.com/organizations', redirectUri: config.redirectUri, postLogoutRedirectUri: config.logoutUri, navigateToLoginRequestUrl: false },
+          auth: { clientId: config.clientId, authority: 'https://login.microsoftonline.com/common', redirectUri: config.redirectUri, postLogoutRedirectUri: config.logoutUri },
           cache: { cacheLocation: 'sessionStorage' },
         })
         await msal.initialize()
-        const result = await msal.handleRedirectPromise()
+        let result, redirectError
+        try { result = await msal.handleRedirectPromise({ navigateToLoginRequestUrl: false }) }
+        catch (error) { redirectError = error }
         ensureCurrent(version)
         const seenLogout = storage.getItem(LOGOUT_SEEN)
         const currentLogout = logoutMarker()
@@ -142,14 +220,24 @@ export function createAuthClient({
           return
         }
         storage.setItem(LOGOUT_SEEN, currentLogout)
+        const pendingConsent = storage.getItem(CONSENT_REQUEST)
+        storage.removeItem(CONSENT_REQUEST)
+        if (storage.getItem(SIGNED_OUT)) {
+          acceptAccount(null)
+          return
+        }
+        if (pendingConsent) {
+          finishConsentRedirect(pendingConsent, result, redirectError)
+          return
+        }
+        if (redirectError) throw redirectError
         const accounts = msal.getAllAccounts()
-        const restored = storage.getItem(SIGNED_OUT) ? null : (msal.getActiveAccount() || (accounts.length === 1 ? accounts[0] : null))
+        const restored = msal.getActiveAccount() || (accounts.length === 1 ? accounts[0] : null)
         acceptAccount(result?.account || restored)
       } catch (error) {
         if (version !== generation) { await msal?.clearCache(); return }
-        const cancelled = ['user_cancelled', 'access_denied'].includes(error.errorCode)
         setSnapshot({ status: config ? 'signedOut' : 'configurationError', user: null, isAuthenticating: false,
-          authError: config ? (cancelled ? 'Sign-in was cancelled. You can try again.' : 'Microsoft sign-in failed. Please try again or contact your administrator.') : error.message })
+          authError: config ? signInError(error) : error.message })
       }
     })()
     return initialization
@@ -158,18 +246,39 @@ export function createAuthClient({
     await initialize()
     if (!config || !msal || snapshot.isAuthenticating) return
     const target = safeReturnTo(returnTo)
-    const service = serviceForPath(target)
+    const version = generation
+    storage.removeItem(CONSENT_REQUEST)
     storage.setItem(LOGOUT_SEEN, logoutMarker())
     storage.setItem(RETURN_TO, target)
     storage.removeItem(SIGNED_OUT)
     setSnapshot({ isAuthenticating: true, authError: null })
     try {
-      // One resource per request. Additional API consent is explicit, never an
-      // automatic redirect from an error handler or route guard.
-      await msal.loginRedirect({ scopes: [config.scopes[service]], prompt: 'select_account' })
+      await msal.loginRedirect({ scopes: ['openid', 'profile'], prompt: 'select_account' })
     } catch (error) {
-      setSnapshot({ isAuthenticating: false, authError: ['user_cancelled', 'access_denied'].includes(error.errorCode)
-        ? 'Sign-in was cancelled. You can try again.' : 'Microsoft sign-in failed. Please try again or contact your administrator.' })
+      if (version === generation) setSnapshot({ isAuthenticating: false, authError: signInError(error) })
+    }
+  }
+  async function continueWithMicrosoft(returnTo = '/processing') {
+    await initialize()
+    const { consentService: service, consentKind: kind } = snapshot
+    if (snapshot.status !== 'interactionRequired' || !interactiveKinds.includes(kind) || !account || !msal || snapshot.isAuthenticating) return
+    const version = generation
+    storage.setItem(LOGOUT_SEEN, logoutMarker())
+    storage.setItem(RETURN_TO, safeReturnTo(returnTo))
+    storage.removeItem(SIGNED_OUT)
+    setSnapshot({ isAuthenticating: true, authError: null })
+    try {
+      storage.setItem(CONSENT_REQUEST, JSON.stringify({ service, kind, tenant: snapshot.user.tid, accountKey: accountKey(account), hadClaims: Boolean(interactionClaims) }))
+      const scope = config.scopes[service]
+      const provision = kind === 'provision'
+      await msal.acquireTokenRedirect({
+        account, authority: `https://login.microsoftonline.com/${snapshot.user.tid}`,
+        scopes: [provision ? scope.replace(/\/access_as_user$/i, '/.default') : scope],
+        ...(provision ? { prompt: 'consent' } : {}),
+        ...(interactionClaims ? { claims: interactionClaims } : {}),
+      })
+    } catch (error) {
+      if (version === generation) apiInteractionError(service, error, kind, Boolean(interactionClaims))
     }
   }
   async function loginDev(profile, returnTo = '/processing') {
@@ -202,22 +311,25 @@ export function createAuthClient({
   }
   async function token(service, version, forceRefresh = false) {
     if (snapshot.mode === 'dev') {
-      if (snapshot.status !== 'signedIn' || !devSessions[service]) throw authError('Choose a synthetic profile to continue.', 'signed_out')
+      if (snapshot.status !== 'signedIn' || !devSessions[service]) throw authError('Continue in Developer Mode to sign in.', 'signed_out')
       if (Object.values(devSessions).some((session) => session.expires_at * 1000 <= Date.now())) {
         clearLocal('signedOut', DEV_EXPIRED)
         throw authError(DEV_EXPIRED, 'session_expired')
       }
       return devSessions[service].access_token
     }
-    if (snapshot.status !== 'signedIn' || !account) throw authError('Sign in with Microsoft to continue.', 'signed_out')
+    if (!['signedIn', 'restricted', 'interactionRequired'].includes(snapshot.status) || !account) throw authError('Sign in with Microsoft to continue.', 'signed_out')
+    const authenticationVersion = authenticationGeneration
     try {
       const result = await msal.acquireTokenSilent({ account, authority: `https://login.microsoftonline.com/${account.tenantId}`, scopes: [config.scopes[service]], forceRefresh })
       ensureCurrent(version)
-      if (!result.accessToken || result.account?.tenantId?.toLowerCase() !== snapshot.user.tid
-          || result.account?.localAccountId?.toLowerCase() !== snapshot.user.oid) throw new Error('Unexpected token account')
+      const tokenOid = lowerId(result.account?.idTokenClaims?.oid)
+      if (!result.accessToken || lowerId(result.account?.tenantId) !== snapshot.user.tid
+          || accountKey(result.account) !== accountKey(account)
+          || (tokenOid && snapshot.user.oid && tokenOid !== snapshot.user.oid)) throw authError(EXPIRED, 'session_expired')
       // Recheck before token expiry. Failure clears both workflows, never starts
       // interactive navigation. MSAL handles refreshing the resource token.
-      if (result.expiresOn instanceof Date) {
+      if (result.expiresOn instanceof Date && snapshot.status === 'signedIn') {
         clearTimeout(refreshTimer)
         const delay = Math.max(1000, result.expiresOn.getTime() - Date.now() - 30000)
         refreshTimer = setTimeout(() => { authorize(service, true).catch(() => {}) }, delay)
@@ -225,16 +337,28 @@ export function createAuthClient({
       return result.accessToken
     } catch (error) {
       if (version !== generation) {
-        await msal.clearCache()
+        // A denied API clears protected data while preserving Microsoft sign-in.
+        // Only a real sign-out may purge a late token acquisition from MSAL.
+        if (authenticationVersion !== authenticationGeneration) await msal.clearCache()
         ensureCurrent(version)
       }
-      clearLocal('signedOut', EXPIRED)
-      throw authError(EXPIRED, 'session_expired')
+      if (error?.code === 'session_expired') {
+        clearLocal('signedOut', EXPIRED)
+        throw error
+      }
+      throw apiInteractionError(service, error)
     }
   }
   async function request(service, input, options = {}) {
     await initialize()
     assertTarget(service, input)
+    const url = new URL(input, browser.location.origin)
+    const prefix = service === 'processing' ? '/api/processing' : '/api'
+    const identityRequest = url.pathname === `${prefix}/auth/identity` && !url.search && !url.hash && (!options.method || options.method === 'GET')
+    const accessCheck = url.pathname === `${prefix}/auth/me` && !url.search && !url.hash && (!options.method || options.method === 'GET')
+    if (snapshot.mode === 'entra' && ['restricted', 'interactionRequired'].includes(snapshot.status) && !identityRequest && !accessCheck) {
+      throw authError(RESTRICTED, 'access_restricted')
+    }
     const version = generation
     const { forceRefresh = false, ...fetchOptions } = options
     const accessToken = await token(service, version, forceRefresh)
@@ -251,8 +375,11 @@ export function createAuthClient({
       ensureCurrent(version)
       if (response.status === 401 || response.status === 403) {
         const denied = response.status === 403
+        if (denied && identityRequest && snapshot.mode === 'entra') {
+          throw authError('This API could not verify your identity because the required delegated permission was not granted. Ask an administrator to check consent. No access has been granted.', 'identity_permission_denied')
+        }
         const message = snapshot.mode === 'dev' ? (denied ? DEV_RESTRICTED : DEV_EXPIRED) : (denied ? RESTRICTED : EXPIRED)
-        clearLocal(denied ? 'restricted' : 'signedOut', message)
+        clearLocal(denied ? 'restricted' : 'signedOut', message, { keepIdentity: denied, service })
         throw authError(message, denied ? 'access_restricted' : 'session_expired')
       }
       // Body reads can finish after logout even when fetch already resolved.
@@ -271,6 +398,25 @@ export function createAuthClient({
       options.signal?.removeEventListener('abort', abort)
     }
   }
+  function verifiedIdentity(identity) {
+    const tid = lowerId(identity?.tid)
+    const oid = lowerId(identity?.oid)
+    if (!validId(tid) || !validId(oid) || tid !== snapshot.user?.tid || (snapshot.user.oid && oid !== snapshot.user.oid)) {
+      throw authError('The API returned an unexpected identity. Sign out and contact your administrator.', 'identity_mismatch')
+    }
+    return { tid, oid }
+  }
+  async function identify(service) {
+    if (snapshot.mode !== 'entra' || !account || !snapshot.user) throw authError('Sign in with Microsoft to verify your identity.', 'signed_out')
+    const version = generation
+    const prefix = service === 'processing' ? '/api/processing' : '/api'
+    const response = await request(service, `${env.VITE_API_URL || ''}${prefix}/auth/identity`)
+    if (!response.ok) throw new Error('Identity verification is unavailable. Try again when the service is running.')
+    const identity = verifiedIdentity(await response.json())
+    ensureCurrent(version)
+    setSnapshot({ user: { ...snapshot.user, ...identity } })
+    return identity
+  }
   async function authorize(service, refresh = false) {
     if (authorizing.has(service)) return authorizing.get(service)
     const version = generation
@@ -283,12 +429,15 @@ export function createAuthClient({
         if (!response.ok) throw new Error('The application service is unavailable. Try again.')
         const identity = await response.json()
         ensureCurrent(version)
-        if (identity.tid?.toLowerCase() !== snapshot.user?.tid || identity.oid?.toLowerCase() !== snapshot.user?.oid) {
+        let verified
+        try { verified = verifiedIdentity(identity) } catch {
           const message = snapshot.mode === 'dev' ? DEV_RESTRICTED : RESTRICTED
-          clearLocal('restricted', message)
+          clearLocal('restricted', message, { keepIdentity: snapshot.mode === 'entra', service })
           throw authError(message, 'access_restricted')
         }
-        setSnapshot({ authorization: { ...snapshot.authorization, [service]: 'approved' }, authError: null })
+        interactionClaims = undefined
+        setSnapshot({ status: 'signedIn', user: { ...snapshot.user, ...verified }, authorization: { ...snapshot.authorization, [service]: 'approved' },
+          authError: null, restrictedService: null, consentService: null, consentKind: null })
       } catch (error) {
         if (version === generation) setSnapshot({ authorization: { ...snapshot.authorization, [service]: 'error' }, authError: 'The application service is unavailable. Try again.' })
         throw error
@@ -327,7 +476,7 @@ export function createAuthClient({
     browser.addEventListener('pageshow', onPageShow)
     return () => { browser.removeEventListener('storage', onStorage); browser.removeEventListener('pageshow', onPageShow) }
   }
-  return { initialize, login, loginDev, logout, authorize, request, returnTo, listen, getSnapshot: () => snapshot,
+  return { initialize, login, loginDev, continueWithMicrosoft, logout, authorize, identify, request, returnTo, listen, getSnapshot: () => snapshot,
     subscribe: (listener) => { subscribers.add(listener); return () => subscribers.delete(listener) } }
 }
 

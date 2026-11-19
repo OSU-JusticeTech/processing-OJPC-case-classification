@@ -35,6 +35,39 @@ class EntraSettingsTests {
         assertEquals(java.util.Set.of("11111111-1111-4111-8111-111111111111",
                 "22222222-2222-4222-8222-222222222222"), settings.tenantIds());
         assertTrue(settings.corsOrigins().isEmpty());
+        assertTrue(settings.approvedPersonalUsers().isEmpty());
+        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555"));
+    }
+
+    @Test
+    void approvedPersonalPairsAreCanonicalAndDoNotBroadenOrganizationAccess() {
+        String oid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        var settings = EntraSettings.from(valid().withProperty("AUTH_APPROVED_PERSONAL_USERS",
+                " " + EntraSettings.PERSONAL_TENANT.toUpperCase() + " : " + oid.toUpperCase() + " "));
+        assertTrue(settings.configured());
+        assertTrue(settings.authorized(EntraSettings.PERSONAL_TENANT, oid));
+        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555"));
+        assertFalse(settings.authorized("88888888-8888-4888-8888-888888888888", oid));
+        assertTrue(settings.authorized("11111111-1111-4111-8111-111111111111", oid));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"*", "someone@example.com", "<personal-user>",
+            "9188040d-6c67-4c5b-b112-36a304b66dad", "9188040d-6c67-4c5b-b112-36a304b66dad:",
+            "11111111-1111-4111-8111-111111111111:55555555-5555-4555-8555-555555555555",
+            "9188040d-6c67-4c5b-b112-36a304b66dad:00000000-0000-0000-0000-000000000000",
+            "9188040d-6c67-4c5b-b112-36a304b66dad:55555555-5555-4555-8555-555555555555,",
+            "9188040d-6c67-4c5b-b112-36a304b66dad:55555555-5555-4555-8555-555555555555:extra"})
+    void malformedPersonalApprovalFailsClosed(String value) {
+        var settings = EntraSettings.from(valid().withProperty("AUTH_APPROVED_PERSONAL_USERS", value));
+        assertFalse(settings.configured());
+        assertFalse(settings.authorized("11111111-1111-4111-8111-111111111111", "55555555-5555-4555-8555-555555555555"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"AUTH_OJPC_TENANT_ID", "AUTH_OSU_TENANT_ID"})
+    void consumerDirectoryCannotBeApprovedTenantWide(String setting) {
+        assertFalse(EntraSettings.from(valid().withProperty(setting, EntraSettings.PERSONAL_TENANT)).configured());
     }
 
     @Test

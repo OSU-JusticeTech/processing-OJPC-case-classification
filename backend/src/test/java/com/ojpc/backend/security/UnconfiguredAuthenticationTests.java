@@ -20,6 +20,9 @@ class UnconfiguredAuthenticationTests {
         var mvc = MockMvcBuilders.webAppContextSetup(context).apply(springSecurity()).build();
         mvc.perform(get("/api/health")).andExpect(status().isOk());
         mvc.perform(get("/api/auth/me")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/identity")).andExpect(status().isUnauthorized());
+        mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer anything"))
+                .andExpect(status().isUnauthorized());
         mvc.perform(get("/api/auth/me").header("Authorization", "Bearer anything"))
                 .andExpect(status().isUnauthorized());
         mvc.perform(post("/api/upload")).andExpect(status().isUnauthorized());

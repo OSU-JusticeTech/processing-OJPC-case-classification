@@ -38,13 +38,25 @@ Leave `VITE_API_URL` unset so the browser uses relative `/api/...` paths.
 
 ## Run locally
 
-For the temporary **synthetic local sandbox without Microsoft credentials**, see
-[local development authentication](docs/authentication.md#temporary-local-development-mode).
-After installing the requirements below, run `npm run setup:dev` and
-`npm run dev:local` from `frontend/`. Both APIs must explicitly opt in; there is
-no production bypass. The launcher binds only loopback addresses, uses a fresh
-in-memory database and developer sessions, and disables live court lookups.
-Use `npm run setup:entra` and restart with `npm run dev:all` to return to Microsoft.
+Developer Mode is for trusted local testing with fictional data. After installing
+the [sandbox prerequisites](docs/authentication.md#local-development-without-microsoft-sign-in),
+stop any previous OJPC run with Ctrl+C. From the repository root, run
+
+```bash
+cd frontend
+npm run setup:dev
+npm run dev:local
+```
+
+Open [Developer Login](http://localhost:5173/login) and click **Continue in Developer Mode**.
+One click opens Processing, Submission, and Law Rules draft editing as the synthetic developer.
+To switch to Microsoft sign-in with your configured Entra settings, stop the launcher
+with Ctrl+C and run these commands from the same `frontend/` terminal.
+
+```bash
+npm run setup:entra
+npm run dev:all
+```
 
 Requirements: **Python 3.11+**, **Node.js**, and **Java 25** (Submission API only).
 On Windows, `winget install EclipseAdoptium.Temurin.25.JDK` installs a suitable JDK;
@@ -67,12 +79,10 @@ copy ..\backend\.env.example ..\backend\.env
 npm run dev:all
 ```
 
-Open http://localhost:5173 → **Sign in with Microsoft** → **Case Search**.
-Microsoft Entra configuration and an OSU/OJPC organizational account are required; missing
-configuration denies access. Follow [Microsoft authentication setup](docs/authentication.md)
-for both organizations' tenant IDs, the SPA and two API registrations, administrator
-consent, and server-side tenant validation. No per-user list is maintained. No passwords or client secrets are
-collected by the frontend.
+Open http://localhost:5173/login and choose **Sign in with Microsoft**. OJPC/OSU
+organizational users and individually approved personal Microsoft accounts can
+open case workflows. Other signed-in users can check their own account identifiers
+for enrollment. See [Microsoft authentication and local Outlook testing](docs/authentication.md#test-and-enroll-a-personal-account-locally).
 
 Script variants (from `frontend/`):
 
@@ -116,7 +126,7 @@ py -3 -m testing_cli
 
 | Path | Screen | Status |
 |---|---|---|
-| `/login` | Microsoft sign-in | Public; OJPC/OSU organizational users only |
+| `/login` | Microsoft sign-in | Public; Microsoft work, school or personal account |
 | `/auth/callback` | Microsoft authentication response | Public callback; no client data |
 | `/access-restricted` | Access denied | Public explanation and account switching |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |

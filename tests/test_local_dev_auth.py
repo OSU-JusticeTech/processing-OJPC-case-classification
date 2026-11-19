@@ -307,14 +307,50 @@ def test_staff_cannot_mutate_any_rules_endpoint(local_app, local_client):
                 assert local_client.request(method, path, json={}).status_code == 403, (method, path)
 
 
-def test_developer_can_create_rule_draft(local_client):
-    sign_in(local_client)
+def test_developer_can_create_and_edit_rule_draft(local_client):
+    sign_in(local_client, "osu-developer")
     listing = local_client.get("/api/processing/rulesets").json()
     source = listing["rulesets"][0]["version"]
+    version = "local-development-test"
     response = local_client.post("/api/processing/rulesets", json={
-        "source_version": source, "new_version": "local-development-test", "effective_from": "2020-01-01",
+        "source_version": source, "new_version": version, "effective_from": "2020-01-01",
     })
     assert response.status_code == 200, response.text
+    assert response.json()["ruleset"]["status"] == "draft"
+
+    notes = "Synthetic developer draft edit"
+    response = local_client.patch(f"/api/processing/rulesets/{version}", json={"notes": notes})
+    assert response.status_code == 200, response.text
+    assert response.json()["ruleset"]["notes"] == notes
+    stored = local_client.get(f"/api/processing/rulesets/{version}")
+    assert stored.status_code == 200
+    assert stored.json()["ruleset"]["notes"] == notes
+
+
+def test_developer_cannot_edit_or_delete_published_rules(local_app, local_client):
+    sign_in(local_client, "osu-developer")
+    version = local_client.get("/api/processing/rulesets").json()["rulesets"][0]["version"]
+    # Publishing is an administrative process, so prepare this state only in
+    # the fixture's in-memory DB; every attempted mutation uses the real API.
+    connection = local_app[0]._connection
+    connection.execute("UPDATE rulesets SET status = 'published' WHERE version = ?", (version,))
+    connection.commit()
+    endpoint = f"/api/processing/rulesets/{version}"
+    original = local_client.get(endpoint).json()
+    assert original["ruleset"]["status"] == "published"
+    assert original["ruleset"]["editable"] is False
+
+    for method, suffix, body in [
+        ("PATCH", "", {"notes": "Forbidden published edit"}),
+        ("DELETE", "", {}),
+        ("PUT", "/degree", {"section": "2913.02", "degree": "F5"}),
+        ("PUT", "/flag", {"section": "2913.02", "flag": "theft_in_office", "present": True}),
+        ("PUT", "/waiting-period", {"remedy": "seal", "level": "M", "months": 24}),
+    ]:
+        response = local_client.request(method, endpoint + suffix, json=body)
+        assert response.status_code == 409, (method, suffix, response.text)
+        assert "published" in response.json()["detail"]
+        assert local_client.get(endpoint).json() == original
 
 
 def test_in_memory_seed_and_stored_search_never_touch_disk_or_courts(local_app, local_client):

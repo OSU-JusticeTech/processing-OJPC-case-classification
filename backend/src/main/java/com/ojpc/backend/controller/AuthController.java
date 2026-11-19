@@ -12,6 +12,15 @@ import java.util.Map;
 
 @RestController
 public class AuthController {
+    /** Enrollment discovery only: this does not prove authorization for client records. */
+    @GetMapping("/api/auth/identity")
+    public ResponseEntity<Map<String, Object>> identity(Authentication authentication) {
+        Map<String, Object> claims = authentication instanceof JwtAuthenticationToken jwt
+                ? jwt.getToken().getClaims() : ((BearerTokenAuthentication) authentication).getTokenAttributes();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
+                "tid", claims.get("tid"), "oid", claims.get("oid")));
+    }
+
     @GetMapping("/api/auth/me")
     public ResponseEntity<Map<String, Object>> me(Authentication authentication) {
         if (authentication instanceof JwtAuthenticationToken token) {

@@ -41,7 +41,7 @@ describe('route authentication and server authorization', () => {
   it.each([OJPC_TENANT, OSU_TENANT].flatMap((tenant) =>
     [USER_ID, '88888888-8888-4888-8888-888888888888'].map((oid) => [tenant, oid]),
   ))('opens protected content for tenant %s user %s after the API confirms access', async (tenant, oid) => {
-    const fixture = testAuth({ account: { ...syntheticAccount(tenant), localAccountId: oid } })
+    const fixture = testAuth({ account: syntheticAccount(tenant, oid) })
     guard(fixture)
     expect(screen.queryByText('Protected client functionality')).not.toBeInTheDocument()
     expect(await screen.findByText('Protected client functionality')).toBeInTheDocument()
@@ -61,18 +61,19 @@ describe('route authentication and server authorization', () => {
     const fixture = testAuth({ fetcher: vi.fn(async () => ({ status: 403 })) })
     guard(fixture)
     expect(await screen.findByRole('heading', { name: 'Access restricted' })).toBeInTheDocument()
-    expect(screen.getByText(/check the application's Microsoft API permissions/)).toBeInTheDocument()
+    expect(screen.getByText(/check this API's Microsoft permission/)).toBeInTheDocument()
     expect(screen.queryByText('Protected client functionality')).not.toBeInTheDocument()
-    expect(fixture.client.getSnapshot().user).toBeNull()
+    expect(fixture.client.getSnapshot().user).toMatchObject({ tid: OJPC_TENANT, oid: USER_ID })
     expect(fixture.msal.loginRedirect).not.toHaveBeenCalled()
   })
 
-  it('rejects another tenant even when its username claims an OJPC domain', async () => {
+  it('lets the receiving API deny another tenant despite a username claiming an OJPC domain', async () => {
     const account = { ...syntheticAccount('77777777-7777-4777-8777-777777777777'), username: 'spoof@ohiojpc.org' }
-    const fixture = testAuth({ account })
+    const fixture = testAuth({ account, fetcher: vi.fn(async () => ({ status: 403 })) })
     guard(fixture)
     await screen.findByRole('heading', { name: 'Access restricted' })
-    expect(fixture.network).not.toHaveBeenCalled()
+    expect(fixture.network).toHaveBeenCalledOnce()
+    expect(fixture.client.getSnapshot().user.tid).toBe(account.tenantId)
   })
 
   it('rejects a mismatched stable identity returned by the API', async () => {
@@ -98,6 +99,10 @@ describe('resource-specific bearer transport', () => {
     expect(msal.acquireTokenSilent.mock.calls.map(([request]) => request.scopes)).toEqual([
       [authEnv.VITE_PROCESSING_API_SCOPE], [authEnv.VITE_SUBMISSION_API_SCOPE],
     ])
+    msal.acquireTokenSilent.mock.calls.forEach(([request]) => {
+      expect(request.authority).toBe(`https://login.microsoftonline.com/${OJPC_TENANT}`)
+      expect(request.account).toEqual(syntheticAccount())
+    })
     network.mock.calls.forEach(([, options], i) => {
       const scope = i ? authEnv.VITE_SUBMISSION_API_SCOPE : authEnv.VITE_PROCESSING_API_SCOPE
       expect(options.headers.get('Authorization')).toBe(`Bearer access:${scope}`)
@@ -131,14 +136,15 @@ describe('resource-specific bearer transport', () => {
   it.each([401, 403])('clears the session after API status %s without an automatic redirect', async (status) => {
     const { client, msal } = testAuth({ fetcher: vi.fn(async () => ({ status })) })
     await expect(client.request('processing', '/api/processing/cases')).rejects.toThrow(status === 401 ? 'Sign in again' : 'Access restricted')
-    expect(client.getSnapshot().user).toBeNull()
+    if (status === 401) expect(client.getSnapshot().user).toBeNull()
+    else expect(client.getSnapshot().user).toMatchObject({ tid: OJPC_TENANT, oid: USER_ID })
     expect(client.getSnapshot().status).toBe(status === 401 ? 'signedOut' : 'restricted')
     expect(msal.loginRedirect).not.toHaveBeenCalled()
   })
 
   it('asks for explicit sign-in when MSAL needs interaction or cannot renew', async () => {
     const { client, msal, network } = testAuth({ msalOptions: { acquireTokenSilent: vi.fn().mockRejectedValue({ errorCode: 'interaction_required' }) } })
-    await expect(client.request('submission', '/api/forms')).rejects.toThrow('Sign in again')
+    await expect(client.request('submission', '/api/forms')).rejects.toThrow(/sign-in step.*Submission API/)
     expect(network).not.toHaveBeenCalled()
     expect(msal.loginRedirect).not.toHaveBeenCalled()
   })
@@ -291,11 +297,16 @@ describe('complete local logout', () => {
 })
 
 describe('configuration fails closed', () => {
+  it('points a loopback-IP visitor to the registered localhost login and still enforces the origin', () => {
+    const env = { ...authEnv, VITE_AUTH_REDIRECT_URI: 'http://localhost:5173/auth/callback', VITE_AUTH_LOGOUT_URI: 'http://localhost:5173/login' }
+    expect(() => readAuthConfig(env, 'http://127.0.0.1:5173')).toThrow('Open http://localhost:5173/login')
+    expect(() => readAuthConfig(env, 'https://unrelated.example')).toThrow('not configured')
+    expect(readAuthConfig(env, 'http://localhost:5173').redirectUri).toBe(env.VITE_AUTH_REDIRECT_URI)
+  })
   it.each(Object.keys(authEnv))('requires %s', (name) => {
     expect(() => readAuthConfig({ ...authEnv, [name]: '' })).toThrow('not configured')
   })
   it.each([
-    { VITE_OSU_TENANT_ID: OJPC_TENANT },
     { VITE_ENTRA_CLIENT_ID: '00000000-0000-0000-0000-000000000000' },
     { VITE_PROCESSING_API_SCOPE: 'https://graph.microsoft.com/User.Read' },
     { VITE_PROCESSING_API_SCOPE: 'api://00000003-0000-0000-c000-000000000000/access_as_user' },

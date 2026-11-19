@@ -12,7 +12,9 @@ import java.util.regex.Pattern;
 /** Server-owned authorization policy. Invalid or incomplete configuration denies access. */
 public record EntraSettings(
         boolean configured, Set<String> tenantIds, String audience, String spaClientId,
-        String requiredScope, List<String> corsOrigins) {
+        String requiredScope, List<String> corsOrigins, Set<String> approvedPersonalUsers) {
+
+    public static final String PERSONAL_TENANT = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
     private static final Pattern UUID = Pattern.compile(
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
@@ -22,6 +24,9 @@ public record EntraSettings(
             String ojpc = uuid(value(environment, "AUTH_OJPC_TENANT_ID"));
             String osu = uuid(value(environment, "AUTH_OSU_TENANT_ID"));
             Set<String> tenants = Set.of(ojpc, osu);
+            if (tenants.contains(PERSONAL_TENANT)) {
+                throw new IllegalArgumentException("The consumer directory cannot be an approved organization.");
+            }
             String audience = uuid(value(environment, "SUBMISSION_API_AUDIENCE"));
             String spa = uuid(value(environment, "AUTH_SPA_CLIENT_ID"));
             if (audience.equals(spa)) throw new IllegalArgumentException("Use separate SPA and API registrations.");
@@ -33,10 +38,26 @@ public record EntraSettings(
             String origins = environment.getProperty("AUTH_CORS_ORIGINS", "").trim();
             List<String> cors = origins.isEmpty() ? List.of() : Arrays.stream(origins.split(",", -1))
                     .map(String::trim).map(EntraSettings::origin).toList();
-            return new EntraSettings(true, tenants, audience, spa, scope, cors);
+            String personal = environment.getProperty("AUTH_APPROVED_PERSONAL_USERS", "").trim();
+            Set<String> approved = new java.util.HashSet<>();
+            if (!personal.isEmpty()) {
+                for (String entry : personal.split(",", -1)) {
+                    String[] pair = entry.trim().split(":", -1);
+                    if (pair.length != 2 || !PERSONAL_TENANT.equals(uuid(pair[0].trim()))) {
+                        throw new IllegalArgumentException("Approve only stable personal Microsoft identities.");
+                    }
+                    approved.add(PERSONAL_TENANT + ":" + uuid(pair[1].trim()));
+                }
+            }
+            return new EntraSettings(true, tenants, audience, spa, scope, cors, Set.copyOf(approved));
         } catch (IllegalArgumentException exception) {
-            return new EntraSettings(false, Set.of(), "", "", "", List.of());
+            return new EntraSettings(false, Set.of(), "", "", "", List.of(), Set.of());
         }
+    }
+
+    public boolean authorized(String tenant, String user) {
+        return configured && (tenantIds.contains(tenant)
+                || (PERSONAL_TENANT.equals(tenant) && approvedPersonalUsers.contains(tenant + ":" + user)));
     }
 
     static String uuid(String value) {

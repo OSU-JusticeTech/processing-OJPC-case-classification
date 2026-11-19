@@ -90,19 +90,16 @@ public class SubmissionSecurity {
         } else {
             http.authorizeHttpRequests(c -> c
                         .requestMatchers(HttpMethod.GET, "/api/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/identity").access((authentication, context) ->
+                                new AuthorizationDecision(hasScope(authentication.get(), settings)))
                         .anyRequest().access((authentication, context) -> {
                             var auth = authentication.get();
-                            if (!(auth instanceof JwtAuthenticationToken token) || !auth.isAuthenticated()) {
+                            if (!(auth instanceof JwtAuthenticationToken token) || !hasScope(auth, settings)) {
                                 return new AuthorizationDecision(false);
                             }
                             var jwt = token.getToken();
-                            Object scopes = jwt.getClaims().get("scp");
-                            boolean scope = scopes instanceof String value
-                                    && Arrays.asList(value.split(" ")).contains(settings.requiredScope());
-                            // All delegated users in either configured organization are authorized.
-                            // The decoder validates the tenant, stable user ID, and API token before this check.
-                            return new AuthorizationDecision(settings.configured() && scope
-                                    && settings.tenantIds().contains(jwt.getClaimAsString("tid")));
+                            return new AuthorizationDecision(settings.authorized(
+                                    jwt.getClaimAsString("tid"), jwt.getClaimAsString("oid")));
                         }))
                 .oauth2ResourceServer(c -> c
                         .jwt(jwt -> jwt.decoder(decoder))
@@ -110,6 +107,14 @@ public class SubmissionSecurity {
                         .accessDeniedHandler((request, response, exception) -> failure(response, 403)));
         }
         return http.build();
+    }
+
+    private static boolean hasScope(org.springframework.security.core.Authentication auth, EntraSettings settings) {
+        if (!settings.configured() || !(auth instanceof JwtAuthenticationToken token) || !auth.isAuthenticated()) {
+            return false;
+        }
+        Object scopes = token.getToken().getClaims().get("scp");
+        return scopes instanceof String value && Arrays.asList(value.split(" ")).contains(settings.requiredScope());
     }
 
     private static void failure(HttpServletResponse response, int status) throws IOException {

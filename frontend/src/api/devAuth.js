@@ -6,7 +6,7 @@ const PROFILES = [
   { id: 'ojpc-staff', name: 'Synthetic OJPC Staff', tid: '11111111-1111-4111-8111-111111111111', oid: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' },
 ]
 export const DEV_CONFIGURATION_ERROR = 'Local service configuration error. Start both APIs with npm run dev:local, then reload. Developer login requires both services in local development mode.'
-export const DEV_EXPIRED = 'Your local developer session has expired. Choose a synthetic profile to sign in again.'
+export const DEV_EXPIRED = 'Your local developer session has expired. Continue in Developer Mode to sign in again.'
 export const DEV_RESTRICTED = 'Access restricted. This synthetic profile does not have permission for that operation.'
 export const devEndpoint = (service, action = '') => `${service === 'processing' ? '/api/processing' : '/api'}/auth/dev${action}`
 const transport = { credentials: 'omit', cache: 'no-store', redirect: 'error' }
@@ -37,7 +37,7 @@ export async function revokeDevelopmentSessions(sessions, fetcher) {
 
 export async function startDevelopmentSession(profileId, fetcher, ensureCurrent) {
   const profile = PROFILES.find(({ id }) => id === profileId)
-  if (!profile) throw new Error('Choose one of the synthetic developer profiles.')
+  if (!profile) throw new Error('Unknown local development profile.')
   const sessions = {}
   try {
     const results = await Promise.allSettled(SERVICES.map(async (service) => {

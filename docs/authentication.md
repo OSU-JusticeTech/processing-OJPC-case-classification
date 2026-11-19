@@ -5,54 +5,76 @@ Microsoft sign-in uses MSAL and authorization code flow with PKCE. The SPA is a
 public client: it has **no client secret**, and this application never collects
 Microsoft passwords. A Microsoft session does not by itself grant application access.
 
-## Temporary local development mode
+<a id="temporary-local-development-mode"></a>
 
-This opt-in sandbox lets the team test while Microsoft app registration and IT
-approval are pending. **It is not a Microsoft identity and is not a deployment mode.**
-The default remains `AUTH_MODE=entra`; missing Entra settings still deny access.
-No Microsoft code or access-token validation is replaced.
+## Local Development Without Microsoft Sign-In
 
-Install Python 3.11+ (3.12 recommended), the repository Python dependencies,
-Java 25, and a current Node.js version supported by Vite. On macOS, from the repo root:
+Developer Mode is exclusively for trusted local testing with fictional cases.
+Anyone using the local sandbox can test Processing, Submission, and Law Rules
+draft editing without a Microsoft account or Azure subscription. Use invented
+form entries and keep the sandbox off tunnels and public proxies.
+
+**First-time setup (macOS).** Install Python 3.11+ (3.12 recommended), Node.js 24
+and JDK 25. From the repository root:
 
 ```bash
-python3.12 -m venv .venv                 # first time only; keep an existing .venv
+python3.12 -m venv .venv  # first time only
 .venv/bin/python -m pip install -r requirements.txt
 export JAVA_HOME=$(/usr/libexec/java_home -v 25)
+npm ci --prefix frontend
+```
+
+**Start the sandbox.** Stop any previous OJPC run with Ctrl+C. Run these
+commands from the repository root.
+
+```bash
 cd frontend
-npm ci
 npm run setup:dev
 npm run dev:local
 ```
 
-`setup:dev` creates any missing ignored `.env` files and sets `AUTH_MODE=dev` plus
-`APP_ENV=development` in the two backend files. It preserves existing Microsoft
-configuration and generates no persistent secret. `dev:local` verifies those
-settings, creates a random capability only in the three child-process environments,
-and starts Processing on `127.0.0.1:8000`, Submission on `127.0.0.1:8080`, and
-Vite on `127.0.0.1:5173`. Stop old services first. Ctrl+C stops all three; a failure
-in any one shuts down the others. `dev:all` and individually launched servers do
-not generate the capability and cannot silently activate developer authentication.
+`setup:dev` sets `AUTH_MODE=dev` and `APP_ENV=development` in the root
+`.env` (Processing) and `backend/.env` (Submission), preserving Microsoft settings
+and approved users. The frontend discovers both APIs. Only `dev:local` supplies
+the required `NODE_ENV=development` and fresh server-side `OJPC_LOCAL_DEV_KEY`.
+Leave that key unset. The launcher sets `AUTH_CORS_ORIGINS=http://localhost:5173`
+and an empty `VITE_API_URL`. Vite and both APIs bind to `127.0.0.1`.
 
-Open **http://localhost:5173/login**, using `localhost` exactly. The frontend
-discovers developer mode from both APIs; an unavailable or mismatched backend does
-not grant a developer session. Choose one of the clearly labeled synthetic profiles:
+**Verify both workflows.** Wait for both APIs to finish starting, then open
+[Developer Login](http://localhost:5173/login) and click **Continue in Developer
+Mode**. After both APIs confirm local mode, the button signs you in as
+**Synthetic OSU Developer** and returns you to the page you requested.
 
-| Profile | Permissions |
+1. In **Case Search**, search for `SYN-1001`. Processing loads the fictional case.
+2. Follow **Upload Spreadsheet** in the navigation. Click
+   **Download synthetic CHS spreadsheet**, upload that same file, and choose
+   **Next**. Submission parses two fictional cases and opens Client Info.
+3. In **Law Rules**, choose **Start a draft from this**, create a draft, and edit
+   it. Published rules stay read-only.
+
+Each API checks the local proxy and issues its own 15-minute session. Signing
+out or reloading returns you to Developer Login. Restarting the sandbox resets
+the synthetic cases, drafts, and workbook signatures. Real Microsoft users sign
+in through Entra and each API checks their access independently.
+
+**Switch back to Microsoft.** Stop the entire launcher with Ctrl+C, then from
+`frontend/` run:
+
+```bash
+npm run setup:entra
+npm run dev:all
+```
+
+This restores `AUTH_MODE=entra` (the default) and `APP_ENV=production` in the
+two local backend files. Use `dev:all` for Microsoft and `dev:local` for Developer
+Login. Restart all three services after switching.
+
+| Problem | Fix |
 | --- | --- |
-| Synthetic OSU Developer | Processing workflows, rule reading/editing, spreadsheet upload and PDF generation |
-| Synthetic OJPC Staff | Processing workflows, rule reading, spreadsheet upload and PDF generation; rule mutations return 403 |
-
-These are fixed server-defined identities with `example.invalid` addresses.
-The browser submits only an allowed profile key, never an email or a role list.
-Each API creates its own cryptographically random opaque bearer session, retains
-the identity and permissions in memory, and expires the session after 15 minutes.
-Tokens are specific to the issuing API's session store. They are not Microsoft
-tokens and are rejected by Entra mode. Frontend tokens stay in memory; refresh
-requires a new Developer Login. Logout revokes both API sessions and clears drafts,
-selected files, document caches, pending responses, and tracked download URLs.
-Expiry requires explicit login again. Cross-tab logout clears the other tab's
-application session as well.
+| Port already in use (including macOS `Errno 48`) | Stop the old OJPC run in its terminal. Vite needs 5173, Processing needs 8000 and Submission needs 8080. |
+| Developer Login is missing or shows a configuration error | Wait for both APIs, then reload **http://localhost:5173/login**. Use the hostname `localhost` exactly. Check both backend files, and use `dev:local`. |
+| Local launcher refuses the environment | Clear conflicting shell overrides for `AUTH_MODE`, `APP_ENV` or `NODE_ENV`, and remove any manually set `OJPC_LOCAL_DEV_KEY`. Rerun the setup and start commands. |
+| Upload rejects a workbook | Download a new sample from the same run and upload it as downloaded. Editing the workbook or restarting invalidates its signature. |
 
 ### Synthetic workflows and data isolation
 
@@ -97,17 +119,8 @@ reverse proxy. Production builds and preview cannot enable the developer UI/prox
 
 ### Disable or remove the temporary mode
 
-Stop the sandbox with Ctrl+C, then run from `frontend/`:
-
-```bash
-npm run setup:entra
-npm run dev:all
-```
-
-`setup:entra` sets both backend modes back to `entra`. Complete the Microsoft
-registration/settings described below before signing in; no developer fallback is
-available if Entra is unconfigured. Restarting invalidates every developer token
-and workbook signature. Clear old synthetic downloads when no longer needed.
+Use the switch-back commands in [Local Development Without Microsoft Sign-In](#local-development-without-microsoft-sign-in).
+Clear old synthetic downloads when no longer needed.
 To retire the feature entirely, remove the local launcher/proxy/session modules,
 Developer Login UI and corresponding tests in a reviewed change; leaving it disabled
 does not introduce an alternate production authentication path.
@@ -140,40 +153,102 @@ Only the APIs' health endpoints are anonymous. `/api/processing/auth/me` and
 `/api/auth/me` are protected authorization checks; they return the verified `tid`
 and `oid`. Direct requests to the APIs undergo the same checks as browser requests.
 
-Each API validates a Microsoft-signed RS256 **v2 access token**: issuer, its own
-audience, expiration and other token times, allowed tenant, the SPA client (`azp`),
-required delegated scope (`scp`), and stable tenant/user identifiers (`tid`, `oid`).
-The browser requests each API's scope separately. Neither API accepts a Microsoft
-Graph token, SPA ID token, or the other API's access token.
+MSAL uses the Microsoft public-cloud `/common` authority for both work/school
+and personal accounts. Each receiving API authenticates its own delegated v2
+access token. It verifies the Microsoft RS256 signature, the exact issuer for
+the signed tenant UUID, the signing key's issuer, audience, SPA client (`azp`),
+token times, user object ID and delegated scope. Both use the fixed Microsoft
+[common v2 key set and issuer validation rules](https://learn.microsoft.com/en-us/entra/identity-platform/access-tokens#validate-tokens).
+A token cannot select a key server. Each API uses its own client UUID as audience.
 
-The two permitted organizations are configured by tenant ID: OJPC (`ohiojpc.org`)
-and OSU (`osu.edu`). **Every user who can obtain a valid delegated token for this
-application from either configured tenant is allowed.** This is an intentional
-organization-wide access policy; OSU access is no longer limited to project
-developers. No individual user IDs, groups, or application roles are maintained
-by this application. The former `AUTH_APPROVED_USERS` setting is removed and has
-no effect; remove it from existing deployments to avoid suggesting it restricts access.
+After authentication, each API applies the same record access policy:
 
-The API still checks `tid` and `oid` and returns this stable identity from
-`/auth/me`. Email, UPN, display name, and `preferred_username` are **never runtime
-authorization keys**. A tenant's guest identities may also qualify if that tenant
-issues them a permitted token for this app. This policy checks the issuing directory,
-not employment status, student status, home tenant, or an email suffix. Tenant
-administrators control guest access and enterprise-application restrictions.
-In Microsoft mode there is no password fallback or developer authentication. Missing or malformed tenant,
-application, or scope configuration denies access.
+| Verified identity | Record access |
+| --- | --- |
+| Issued by the configured OJPC or OSU directory | Existing organization-wide access, including guests permitted by that directory |
+| Issued by the Microsoft personal-account directory | Only an exact `tid:oid` pair in that API's `AUTH_APPROVED_PERSONAL_USERS` |
+| Issued by any other organization | Denied |
 
-The APIs use bearer headers, not authentication cookies or server login sessions.
-They do not accept tokens in query strings. No cookie-authenticated mutations are
-introduced, so there is no application login-session cookie requiring a CSRF token.
-Missing or invalid authentication receives **401**; a verified token without the
-required permission receives **403**. An untrusted tenant cannot authenticate to
-these APIs and receives 401 without fetching keys from its supplied issuer.
+Email, UPN and display name are unsuitable for granting record access. The directory
+that owns the three registrations has no special authorization. Both organization
+IDs remain required and must be distinct from the personal-account directory.
+Missing or invalid tokens receive **401**. A valid user token without record
+authorization or without the required scope receives **403**.
+
+### Microsoft sign-in and each API's approval
+
+The first **Sign in with Microsoft** request establishes the browser's Microsoft
+identity using `openid`, `profile`, and MSAL's default `offline_access` scope.
+When a protected route opens, the app
+separately requests that API's `api://<api-client-id>/access_as_user` scope and
+calls its `/auth/me` endpoint. Processing and Submission always receive separate
+access tokens. See [Microsoft's OpenID Connect scope guidance](https://learn.microsoft.com/en-us/entra/identity-platform/scopes-oidc#openid-connect-scopes).
+
+If Microsoft requires a further step to issue an API token, the login screen
+shows the signed-in account, the affected API, and the available actions.
+
+| Situation | Available action |
+| --- | --- |
+| The resource API needs provisioning in the signed-in directory | **Set up Processing API** or **Set up Submission API** |
+| User consent or another Microsoft interaction is needed | **Continue with Microsoft** |
+| Administrator approval or policy denial | Ask the directory administrator to review the named API and the displayed error reference |
+| IT completed setup or a temporary failure was resolved | **Check API access again** |
+
+The setup action requests only the affected API's `api://<api-client-id>/.default`
+with `prompt=consent`. Microsoft uses this to present the statically configured
+permissions for consent. The ordinary consent action requests the named `access_as_user`
+scope. Both actions use the selected account and its tenant-specific authority.
+An API still requires its own audience and the delegated `access_as_user` claim
+after setup. Microsoft's consent screen can include other permissions configured
+on the client registration, so review that registration's API permissions.
+See [Microsoft's bundled consent procedure for AADSTS650052](https://learn.microsoft.com/en-us/troubleshoot/entra/entra-id/app-integration/bundle-consent-application-registrations).
+
+Setup can provision the resource through the API's configured
+`api.knownClientApplications` relationship when Microsoft permits that account to
+consent. Each organization controls its user consent and Conditional Access policies.
+When OSU requires approval, an authorized administrator in the OSU directory must
+review the SPA's access to **both** APIs. An admin-consent URL targets the receiving
+organization's tenant. The same process applies to OJPC.
+See [Microsoft's multitenant consent guidance](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant#consent-and-multi-tier-applications)
+and [administrator-consent requirements](https://learn.microsoft.com/en-us/entra/identity-platform/v2-admin-consent).
+
+**Check API access again** retries the affected API and returns to the intended
+route after authorization. Cancelling API consent leaves the user in control of
+the next attempt. If a service returns HTTP 403, the app shows **Access restricted**.
+
+### Test and enroll a personal account locally
+
+1. With the services stopped, set `AUTH_MODE=entra` and configure the registration
+   IDs and scopes below. Start all three from `frontend/` with `npm run dev:all`.
+2. Keep `AUTH_APPROVED_PERSONAL_USERS=` empty on both APIs for the first test.
+   Open **http://localhost:5173/login** and choose **Sign in with Microsoft**.
+   Select the personal account and complete any Microsoft consent prompts.
+3. Expect **Access restricted**. Choose **Show my verified Microsoft identity**. It
+   requests only the caller's own verified `tid` and `oid` from the receiving
+   API. The two endpoints are `GET /api/processing/auth/identity` and
+   `GET /api/auth/identity`. Both require a valid delegated token for that API
+   with the required scope. They take no identity argument and return no records.
+4. The person approving access should verify that the displayed pair belongs to
+   the intended account, for example by witnessing sign-in and the identity
+   screen in a fresh browser session. Only share the two identifiers. A screenshot,
+   typed email address or request from an unknown person is insufficient for enrollment.
+5. Once approved, add the same setting to the ignored **root `.env`** and
+   **`backend/.env`**, replacing the placeholder with the displayed object UUID:
+
+   ```dotenv
+   AUTH_APPROVED_PERSONAL_USERS=9188040d-6c67-4c5b-b112-36a304b66dad:<verified-object-uuid>
+   ```
+
+   The first UUID is Microsoft's personal-account tenant. Additional approved pairs
+   are comma-separated. Keep this policy on the servers.
+6. Restart both APIs, sign out and sign in again. Open **Case Search** and **Upload
+   Spreadsheet** to exercise both API permissions. If the second API needs consent,
+   choose **Continue with Microsoft**. Use synthetic data for testing.
+   Remove the pair from both APIs and restart to remove its personal-account access.
 
 ## Organization confirmation and Microsoft Entra registration
 
-These steps need authorized OJPC/OSU administrators. This repository supplies no
-tenant IDs, deployed hostnames, credentials, or evidence of administrator approval.
+These steps need authorized OJPC/OSU administrators for organization-specific consent. Public tenant metadata can confirm a domain mapping. Only the organization can confirm its access policies.
 
 1. **Confirm OJPC's identity provider first.** Ask OJPC IT whether staff
    `@ohiojpc.org` accounts use Microsoft 365/Microsoft Entra ID, and obtain the
@@ -181,18 +256,17 @@ tenant IDs, deployed hostnames, credentials, or evidence of administrator approv
    and its policy for this project with OSU IT. A mail domain or MX record is not
    sufficient proof of tenant ownership. If OJPC does not use Entra, this integration
    cannot authenticate its staff until the identity-provider plan is resolved.
-2. Choose the organization that will own and maintain registrations. Register
-   **three distinct applications**: the browser SPA, Processing API, and Submission
-   API. For each, choose **Accounts in any organizational directory**
-   (`AzureADMultipleOrgs`), excluding personal Microsoft accounts. Runtime tenant
-   and delegated-token checks narrow this multitenant registration to the
-   two organizations. Record all three application/client IDs separately.
-3. For each API, set the manifest's `api.requestedAccessTokenVersion` to `2`.
-   Under **Expose an API**, set its Application ID URI to `api://<that-api-client-id>`.
-   Add the delegated scope `access_as_user`, enabled, with administrator consent
-   required and a description of the client records accessible through that API.
-   The two resulting scope URIs must have different API IDs. APIs need no browser
-   redirect URI and no client secret for signature validation.
+2. Keep one SPA registration and two separate resource registrations for
+   Processing and Submission. For direct sign-in and delegated API access from
+   work, school and personal accounts, verify that **all three** use
+   `AzureADandPersonalMicrosoftAccount`. The registration directory identifies
+   their owner and is separate from both organizational access settings.
+3. For each API, configure `api.requestedAccessTokenVersion=2`, the default
+   Application ID URI `api://<that-api-client-id>`, and an enabled delegated
+   scope named `access_as_user`. Verify that the SPA can obtain those delegated
+   scopes as a personal user (for user consent, select **Admins and users**).
+   Organizational consent policies still apply. Both APIs only validate tokens
+   and need neither a client secret nor a redirect URI.
 4. On the SPA registration, add a **Single-page application** platform. Register
    `http://localhost:5173/auth/callback` and `http://localhost:5173/login` for local
    development. The latter is the post-logout return URI. Do not enable implicit
@@ -205,13 +279,17 @@ tenant IDs, deployed hostnames, credentials, or evidence of administrator approv
    the provided configuration uses localhost consistently.
 6. On the SPA's **API permissions**, add delegated `access_as_user` permission
    for **both** custom APIs. Do not use Graph `User.Read` as a substitute. MSAL
-   also uses standard OpenID Connect sign-in scopes. Administrators must consent
-   to the custom API permissions in **both organizations**, establishing the
-   necessary enterprise applications/service principals. Tenant consent policies,
+   also uses standard OpenID Connect sign-in scopes. Establish the necessary enterprise applications/service principals in both
+   organizations and obtain administrator consent wherever tenant policies require it. Tenant consent policies,
    cross-tenant restrictions, Conditional Access, or verified-publisher requirements
    may require additional administrator action; this code cannot approve them.
+   If an external tenant reports that a resource principal is missing, ask its
+   administrator to provision/consent to both APIs and the SPA. For these three
+   registrations in one home directory, bundled consent is also supported via
+   each API's `api.knownClientApplications` with the SPA client ID. See
+   [Microsoft's multitenant consent guidance](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant).
 7. Agree the organization-wide policy with the administrators. The application
-   itself requires no per-user or group assignment. An enterprise application's
+   keeps personal approvals separately from organizational access. An enterprise application's
    assignment requirement, guest restrictions, or Conditional Access can still
    narrow access; only the organization may change those policies. Do not remove
    organization-managed restrictions just to make a local test pass.
@@ -238,7 +316,7 @@ and [exposing custom API scopes](https://learn.microsoft.com/en-us/entra/identit
   **Logout URI:** the address it returns to after sign-out.
 - **CORS origins:** the exact browser origins allowed to call the API.
 - **User Object ID:** still present in Microsoft-issued tokens as `oid`, but
-  nobody needs to copy it into configuration or maintain a user list.
+  personal accounts require this ID for explicit enrollment.
 
 These identifiers are configuration, not client secrets. The SPA and both APIs
 need **no client secret**. Microsoft creates the application IDs when the three
@@ -260,7 +338,6 @@ leaving them in place intentionally prevents access.
 | Setting | Location / purpose |
 | --- | --- |
 | `VITE_ENTRA_CLIENT_ID` | `frontend/.env`: SPA application/client ID |
-| `VITE_OJPC_TENANT_ID`, `VITE_OSU_TENANT_ID` | `frontend/.env`: expected organizations; server checks remain authoritative |
 | `VITE_PROCESSING_API_SCOPE` | `frontend/.env`: `api://<processing-api-client-id>/access_as_user` |
 | `VITE_SUBMISSION_API_SCOPE` | `frontend/.env`: `api://<submission-api-client-id>/access_as_user` |
 | `VITE_AUTH_REDIRECT_URI` | `frontend/.env`: exact registered callback URL |
@@ -270,13 +347,14 @@ leaving them in place intentionally prevents access.
 | `AUTH_SPA_CLIENT_ID` | Both API environments: same SPA client ID as the frontend |
 | `PROCESSING_API_AUDIENCE` | Root `.env`: Processing API application/client UUID |
 | `SUBMISSION_API_AUDIENCE` | `backend/.env`: Submission API application/client UUID |
+| `AUTH_APPROVED_PERSONAL_USERS` | Both APIs: identical approved personal `tid:oid` pairs, empty by default |
 | `AUTH_REQUIRED_SCOPE` | Both API environments: `access_as_user` (scope name, not full URI) |
 | `AUTH_CORS_ORIGINS` | Both APIs: `http://localhost:5173` for development; exact public HTTPS SPA origin in production |
 
 For v2 access tokens the API audience is its **application/client UUID**, whereas
 the requested scope includes the `api://` URI. All three app IDs must be distinct.
 Tenant authorization belongs to both APIs; browser configuration alone cannot
-grant access. There is no user allowlist to synchronize. These components need
+grant access. These components need
 no confidential-client secret. Do not introduce one into frontend configuration.
 
 On macOS/Linux, from the repository root:
@@ -284,9 +362,9 @@ On macOS/Linux, from the repository root:
 ```bash
 python3.12 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
-cp .env.example .env
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
+cp -n .env.example .env
+cp -n backend/.env.example backend/.env
+cp -n frontend/.env.example frontend/.env
 # Edit the three .env files using administrator-provided settings.
 export JAVA_HOME=$(/usr/libexec/java_home -v 25)  # macOS
 cd frontend
@@ -332,7 +410,7 @@ Sign-out clears application state, pending API work, document/blob URLs, and
 application-owned authentication cache; same-origin tabs receive a logout signal.
 Route guards prevent returning to protected screens through browser history.
 Microsoft logout then clears the identity-provider session when that navigation
-completes and returns to the configured login URL. The user must explicitly start
+completes. The app requests a return to its login URL. For personal accounts, Microsoft also requires a registered HTTPS front-channel logout URL for automatic return. The local HTTP app has no front-channel handler. If Microsoft stays on the signed-out screen, reopen the application login page. The user must explicitly start
 sign-in again; expired sessions and access denial do not trigger redirect loops.
 
 Processing's SQLite case records and server working-document cache are shared
@@ -345,15 +423,23 @@ expiration; logout is not instantaneous token revocation. See Microsoft's
 
 ## Automated and live verification
 
-Run from the repository root after installing dependencies:
+Run from the repository root after installing dependencies. Use Java 25; on macOS,
+set `JAVA_HOME` with `export JAVA_HOME=$(/usr/libexec/java_home -v 25)` first.
 
 ```bash
 PYTHONPATH=src .venv/bin/python -m pytest tests -q
-cd backend
-./mvnw test
-cd ../frontend
-npm run test:run
-npm run build
+(cd backend && ./mvnw test)
+(cd frontend && npm run test:local-dev)
+(cd frontend && npm run test:run)
+(cd frontend && npm run build)
+```
+
+To run the focused Microsoft sign-in, route-authorization, and API-approval UI
+tests from the repository root:
+
+```bash
+cd frontend
+npm run test:run -- tests/pages/auth/LoginScreen.test.jsx tests/microsoftIdentity.test.jsx tests/authentication.test.jsx
 ```
 
 API security tests generate synthetic RSA-signed access tokens and exercise
@@ -377,7 +463,7 @@ synthetic client data:
 
 - Multiple users in each verified OJPC/OSU tenant can sign in without individual
   application enrollment, switch workflows, and consent to each API when prompted.
-- A token from another organization or a personal Microsoft directory cannot
+- A token from another organization or an unapproved personal Microsoft account cannot
   reach client data. An allowed-looking email suffix never changes the outcome.
   Review guests represented inside an allowed tenant under that tenant's policies.
 - Missing API permission is denied even for an allowed-tenant user. App-only
@@ -390,6 +476,9 @@ synthetic client data:
 - Cancel Microsoft sign-in or deny consent: the user sees a recoverable message.
   Let a session expire/revoke refresh access: the app clears protected state and
   offers explicit sign-in without a redirect loop.
+- Test an external account whose directory permits SPA sign-in and still needs
+  an API provisioned. Verify the screen names the affected API. After authorized
+  IT setup, **Check API access again** should return to the intended route.
 - Sign out while data and previews are open, including a pending download and a
   second browser tab. Confirm drafts, previews, selections, and cached responses
   disappear and Back/Forward/refresh does not restore protected client data.

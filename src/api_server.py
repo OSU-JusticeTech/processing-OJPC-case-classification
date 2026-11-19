@@ -386,6 +386,12 @@ def current_user(request: Request) -> dict[str, Any]:
     return request.state.principal
 
 
+@app.get("/api/processing/auth/identity")
+def current_identity(request: Request) -> dict[str, str]:
+    """Verified stable IDs for enrollment; this endpoint never returns client data."""
+    return {name: request.state.principal[name] for name in ("tid", "oid")}
+
+
 if AUTH_MODE == "dev":
     class DevLoginRequest(BaseModel):
         model_config = ConfigDict(extra="forbid")

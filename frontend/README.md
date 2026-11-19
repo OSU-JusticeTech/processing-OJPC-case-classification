@@ -78,9 +78,14 @@ spreadsheet has been uploaded. Wizard state is in memory only, so a refresh rese
 
 ## Microsoft authentication
 
-Temporary local testing without Microsoft registration is available through
-`npm run setup:dev` then `npm run dev:local`. See the
+For local testing without Microsoft registration, stop the previous OJPC run
+with Ctrl+C, then run `npm run setup:dev` and `npm run dev:local` from this
+directory. At http://localhost:5173/login, **Continue in Developer Mode** signs
+you in as the synthetic developer for both workflows and Law Rules draft editing.
+Use this mode only for trusted local testing. See the
 [local sandbox guide](../docs/authentication.md#temporary-local-development-mode).
+To return to Microsoft sign-in, stop the launcher, then run `npm run setup:entra`
+and `npm run dev:all` with Entra settings configured.
 The Developer Login UI appears only in the dedicated loopback Vite run after both
 APIs confirm developer mode. A build-time hint is not an authentication credential;
 the servers independently guard their sessions and permissions. Production builds,
@@ -89,13 +94,11 @@ preview, and ordinary Entra development do not activate it.
 Follow [the shared Entra setup guide](../docs/authentication.md) for the three app
 registrations, tenant verification, and administrator consent.
 Copy `.env.example` to `.env`; frontend values are public build-time configuration.
-All users with valid delegated API tokens from either tenant are eligible; there
-is no per-user allowlist. The APIs enforce the tenant and permission policy. Rebuild when
-frontend configuration changes. A missing or invalid tenant, SPA client ID, API
-scope, or redirect URL disables sign-in. Both API scopes must be configured even
-when running only one backend locally.
+The APIs enforce organizational access and the personal-account allowlist. Rebuild
+after changing the public SPA client ID, either API scope, or a redirect URL.
+Configure both scopes even when running only one backend locally.
 
-`@azure/msal-browser` uses organizational accounts and the authorization-code/PKCE
+`@azure/msal-browser` uses the Microsoft `/common` authority and authorization-code/PKCE
 flow with redirect interaction. `AuthProvider` initializes MSAL and completes its
 redirect once. `/auth/callback` must be served by the same SPA in development and
 production; the production server must rewrite application routes to `index.html`.
@@ -104,6 +107,16 @@ inside a hidden callback iframe, without mounting protected application pages.
 Top-level redirects use `handleRedirectPromise`. Host the Vite build's bridge
 chunk alongside its other assets; any CSP must permit Microsoft's sign-in/token
 endpoints and the same-origin callback iframe needed by MSAL.
+
+Initial sign-in requests OpenID Connect identity scopes. Each workflow then asks
+for its own API's `access_as_user` token and authorization. If a resource needs
+provisioning, the login screen offers **Set up Processing API** or **Set up
+Submission API**, using that resource's `/.default` consent request. User consent
+and additional interaction use **Continue with Microsoft**. Administrator-only,
+denied, or unknown failures show guidance and **Check API access again**, without
+an automatic redirect. The signed-in identity and intended route are retained.
+These actions cannot override OSU/OJPC administrator policies; see the
+[approval-flow guide](../docs/authentication.md#microsoft-sign-in-and-each-apis-approval).
 
 `RequireAuth` waits for the relevant backend's `/auth/me` authorization before
 mounting a protected route. Processing pages check `/api/processing/auth/me`;
