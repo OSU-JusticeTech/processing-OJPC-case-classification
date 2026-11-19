@@ -18,7 +18,7 @@ const RESTRICTED = 'Access restricted. You are signed in to Microsoft, but this 
 const EXPIRED = 'Your session has expired or Microsoft needs your approval. Sign in again to continue.'
 
 export function safeReturnTo(path) {
-  const allowed = ['/processing', '/stored', '/laws', '/upload', '/client-info', '/applications', '/download']
+  const allowed = ['/processing', '/stored', '/laws', '/dashboard', '/upload', '/client-info', '/applications', '/download']
   return allowed.includes(path) ? path : '/processing'
 }
 

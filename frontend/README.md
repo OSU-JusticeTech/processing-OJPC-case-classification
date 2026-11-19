@@ -10,7 +10,7 @@ After Microsoft sign-in and API authorization, users return to the requested scr
 The shared nav reaches every screen:
 
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
-- **Submission** (Submission Team): Upload Spreadsheet → Client Info → Applications → Download
+- **Submission** (Submission Team): Application Dashboard → Upload Spreadsheet → Client Info → Review & Edit → Sign & Download
 
 API calls go through the Vite proxy:
 
@@ -68,13 +68,18 @@ successful Submission API authorization check; mock mode never bypasses access c
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
+| `/dashboard` | `pages/dashboard/` | Submission authorization required. Start, switch, resume, or remove applications in this tab. |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
-| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
+| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
-| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
+| `/download` | `pages/download/` | Staff sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
-spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
+spreadsheet has been uploaded. **Next** or **Save** adds an application to the
+Dashboard for the current session. You can switch between applications and
+resume each at its last step. All Submission drafts, including SSNs, stay in
+this tab's memory. Refreshing, closing the tab, signing out, losing access, or
+switching accounts clears every application on the Dashboard.
 
 ## Microsoft authentication
 
@@ -208,7 +213,6 @@ frontend/
 Per MR-14: **no real client data in this repo or in any AI tool.** Use synthetic or
 de-identified data only for development and testing.
 
-## Not Yet Built
-
-- Persisting wizard state across refreshes
-- Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)
+Submission writes no workflow data to `sessionStorage`, `localStorage`, or IndexedDB.
+On startup it removes the old `ojpc.submission.sessions` entry left by earlier
+versions. Download any completed PDFs you need before ending the session.

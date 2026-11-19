@@ -54,6 +54,7 @@
 .app-nav-links {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 8px 16px;
   flex: 1;
 }

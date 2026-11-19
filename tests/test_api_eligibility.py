@@ -91,6 +91,46 @@ def test_eligibility_empty_record(client):
     assert "attorney makes the final legal determination" in payload["advisory"]
 
 
+def test_eligibility_payload_includes_decision_logic_fields(client):
+    """Transparency UI reads conditions, explanation, and facts_used from the API."""
+    import api_server
+
+    charge_id = _seed_charge(
+        api_server._connection,
+        api_server._client_id,
+        case_number="B-LOGIC-1",
+        statute="2913-02",
+        degree="M1",
+        discharge="2015-01-15",
+    )
+    for fact_name, charge in (
+        ("pending_charges_elsewhere", None),
+        ("victim_under_13", charge_id),
+    ):
+        assert (
+            client.post(
+                "/api/processing/facts",
+                json={"fact_name": fact_name, "value": "false", "charge_id": charge},
+            ).status_code
+            == 200
+        )
+
+    payload = client.get("/api/processing/eligibility").json()
+    entry = next(e for e in payload["charges"] if e["charge_id"] == charge_id)
+    assert entry["facts_used"]
+    assert any(f["label"] == "Disposition" for f in entry["facts_used"])
+    seal = entry["default"]["seal"]
+    assert seal["explanation"]
+    assert seal["conditions"]
+    assert {c["status"] for c in seal["conditions"]} <= {
+        "passed",
+        "failed",
+        "unknown",
+        "not_applicable",
+    }
+    assert seal["outcome"] == "likely_eligible"
+
+
 def test_eligibility_reports_gaps_then_resolves_them(client):
     import api_server
 

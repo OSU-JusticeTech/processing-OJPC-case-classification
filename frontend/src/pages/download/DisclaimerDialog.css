@@ -1,0 +1,45 @@
+.save-dialog.disclaimer-dialog {
+  width: min(600px, 100%);
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+}
+
+.disclaimer-dialog-body {
+  color: var(--color-text);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.disclaimer-dialog-body p {
+  margin: 0 0 12px;
+}
+
+.disclaimer-dialog-body ul {
+  margin: 0 0 16px;
+  padding-left: 20px;
+}
+
+.disclaimer-dialog-body li + li {
+  margin-top: 8px;
+}
+
+.disclaimer-dialog-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 20px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.disclaimer-dialog-confirm input {
+  margin-top: 3px;
+  flex-shrink: 0;
+}
+
+.save-dialog-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

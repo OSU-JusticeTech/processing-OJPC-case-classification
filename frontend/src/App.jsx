@@ -9,30 +9,36 @@ import UploadScreen from './pages/upload/UploadScreen.jsx'
 import ClientInfoScreen from './pages/client-info/ClientInfoScreen.jsx'
 import ApplicationsScreen from './pages/applications/ApplicationsScreen.jsx'
 import DownloadScreen from './pages/download/DownloadScreen.jsx'
+import DashboardScreen from './pages/dashboard/DashboardScreen.jsx'
+import ApplicationLayout from './shared/ApplicationLayout.jsx'
 import { WorkflowProvider } from './state/WorkflowContext.jsx'
 
 export function ApplicationRoutes() {
-  const { epoch, mode } = useAuth()
+  const { epoch, mode, user } = useAuth()
+
   return <>
     {mode === 'dev' && <div className="local-development-banner" role="status">Local development — synthetic data only</div>}
-    <WorkflowProvider key={epoch}>
-    <Routes>
-      <Route path="/login" element={<LoginScreen />} />
-      <Route path="/auth/callback" element={<AuthCallback />} />
-      <Route path="/access-restricted" element={<AccessRestricted />} />
-      <Route element={<RequireAuth service="processing" />}>
-        <Route path="/processing" element={<ProcessingScreen />} />
-        <Route path="/stored" element={<StoredScreen />} />
-        <Route path="/laws" element={<LawRulesScreen />} />
-      </Route>
-      <Route element={<RequireAuth service="submission" />}>
-        <Route path="/upload" element={<UploadScreen />} />
-        <Route path="/client-info" element={<ClientInfoScreen />} />
-        <Route path="/applications" element={<ApplicationsScreen />} />
-        <Route path="/download" element={<DownloadScreen />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/login" replace />} />
-    </Routes>
+    <WorkflowProvider key={`${epoch}:${mode}:${user?.tid ?? ''}:${user?.oid ?? ''}`}>
+      <Routes>
+        <Route path="/login" element={<LoginScreen />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/access-restricted" element={<AccessRestricted />} />
+        <Route element={<RequireAuth service="processing" />}>
+          <Route path="/processing" element={<ProcessingScreen />} />
+          <Route path="/stored" element={<StoredScreen />} />
+          <Route path="/laws" element={<LawRulesScreen />} />
+        </Route>
+        <Route element={<RequireAuth service="submission" />}>
+          <Route path="/dashboard" element={<DashboardScreen />} />
+          <Route element={<ApplicationLayout />}>
+            <Route path="/upload" element={<UploadScreen />} />
+            <Route path="/client-info" element={<ClientInfoScreen />} />
+            <Route path="/applications" element={<ApplicationsScreen />} />
+            <Route path="/download" element={<DownloadScreen />} />
+          </Route>
+        </Route>
+        <Route path="*" element={<Navigate to="/login" replace />} />
+      </Routes>
     </WorkflowProvider>
   </>
 }

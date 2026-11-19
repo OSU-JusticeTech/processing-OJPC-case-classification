@@ -46,7 +46,7 @@ Mode**. After both APIs confirm local mode, the button signs you in as
 **Synthetic OSU Developer** and returns you to the page you requested.
 
 1. In **Case Search**, search for `SYN-1001`. Processing loads the fictional case.
-2. Follow **Upload Spreadsheet** in the navigation. Click
+2. Open **Application** in the navigation and choose **New application**. Click
    **Download synthetic CHS spreadsheet**, upload that same file, and choose
    **Next**. Submission parses two fictional cases and opens Client Info.
 3. In **Law Rules**, choose **Start a draft from this**, create a draft, and edit
@@ -405,7 +405,15 @@ API responses or rendered client records in a CDN/browser cache; API responses
 use `Cache-Control: no-store`. If different origins are necessary, configure only
 their exact HTTPS origins in `AUTH_CORS_ORIGINS`; CORS never replaces authentication.
 
-The application keeps workflow drafts and document previews in browser memory.
+The Application Dashboard and wizard keep all Submission drafts in memory for
+the current tab and account, including uploaded case data, SSNs, form edits,
+and sign-off details. **Save** lets you switch applications and resume editing
+in that session. Refreshing or closing the tab, signing out of Microsoft or
+Developer Mode, session expiration, access denial, and account changes clear
+all drafts. A Microsoft session can survive a refresh with an empty Dashboard.
+The app never writes workflow data to `sessionStorage`, `localStorage`, or
+IndexedDB. It removes the old `ojpc.submission.sessions` entry without loading
+its contents. Document previews also stay in memory.
 Sign-out clears application state, pending API work, document/blob URLs, and
 application-owned authentication cache; same-origin tabs receive a logout signal.
 Route guards prevent returning to protected screens through browser history.
@@ -468,7 +476,7 @@ synthetic client data:
   Review guests represented inside an allowed tenant under that tenant's policies.
 - Missing API permission is denied even for an allowed-tenant user. App-only
   tokens do not qualify as delegated user sessions.
-- Direct signed-out links to `/stored`, `/laws`, `/upload`, `/client-info`,
+- Direct signed-out links to `/stored`, `/laws`, `/dashboard`, `/upload`, `/client-info`,
   `/applications`, and `/download` lead to login without rendering client data.
 - With no bearer header, directly request upload, forms, cases, documents, rules,
   and export. Expect 401, including through the reverse proxy. Swapping the two

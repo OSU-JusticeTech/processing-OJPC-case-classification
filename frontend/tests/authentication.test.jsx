@@ -10,6 +10,8 @@ import { WorkflowProvider, useWorkflow } from '../src/state/WorkflowContext.jsx'
 import { sessionVersion, createSessionObjectUrl } from '../src/state/sessionData.js'
 import { getCachedDocumentUrl, putCachedDocument } from '../src/pages/processing/documentCache.js'
 import { testAuth, authEnv, OJPC_TENANT, OSU_TENANT, USER_ID, syntheticAccount } from './authFixtures.js'
+import * as uploadApi from '../src/api/upload.js'
+import { fullClient, uiCase, xlsxFile } from './fixtures.js'
 
 function deferred() {
   let resolve, reject
@@ -28,7 +30,7 @@ function guard(fixture, service = 'submission') {
 }
 
 describe('route authentication and server authorization', () => {
-  it.each(['/processing', '/stored', '/laws', '/upload', '/client-info', '/applications', '/download'])(
+  it.each(['/processing', '/stored', '/laws', '/dashboard', '/upload', '/client-info', '/applications', '/download'])(
     'signed-out direct navigation to %s leads to login without a client-data request', async (path) => {
       const fixture = testAuth({ account: null })
       render(<AuthProvider client={fixture.client}><MemoryRouter initialEntries={[path]}><ApplicationRoutes /></MemoryRouter></AuthProvider>)
@@ -37,6 +39,49 @@ describe('route authentication and server authorization', () => {
       expect(fixture.msal.loginRedirect).not.toHaveBeenCalled()
     },
   )
+
+  async function openDashboardWithDraft(client) {
+    const app = (client) => <AuthProvider client={client}><MemoryRouter initialEntries={['/dashboard']}>
+      <ApplicationRoutes />
+    </MemoryRouter></AuthProvider>
+    const { container, rerender } = render(app(client))
+    await userEvent.click(await screen.findByRole('button', { name: 'New application' }))
+    vi.spyOn(uploadApi, 'uploadSpreadsheet').mockResolvedValue({
+      client: fullClient({ fullName: 'Synthetic Client A' }), cases: [uiCase()], warnings: [],
+    })
+    await userEvent.upload(container.querySelector('input[type=file]'), xlsxFile('synthetic-a.xlsx'))
+    await screen.findByText('synthetic-a.xlsx uploaded')
+    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    expect(await screen.findByRole('button', { name: /^Synthetic Client A/ })).toBeInTheDocument()
+    return (nextClient) => rerender(app(nextClient))
+  }
+
+  it('clears an open dashboard when the signed-in identity changes', async () => {
+    const first = testAuth()
+    const switchAccount = await openDashboardWithDraft(first.client)
+    const second = testAuth({ account: syntheticAccount(OSU_TENANT, USER_ID) })
+    await second.client.initialize()
+    await second.client.authorize('submission')
+    // Same oid and auth epoch, different tenant. Neither account can inherit the other's applications.
+    expect(first.client.getSnapshot().epoch).toBe(second.client.getSnapshot().epoch)
+    switchAccount(second.client)
+    expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
+    expect(screen.queryByText('Synthetic Client A')).not.toBeInTheDocument()
+  })
+
+  it('returns to an empty dashboard if Submission access is denied and then restored', async () => {
+    const fixture = testAuth()
+    await openDashboardWithDraft(fixture.client)
+    fixture.network.mockResolvedValueOnce({ status: 403 })
+    await act(async () => {
+      await expect(fixture.client.authorize('submission', true)).rejects.toThrow('Access restricted')
+    })
+    await screen.findByRole('heading', { name: 'Access restricted' })
+    await userEvent.click(screen.getByRole('button', { name: 'Check application access again' }))
+    expect(await screen.findByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
+    expect(screen.queryByText('Synthetic Client A')).not.toBeInTheDocument()
+  })
 
   it.each([OJPC_TENANT, OSU_TENANT].flatMap((tenant) =>
     [USER_ID, '88888888-8888-4888-8888-888888888888'].map((oid) => [tenant, oid]),
@@ -320,5 +365,6 @@ describe('configuration fails closed', () => {
     expect(safeReturnTo('https://attacker.example')).toBe('/processing')
     expect(safeReturnTo('//attacker.example')).toBe('/processing')
     expect(safeReturnTo('/upload')).toBe('/upload')
+    expect(safeReturnTo('/dashboard')).toBe('/dashboard')
   })
 })

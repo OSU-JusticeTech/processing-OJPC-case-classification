@@ -1,42 +1,10 @@
 import { useState } from 'react'
 import { recordFact } from '../../api/processing.js'
+import DecisionLogicModal from './DecisionLogicModal.jsx'
+import { SUMMARY_LABEL, outcomeLabel } from './eligibilityLabels.js'
 import './EligibilityPanel.css'
 
-/**
- * What the engine actually determined, stated as such.
- *
- * The stored values (likely_eligible / likely_ineligible / needs_review) are
- * the evaluation_results.outcome enum and do not change. These are the labels
- * an attorney reads. "Likely eligible" both hedged and overclaimed: the engine
- * does not assess eligibility, it checks for a statutory bar and whether the
- * waiting period has run. Saying that plainly is more accurate and leaves the
- * determination where it belongs.
- */
-const OUTCOME_LABEL = {
-  likely_eligible: 'No statutory bar',
-  likely_ineligible: 'Statutory bar',
-  needs_review: 'Review required',
-}
-
-/*
- * A pending waiting period and a permanent bar share the likely_ineligible
- * value, and calling both a statutory bar is wrong in the direction that does
- * damage: it reads as "can never apply" when the answer is "not yet". The
- * earliest date separates them, because the engine computes one only where
- * nothing bars the remedy outright. Mirrors outcome_label in src/chs_export.py.
- */
-export function outcomeLabel(outcome, earliestDate) {
-  if (outcome === 'likely_ineligible' && earliestDate) return 'Not yet eligible'
-  return OUTCOME_LABEL[outcome] || outcome
-}
-
-// Tiles count the raw outcome enum, so this one bucket holds both a permanent
-// bar and a waiting period that has not run. The label has to cover both.
-const SUMMARY_LABEL = {
-  likely_eligible: 'No statutory bar',
-  likely_ineligible: 'Barred or not yet eligible',
-  needs_review: 'Review required',
-}
+export { outcomeLabel } from './eligibilityLabels.js'
 
 // Prompts for the facts a reviewer can resolve from this screen. Anything not
 // listed here is a data-collection or statute-mapping task, not a yes/no.
@@ -83,7 +51,7 @@ function Reasons({ result }) {
   )
 }
 
-function RemedyBlock({ title, result }) {
+function RemedyBlock({ title, result, onViewLogic }) {
   return (
     <div className="remedy">
       <div className="remedy-head">
@@ -96,6 +64,15 @@ function RemedyBlock({ title, result }) {
         </p>
       )}
       <Reasons result={result} />
+      {onViewLogic && (
+        <button
+          type="button"
+          className="eligibility-chip decision-logic-trigger"
+          onClick={onViewLogic}
+        >
+          View decision logic
+        </button>
+      )}
     </div>
   )
 }
@@ -221,7 +198,7 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
   )
 }
 
-function ChargeCard({ entry, onResolved, disabled, readOnly }) {
+function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
   const scenarios = entry.scenarios
   return (
     <div className="charge-card">
@@ -263,26 +240,86 @@ function ChargeCard({ entry, onResolved, disabled, readOnly }) {
           <div className="scenario-grid">
             <div className="scenario">
               <h4 className="scenario-title">If grouped as one conviction</h4>
-              <RemedyBlock title="Sealing" result={scenarios.clumped.seal} />
+              <RemedyBlock
+                title="Sealing"
+                result={scenarios.clumped.seal}
+                onViewLogic={() =>
+                  onViewLogic({
+                    entry,
+                    remedyKey: 'seal',
+                    result: scenarios.clumped.seal,
+                    scenarioTitle: 'If grouped as one conviction',
+                  })
+                }
+              />
               <RemedyBlock
                 title="Expungement"
                 result={scenarios.clumped.expunge}
+                onViewLogic={() =>
+                  onViewLogic({
+                    entry,
+                    remedyKey: 'expunge',
+                    result: scenarios.clumped.expunge,
+                    scenarioTitle: 'If grouped as one conviction',
+                  })
+                }
               />
             </div>
             <div className="scenario">
               <h4 className="scenario-title">If counted separately</h4>
-              <RemedyBlock title="Sealing" result={scenarios.not_clumped.seal} />
+              <RemedyBlock
+                title="Sealing"
+                result={scenarios.not_clumped.seal}
+                onViewLogic={() =>
+                  onViewLogic({
+                    entry,
+                    remedyKey: 'seal',
+                    result: scenarios.not_clumped.seal,
+                    scenarioTitle: 'If counted separately',
+                  })
+                }
+              />
               <RemedyBlock
                 title="Expungement"
                 result={scenarios.not_clumped.expunge}
+                onViewLogic={() =>
+                  onViewLogic({
+                    entry,
+                    remedyKey: 'expunge',
+                    result: scenarios.not_clumped.expunge,
+                    scenarioTitle: 'If counted separately',
+                  })
+                }
               />
             </div>
           </div>
         </>
       ) : (
         <div className="remedy-grid">
-          <RemedyBlock title="Sealing" result={entry.default.seal} />
-          <RemedyBlock title="Expungement" result={entry.default.expunge} />
+          <RemedyBlock
+            title="Sealing"
+            result={entry.default.seal}
+            onViewLogic={() =>
+              onViewLogic({
+                entry,
+                remedyKey: 'seal',
+                result: entry.default.seal,
+                scenarioTitle: null,
+              })
+            }
+          />
+          <RemedyBlock
+            title="Expungement"
+            result={entry.default.expunge}
+            onViewLogic={() =>
+              onViewLogic({
+                entry,
+                remedyKey: 'expunge',
+                result: entry.default.expunge,
+                scenarioTitle: null,
+              })
+            }
+          />
         </div>
       )}
 
@@ -303,6 +340,8 @@ export default function EligibilityPanel({
   busy = false,
   readOnly = false,
 }) {
+  const [decisionView, setDecisionView] = useState(null)
+
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
   // own, and a broken assessment is not worth losing them for.
@@ -376,9 +415,19 @@ export default function EligibilityPanel({
             onResolved={readOnly ? () => {} : onRefresh}
             disabled={busy || readOnly}
             readOnly={readOnly}
+            onViewLogic={setDecisionView}
           />
         ))
       )}
+
+      <DecisionLogicModal
+        open={Boolean(decisionView)}
+        onClose={() => setDecisionView(null)}
+        entry={decisionView?.entry}
+        remedyKey={decisionView?.remedyKey}
+        result={decisionView?.result}
+        scenarioTitle={decisionView?.scenarioTitle}
+      />
     </section>
   )
 }

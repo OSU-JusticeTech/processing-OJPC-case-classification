@@ -1,0 +1,164 @@
+.dashboard-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.dashboard-page .dashboard-header h1 {
+  margin: 0;
+}
+
+.card.dashboard-list {
+  padding: 8px 16px;
+}
+
+.dashboard-empty p {
+  color: var(--color-text-muted);
+}
+
+.dashboard-cases {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dashboard-case {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.dashboard-case:last-child {
+  border-bottom: 0;
+}
+
+.dashboard-case-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 12px 8px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dashboard-case-open:hover {
+  background: var(--color-surface-subtle);
+}
+
+.dashboard-case-open[aria-current='true'] .dashboard-case-name {
+  color: var(--color-navy);
+}
+
+.dashboard-case-name {
+  font-weight: 600;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-case-file {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.dashboard-case-remove {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--color-error);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.dashboard-error {
+  margin: 0 0 16px;
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--color-error-bg);
+  color: var(--color-error);
+}
+
+.dashboard-case-remove svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.dashboard-case--confirm {
+  flex-wrap: wrap;
+  padding: 12px 8px;
+  background: var(--color-error-bg);
+}
+
+.dashboard-confirm-text {
+  flex: 1;
+  min-width: 200px;
+  margin: 0;
+  color: var(--color-text);
+}
+
+.dashboard-confirm-cancel,
+.dashboard-confirm-remove {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.dashboard-confirm-cancel {
+  border: 1px solid var(--color-border);
+  background: var(--color-white);
+  color: var(--color-text);
+}
+
+.dashboard-confirm-remove {
+  border: 1px solid var(--color-error);
+  background: var(--color-error);
+  color: var(--color-white);
+}
+
+.dashboard-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: var(--color-surface-selected);
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.dashboard-status--done {
+  background: var(--color-success-bg);
+  color: var(--color-success);
+}
+
+.dashboard-status svg {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}

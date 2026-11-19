@@ -1,5 +1,5 @@
 import { authorizedFetch } from './auth.js'
-import { cleanLines } from '../pages/client-info/clientInfo.js'
+import { cleanLines, formatFutureAddress } from '../pages/client-info/clientInfo.js'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 
@@ -12,9 +12,13 @@ function trimFields(fields) {
 export async function generatePdf(courtForm, client, form) {
   // Match the values validated and displayed on Client Info / Review & Edit.
   // Textareas retain empty lines while editing; those are not questionnaire answers.
+  const { futureAddress, ...address } = client.address
   const reviewedClient = {
     ...trimFields(client),
-    address: trimFields(client.address),
+    address: {
+      ...trimFields(address),
+      futureAddressNote: formatFutureAddress({ ...address, futureAddress }),
+    },
     employment: trimFields(client.employment),
     aliases: cleanLines(client.aliases),
     residentialHistory: cleanLines(client.residentialHistory),

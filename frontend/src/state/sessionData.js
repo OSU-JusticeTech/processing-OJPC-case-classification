@@ -19,8 +19,15 @@ export function revokeSessionObjectUrl(url) {
   objectUrls.delete(url)
 }
 
+export function clearLegacyWorkflows() {
+  // Earlier versions persisted client applications in this tab.
+  try { window.sessionStorage.removeItem('ojpc.submission.sessions') }
+  catch { /* A browser that blocks storage must still be able to sign out. */ }
+}
+
 export function clearSessionData() {
   version += 1
   objectUrls.forEach((url) => URL.revokeObjectURL(url))
   objectUrls.clear()
+  clearLegacyWorkflows()
 }
