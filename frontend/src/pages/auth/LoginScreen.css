@@ -134,3 +134,27 @@
   color: #9ca3af;
   line-height: 1.5;
 }
+
+.local-development-banner {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: #fff1b8;
+  color: #573b00;
+  border-bottom: 2px solid #ab7500;
+  padding: 0.6rem 1rem;
+  text-align: center;
+  font-weight: 700;
+}
+
+.verified-identity {
+  margin: 1rem 0;
+  padding: 0.75rem;
+  background: #f2f4f8;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.verified-identity dd {
+  margin: 0.25rem 0 0.75rem;
+}

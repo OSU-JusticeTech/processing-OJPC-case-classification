@@ -21,8 +21,8 @@ export default function AppNav({ onApplicationClick }) {
   }, [pathname])
 
   function handleSignOut() {
+    navigate('/login', { replace: true })
     logout()
-    navigate('/login')
   }
 
   return (

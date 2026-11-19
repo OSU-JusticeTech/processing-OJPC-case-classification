@@ -1,3 +1,4 @@
+import { authorizedFetch } from './auth.js'
 import { mockUploadResponse } from './mocks/uploadMock.js'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
@@ -23,7 +24,7 @@ async function postSpreadsheet(file) {
   const body = new FormData()
   body.append('file', file)
 
-  const response = await fetch(`${API_URL}/api/upload`, {
+  const response = await authorizedFetch('submission', `${API_URL}/api/upload`, {
     method: 'POST',
     body,
   })

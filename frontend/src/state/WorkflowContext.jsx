@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-
-export const WORKFLOW_STORAGE_KEY = 'ojpc.submission.sessions'
+import { clearLegacyWorkflows, sessionVersion } from './sessionData.js'
 
 const WorkflowContext = createContext(null)
 
@@ -19,11 +18,7 @@ function createSessionId() {
     ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
 }
 
-function createEmptyState() {
-  return { sessions: [], activeSessionId: null }
-}
-
-function loadState(initialWorkflow) {
+function createSessionState(initialWorkflow) {
   if (initialWorkflow) {
     const id = createSessionId()
     return {
@@ -32,48 +27,22 @@ function loadState(initialWorkflow) {
     }
   }
 
-  try {
-    const serialized = window.sessionStorage.getItem(WORKFLOW_STORAGE_KEY)
-    if (!serialized) return createEmptyState()
-    const saved = JSON.parse(serialized)
-    if (!Array.isArray(saved.sessions)
-        || (saved.activeSessionId !== null
-          && !saved.sessions.some((session) => session.id === saved.activeSessionId))) {
-      throw new Error('Saved client sessions have an invalid format.')
-    }
-    return saved
-  } catch (error) {
-    return { ...createEmptyState(), storageError: error.message || 'Could not restore saved client sessions.' }
-  }
+  return { sessions: [], activeSessionId: null }
 }
 
 export function WorkflowProvider({ children, initialWorkflow }) {
-  const [state, setState] = useState(() => loadState(initialWorkflow))
+  const [state, setState] = useState(() => createSessionState(initialWorkflow))
+  const [version] = useState(sessionVersion)
   const stateRef = useRef(state)
+  useEffect(clearLegacyWorkflows, [])
 
   function updateState(update) {
+    if (version !== sessionVersion()) return
     const current = stateRef.current
     const next = typeof update === 'function' ? update(current) : update
     stateRef.current = next
     setState(next)
   }
-
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify({
-        sessions: state.sessions,
-        activeSessionId: state.activeSessionId,
-      }))
-      if (state.storageError) {
-        updateState((current) => ({ ...current, storageError: null }))
-      }
-    } catch (error) {
-      updateState((current) => ({
-        ...current,
-        storageError: error.message || 'Could not save client sessions in this tab.',
-      }))
-    }
-  }, [state.sessions, state.activeSessionId])
 
   const activeSession = state.sessions.find((session) => session.id === state.activeSessionId)
   const workflow = activeSession?.workflow ?? createInitialWorkflow()
@@ -158,7 +127,6 @@ export function WorkflowProvider({ children, initialWorkflow }) {
     setWorkflow,
     sessions: state.sessions,
     activeSessionId: state.activeSessionId,
-    storageError: state.storageError,
     createSession,
     updateSession,
     isActiveSession,

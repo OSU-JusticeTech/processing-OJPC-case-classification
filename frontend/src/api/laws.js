@@ -1,10 +1,11 @@
+import { authorizedFetch } from './auth.js'
 import { readError } from './processing.js'
 
 const API_URL = import.meta.env.VITE_API_URL ?? ''
 const BASE = `${API_URL}/api/processing/rulesets`
 
 async function send(url, { method = 'GET', body } = {}) {
-  const response = await fetch(url, {
+  const response = await authorizedFetch('processing', url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -117,6 +118,8 @@ export async function setWaitingPeriod(version, { remedy, level, months, measure
   })
 }
 
-export function seedFileUrl(version) {
-  return `${BASE}/${encodeURIComponent(version)}/export`
+export async function downloadSeedFile(version) {
+  const response = await authorizedFetch('processing', `${BASE}/${encodeURIComponent(version)}/export`)
+  if (!response.ok) throw new Error(await readError(response))
+  return response.blob()
 }

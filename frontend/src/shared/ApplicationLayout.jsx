@@ -54,6 +54,7 @@ export default function ApplicationLayout() {
             Dashboard
           </NavLink>
           <p className="application-sidebar-name">{applicationName}</p>
+          <p className="application-sidebar-hint">Refreshing or closing this tab, signing out, or letting your session expire clears all applications in this tab.</p>
           {STEPS.map((step) => (step.needsCases && !hasCases ? (
             <span key={step.to} className="is-disabled" aria-disabled="true" aria-describedby="application-steps-hint">
               {step.label}
