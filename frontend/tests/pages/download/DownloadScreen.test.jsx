@@ -109,10 +109,19 @@ async function zipContents(blob) {
   return contents
 }
 
+const UNDERSTAND = /I understand that this feature prepares draft forms/
+
+// Clicks Sign, then confirms the disclaimer popup
+async function confirmDisclaimer() {
+  await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+  const dialog = screen.getByRole('dialog', { name: 'Disclaimer' })
+  await userEvent.click(within(dialog).getByRole('checkbox', { name: UNDERSTAND }))
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Confirm and sign' }))
+}
+
 async function sign(name = 'Jessica R.') {
   await userEvent.type(screen.getByLabelText('Reviewer name'), name)
-  await userEvent.click(screen.getByRole('checkbox'))
-  await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+  await confirmDisclaimer()
 }
 
 describe('DownloadScreen', () => {
@@ -385,17 +394,79 @@ describe('DownloadScreen', () => {
       expect(screen.getByLabelText('Date')).toHaveValue(todayValue())
     })
 
-    it('can only sign with a name, a date and the acknowledgement checked', async () => {
+    it('can only click Sign with a name and a date', async () => {
       renderScreen()
       const signButton = screen.getByRole('button', { name: 'Sign' })
 
       expect(signButton).toBeDisabled()
       await userEvent.type(screen.getByLabelText('Reviewer name'), 'Jessica R.')
-      expect(signButton).toBeDisabled()
-      await userEvent.click(screen.getByRole('checkbox', { name: /I have reviewed these applications/ }))
       expect(signButton).toBeEnabled()
       await userEvent.clear(screen.getByLabelText('Date'))
       expect(signButton).toBeDisabled()
+    })
+
+    it('shows the review statement on the page without a checkbox', () => {
+      renderScreen()
+
+      expect(screen.getByText(/By signing, I confirm I have reviewed these applications/)).toBeInTheDocument()
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument()
+    })
+
+    describe('disclaimer', () => {
+      it('opens the disclaimer on Sign without signing yet', async () => {
+        renderScreen()
+        await userEvent.type(screen.getByLabelText('Reviewer name'), 'Jessica R.')
+
+        await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+
+        const dialog = screen.getByRole('dialog', { name: 'Disclaimer' })
+        expect(dialog).toHaveTextContent('All completed forms require independent attorney review before filing.')
+        expect(dialog).toHaveTextContent('Reviewing attorneys must verify material information')
+        downloadButtons().forEach((button) => expect(button).toBeDisabled())
+      })
+
+      it('only allows Confirm and sign once the statement is checked, then signs', async () => {
+        renderScreen()
+        await userEvent.type(screen.getByLabelText('Reviewer name'), 'Jessica R.')
+        await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+        const dialog = screen.getByRole('dialog', { name: 'Disclaimer' })
+        const confirm = within(dialog).getByRole('button', { name: 'Confirm and sign' })
+
+        expect(confirm).toBeDisabled()
+        await userEvent.click(within(dialog).getByRole('checkbox', { name: UNDERSTAND }))
+        expect(confirm).toBeEnabled()
+        await userEvent.click(confirm)
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Resign' })).toBeInTheDocument()
+        downloadButtons().forEach((button) => expect(button).toBeEnabled())
+      })
+
+      it.each([
+        ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+        ['Escape', () => userEvent.keyboard('{Escape}')],
+      ])('does not sign on %s', async (_, close) => {
+        renderScreen()
+        await userEvent.type(screen.getByLabelText('Reviewer name'), 'Jessica R.')
+        await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+        await userEvent.click(screen.getByRole('checkbox', { name: UNDERSTAND }))
+
+        await close()
+
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+        expect(screen.getByLabelText('Reviewer name')).toHaveValue('Jessica R.')
+        downloadButtons().forEach((button) => expect(button).toBeDisabled())
+      })
+
+      it('asks again after Resign, starting unchecked', async () => {
+        renderScreen()
+        await sign()
+
+        await userEvent.click(screen.getByRole('button', { name: 'Resign' }))
+        await userEvent.click(screen.getByRole('button', { name: 'Sign' }))
+
+        expect(screen.getByRole('checkbox', { name: UNDERSTAND })).not.toBeChecked()
+      })
     })
 
     it('keeps downloads disabled until signed', async () => {
@@ -467,19 +538,17 @@ describe('DownloadScreen', () => {
       expect(screen.getByText('Jessica R.')).toBeInTheDocument()
       const [year, month, day] = todayValue().split('-')
       expect(screen.getByText(`${month}/${day}/${year}`)).toBeInTheDocument()
-      expect(screen.getByRole('checkbox')).toBeChecked()
-      expect(screen.getByRole('checkbox')).toBeDisabled()
+      expect(screen.queryByRole('button', { name: 'Sign' })).not.toBeInTheDocument()
     })
 
-    it('can resign, which needs the acknowledgement again and disables downloads', async () => {
+    it('can resign, which disables downloads until signed again', async () => {
       renderScreen()
       await sign()
 
       await userEvent.click(screen.getByRole('button', { name: 'Resign' }))
 
       expect(screen.getByLabelText('Reviewer name')).toHaveValue('Jessica R.')
-      expect(screen.getByRole('checkbox')).not.toBeChecked()
-      expect(screen.getByRole('button', { name: 'Sign' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Sign' })).toBeEnabled()
       downloadButtons().forEach((button) => expect(button).toBeDisabled())
     })
   })
@@ -506,7 +575,7 @@ describe('DownloadScreen', () => {
 
       expect(screen.getByLabelText('Reviewer name')).toHaveValue('Jessica R.')
       expect(screen.getByLabelText('Date')).toHaveValue(todayValue())
-      expect(screen.getByRole('checkbox')).not.toBeChecked()
+      expect(screen.getByRole('button', { name: 'Sign' })).toBeInTheDocument()
       downloadButtons().forEach((button) => expect(button).toBeDisabled())
     })
   })

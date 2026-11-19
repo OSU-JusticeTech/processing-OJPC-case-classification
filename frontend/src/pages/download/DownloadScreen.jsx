@@ -7,6 +7,7 @@ import { municipalFormFromCase } from '../applications/MunicipalForm.jsx'
 import { formatDate } from '../upload/ExtractedInfo.jsx'
 import { generatePdf } from '../../api/forms.js'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import DisclaimerDialog from './DisclaimerDialog.jsx'
 import './DownloadScreen.css'
 
 // Today as YYYY-MM-DD in local time, for the date input
@@ -61,10 +62,10 @@ export default function DownloadScreen() {
   const { workflow, setWorkflow } = useWorkflow()
   const { client, cases } = workflow
   const forms = workflow.forms ?? {}
-  const [attorneyName, setAttorneyName] = useState(workflow.signature?.attorneyName ?? '')
+  const [reviewerName, setReviewerName] = useState(workflow.signature?.reviewerName ?? '')
   const [signedDate, setSignedDate] = useState(workflow.signature?.signedDate ?? today())
   const [confirmed, setConfirmed] = useState(false)
-  const [acknowledged, setAcknowledged] = useState(false)
+  const [showDisclaimer, setShowDisclaimer] = useState(false)
   const [downloadingId, setDownloadingId] = useState(null)
   const [downloadErrors, setDownloadErrors] = useState([])
   const downloadInProgress = useRef(false)
@@ -77,7 +78,7 @@ export default function DownloadScreen() {
   const courts = COURTS.filter(
     (court) => FORM_TITLES[court.courtForm] && cases.some((c) => c.courtForm === court.courtForm),
   )
-  const filled = attorneyName.trim() !== '' && signedDate !== ''
+  const filled = reviewerName.trim() !== '' && signedDate !== ''
 
   // Pass the data back so Review & Edit keeps the edits. The forms can change there, so
   // only the name and date are kept and the reviewer signs again on returning.
@@ -93,19 +94,19 @@ export default function DownloadScreen() {
 
   // signedOff marks the application Done on the Dashboard
   function saveSignature(patch = {}) {
-    const signature = { attorneyName, signedDate, signedOff: confirmed, ...patch }
+    const signature = { reviewerName, signedDate, signedOff: confirmed, ...patch }
     setWorkflow((current) => ({ ...current, signature }))
-    if (patch.attorneyName !== undefined) setAttorneyName(patch.attorneyName)
+    if (patch.reviewerName !== undefined) setReviewerName(patch.reviewerName)
     if (patch.signedDate !== undefined) setSignedDate(patch.signedDate)
   }
 
-  // Signing again needs the acknowledgement again
+  // Signing again shows the disclaimer popup again
   function resign() {
     setConfirmed(false)
-    setAcknowledged(false)
     saveSignature({ signedOff: false })
   }
 
+  // Called from the disclaimer popup once the reviewer confirms it
   function sign() {
     setConfirmed(true)
     saveSignature({ signedOff: true })
@@ -156,7 +157,7 @@ export default function DownloadScreen() {
     })
   }
 
-  // One ZIP of every case's PDF, a folder per court; browsers block or drop many separate downloads in a row
+  // One ZIP of every case's PDF, a folder per court - browsers block or drop many separate downloads in a row
   function downloadAll(selectedCases) {
     return runDownload(async () => {
       const zip = new JSZip()
@@ -183,11 +184,15 @@ export default function DownloadScreen() {
 
       <section className="card">
         <h2 className="card-title">Sign-off</h2>
+        <p className="sign-off-acknowledge">
+          By signing, I confirm I have reviewed these applications and the information is accurate and
+          complete to the best of my knowledge.
+        </p>
         {confirmed ? (
           <div className="client-info sign-off">
             <div>
               <p className="field-label">Reviewer name</p>
-              <p className="field-value">{attorneyName}</p>
+              <p className="field-value">{reviewerName}</p>
             </div>
             <div>
               <p className="field-label">Date</p>
@@ -198,12 +203,12 @@ export default function DownloadScreen() {
           <div className="client-info sign-off">
             <div>
               <p className="field-label">
-                <label htmlFor="attorney-name">Reviewer name</label>
+                <label htmlFor="reviewer-name">Reviewer name</label>
               </p>
                 <input
-                  id="attorney-name"
-                  value={attorneyName}
-                  onChange={(event) => saveSignature({ attorneyName: event.target.value })}
+                  id="reviewer-name"
+                  value={reviewerName}
+                  onChange={(event) => saveSignature({ reviewerName: event.target.value })}
                 />
             </div>
             <div>
@@ -219,22 +224,6 @@ export default function DownloadScreen() {
             </div>
           </div>
         )}
-        {/*
-          TODO(disclaimer): Before this box can be checked, open a popup with the full disclaimer
-          language (the law student team is providing the text). The reviewer must read it and
-          click Confirm; only then is the box checked. Closing the popup without confirming leaves
-          it unchecked. Unchecking needs no popup.
-        */}
-        <label className="sign-off-acknowledge">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            disabled={confirmed}
-            onChange={(e) => setAcknowledged(e.target.checked)}
-          />
-          By signing, I confirm I have reviewed these applications and the information is accurate and
-          complete to the best of my knowledge.
-        </label>
         <div className="sign-off-actions">
           {confirmed ? (
             <button type="button" className="button-back" onClick={resign}>
@@ -244,8 +233,8 @@ export default function DownloadScreen() {
             <button
               type="button"
               className="button-next"
-              disabled={!filled || !acknowledged}
-              onClick={sign}
+              disabled={!filled}
+              onClick={() => setShowDisclaimer(true)}
             >
               Sign
             </button>
@@ -320,6 +309,15 @@ export default function DownloadScreen() {
         </button>
       </div>
     </main>
+    {showDisclaimer && (
+      <DisclaimerDialog
+        onConfirm={() => {
+          setShowDisclaimer(false)
+          sign()
+        }}
+        onCancel={() => setShowDisclaimer(false)}
+      />
+    )}
     </>
   )
 }
