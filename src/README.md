@@ -18,6 +18,9 @@ Current pieces:
   return the two Excel tables column-for-column. The rules engine tables live in
   `rules_schema.sql` (applied via `apply_rules_schema()`); `migrate.py` handles schema
   upgrades. Initialize with `python -m db` from `src/`.
+  Re-scraping an existing case with staff edits (validation fields, facts, or
+  eligibility overrides) keeps charge IDs and reviewer values; a new snapshot is
+  still stored. Cases without staff edits still replace charges from the scrape.
 - `scraper/` — callable Hamilton County Clerk search (`search_case_by_number`) plus a
   thin CLI demo (`test_clerk.py`). Parsing returns structured results; persistence is
   separate in `db.ingest`.

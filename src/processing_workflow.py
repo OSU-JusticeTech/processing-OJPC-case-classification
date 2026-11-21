@@ -158,6 +158,11 @@ def _charges_for_case(
         """,
         (case_id,),
     )
+    def _tri(value: Any) -> bool | None:
+        if value is None:
+            return None
+        return bool(value)
+
     return [
         {
             "id": int(row["id"]),
@@ -170,17 +175,56 @@ def _charges_for_case(
             "outcome": row["outcome"],
             "sentence": row["sentence"],
             "final_discharge_date": row["final_discharge_date"],
-            "restitution_owed": row["restitution_owed"],
-            "money_owed": row["money_owed"],
-            "eligible": (
-                None
-                if row["eligible"] is None
-                else bool(row["eligible"])
-            ),
+            "restitution_owed": _tri(row["restitution_owed"]),
+            "money_owed": _tri(row["money_owed"]),
+            "eligible": _tri(row["eligible"]),
             "notes": row["notes"],
         }
         for row in charges
     ]
+
+
+def _confirmed_facts_for_case(
+    connection: sqlite3.Connection,
+    *,
+    client_id: int,
+    charge_ids: list[int],
+) -> dict[str, Any]:
+    """Latest staff/scraped facts for the validation form to restore on reopen.
+
+    Shape matches what ValidationStep expects: client-level names, plus a map
+    of charge_id → fact_name → value string.
+    """
+    empty: dict[str, Any] = {"client": {}, "charges": {}}
+    if not has_rules_schema(connection):
+        return empty
+
+    charge_set = set(charge_ids)
+    rows = connection.execute(
+        """
+        SELECT charge_id, fact_name, value, status
+        FROM current_facts
+        WHERE client_id = ?
+        """,
+        (client_id,),
+    ).fetchall()
+
+    client_facts: dict[str, str] = {}
+    charge_facts: dict[str, dict[str, str]] = {}
+    for row in rows:
+        if row["status"] == "unknown" and row["value"] is None:
+            continue
+        value = "" if row["value"] is None else str(row["value"])
+        charge_id = row["charge_id"]
+        if charge_id is None:
+            client_facts[row["fact_name"]] = value
+            continue
+        cid = int(charge_id)
+        if cid not in charge_set:
+            continue
+        bucket = charge_facts.setdefault(str(cid), {})
+        bucket[row["fact_name"]] = value
+    return {"client": client_facts, "charges": charge_facts}
 
 
 def _client_dict(connection: sqlite3.Connection, client_id: int) -> dict[str, Any]:
@@ -300,15 +344,14 @@ def case_record_from_row(
     if client["full_name"] in {"", DEMO_CLIENT_NAME} and caption:
         client = {**client, "full_name_hint": caption}
 
-    enriched_charges = []
-    for charge in charges:
-        assessment = assess_charge_eligibility(charge)
-        # Prefer staff-saved eligible when present; otherwise prototype.
-        if charge.get("eligible") is None:
-            charge = {**charge, "eligible": assessment["eligible"]}
-            if not charge.get("notes"):
-                charge = {**charge, "notes": assessment["label"]}
-        enriched_charges.append({**charge, "eligibility": assessment})
+    # Keep prototype assessment under `eligibility` only. Do not copy it into
+    # editable `eligible` / `notes` fields — that made reopened forms look
+    # like staff had saved defaults they never entered.
+    enriched_charges = [
+        {**charge, "eligibility": assess_charge_eligibility(charge)}
+        for charge in charges
+    ]
+    charge_ids = [int(c["id"]) for c in enriched_charges]
 
     return {
         "id": int(case["id"]),
@@ -334,6 +377,11 @@ def case_record_from_row(
         or fields,
         "charges": enriched_charges,
         "charges_applicable": category != "civil",
+        "confirmed_facts": _confirmed_facts_for_case(
+            connection,
+            client_id=int(case["client_id"]),
+            charge_ids=charge_ids,
+        ),
     }
 
 

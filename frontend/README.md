@@ -66,7 +66,7 @@ successful Submission API authorization check; mock mode never bypasses access c
 | `/auth/callback` | `pages/auth/` | Public MSAL redirect callback; hidden iframe renewal uses the MSAL bridge |
 | `/access-restricted` | `pages/auth/` | Public explanation and sign-out for an unsupported organization or missing API permission |
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
-| `/stored` | `pages/stored/` | Stored cases from the Processing DB |
+| `/stored` | `pages/stored/` | Stored cases from the Processing DB (lookup restores saved edits, facts, overrides) |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
 | `/dashboard` | `pages/dashboard/` | Submission authorization required. Start, switch, resume, or remove applications in this tab. |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
