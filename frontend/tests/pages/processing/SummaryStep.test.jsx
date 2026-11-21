@@ -5,6 +5,13 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
   authorizedFetch: (_service, ...args) => fetch(...args),
 }))
 
+vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({
+    mode: 'entra',
+    user: { permissions: ['eligibility:override'] },
+  }),
+}))
+
 import { render, screen } from '@testing-library/react'
 import SummaryStep from '../../../src/pages/processing/SummaryStep.jsx'
 

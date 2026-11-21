@@ -137,6 +137,8 @@ def profile_user(profile: str) -> dict[str, Any]:
     permissions = [
         "processing:read", "processing:write", "rules:read",
         "submission:upload", "submission:pdf",
+        # Both synthetic profiles may record attorney overrides locally.
+        "eligibility:override",
     ]
     if profile == "osu-developer":
         permissions.append("rules:write")

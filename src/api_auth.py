@@ -282,6 +282,17 @@ class EntraAuthenticationMiddleware(BaseHTTPMiddleware):
                         and "rules:write" not in request.state.principal["permissions"]
                     ):
                         raise AccessDenied(403, "Access restricted. Only the synthetic OSU developer may edit local rules.")
+                    if (
+                        request.url.path.startswith("/api/processing/eligibility/overrides")
+                        and request.method not in ("GET", "HEAD")
+                        and "eligibility:override"
+                        not in request.state.principal.get("permissions", [])
+                    ):
+                        raise AccessDenied(
+                            403,
+                            "Access restricted. Recording an eligibility override "
+                            "requires the eligibility:override permission.",
+                        )
             else:
                 if request.method == "GET" and request.url.path == "/api/processing/auth/identity":
                     request.state.principal = await run_in_threadpool(

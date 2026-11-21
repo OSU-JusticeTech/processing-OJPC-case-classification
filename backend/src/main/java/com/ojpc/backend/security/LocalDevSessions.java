@@ -43,9 +43,15 @@ public final class LocalDevSessions implements OpaqueTokenIntrospector {
                 "oid", osu ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
                 "name", osu ? "Synthetic OSU Developer" : "Synthetic OJPC Staff",
                 "email", profile + "@example.invalid", "roles", List.of(profile),
+                // Mirror Processing permissions used by the SPA intersection in
+                // frontend/src/api/devAuth.js (e.g. eligibility:override, rules:write).
                 "permissions", osu
-                        ? List.of("processing:read", "processing:write", "rules:read", "rules:write", "submission:upload", "submission:pdf")
-                        : List.of("processing:read", "processing:write", "rules:read", "submission:upload", "submission:pdf"));
+                        ? List.of(
+                                "processing:read", "processing:write", "rules:read", "rules:write",
+                                "eligibility:override", "submission:upload", "submission:pdf")
+                        : List.of(
+                                "processing:read", "processing:write", "rules:read",
+                                "eligibility:override", "submission:upload", "submission:pdf"));
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

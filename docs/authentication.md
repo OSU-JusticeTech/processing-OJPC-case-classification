@@ -51,11 +51,17 @@ Mode**. After both APIs confirm local mode, the button signs you in as
    **Next**. Submission parses two fictional cases and opens Client Info.
 3. In **Law Rules**, choose **Start a draft from this**, create a draft, and edit
    it. Published rules stay read-only.
+4. In **Stored**, open a case, then **View decision logic** on a remedy. Synthetic
+   developer profiles include `eligibility:override`, so you can save or clear a
+   manual eligibility outcome with an explanation. The automatic engine result
+   stays stored and visible beside the override.
 
 Each API checks the local proxy and issues its own 15-minute session. Signing
 out or reloading returns you to Developer Login. Restarting the sandbox resets
-the synthetic cases, drafts, and workbook signatures. Real Microsoft users sign
-in through Entra and each API checks their access independently.
+the synthetic cases, drafts, and workbook signatures (including any overrides in
+the in-memory DB). Real Microsoft users sign in through Entra and each API checks
+their access independently. Until a dedicated lawyer role exists, any authorized
+Processing Entra user may call the override endpoints.
 
 **Switch back to Microsoft.** Stop the entire launcher with Ctrl+C, then from
 `frontend/` run:

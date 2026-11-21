@@ -193,3 +193,41 @@ CREATE TABLE evaluation_results (
 ) STRICT;
 
 CREATE INDEX idx_facts_lookup ON facts(client_id, charge_id, fact_name, recorded_at);
+
+------------------------------------------------------------
+-- 5. LAWYER ELIGIBILITY OVERRIDES (append-only)
+--
+-- A manual attorney outcome for one charge+remedy+scenario. The engine result
+-- is never deleted: each set/clear is a new row, and the latest row wins.
+-- input_sha256_at_override lets the UI flag when case facts changed after the
+-- override was recorded so a stale manual outcome is not presented as current.
+------------------------------------------------------------
+
+CREATE TABLE eligibility_overrides (
+    id                      INTEGER PRIMARY KEY,
+    charge_id               INTEGER NOT NULL REFERENCES charges(id),
+    remedy                  TEXT NOT NULL CHECK (remedy IN ('seal', 'expunge')),
+    scenario                TEXT NOT NULL DEFAULT 'default'
+                            CHECK (scenario IN ('default', 'clumped', 'not_clumped')),
+    action                  TEXT NOT NULL CHECK (action IN ('set', 'clear')),
+    overridden_outcome      TEXT CHECK (
+                                overridden_outcome IS NULL
+                                OR overridden_outcome IN (
+                                    'likely_eligible',
+                                    'likely_ineligible',
+                                    'needs_review'
+                                )
+                            ),
+    reason                  TEXT NOT NULL,
+    overridden_by           TEXT NOT NULL,
+    recorded_at             TEXT NOT NULL DEFAULT (datetime('now')),
+    engine_outcome          TEXT NOT NULL CHECK (engine_outcome IN (
+                                'likely_eligible',
+                                'likely_ineligible',
+                                'needs_review'
+                            )),
+    input_sha256_at_override TEXT
+) STRICT;
+
+CREATE INDEX idx_eligibility_overrides_lookup
+    ON eligibility_overrides(charge_id, remedy, scenario, recorded_at);

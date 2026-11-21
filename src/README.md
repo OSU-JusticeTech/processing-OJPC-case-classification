@@ -23,8 +23,13 @@ Current pieces:
   separate in `db.ingest`.
 - `eligibility/` — the eligibility engine. `rules.py` evaluates sealing/expungement under
   R.C. 2953.32 et seq. with cited reasoning; `loader.py` loads a versioned ruleset from the
-  DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `seed/` holds the
+  DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `overrides.py`
+  stores lawyer manual outcomes (append-only, engine result preserved); `seed/` holds the
   committed ruleset JSON. See `docs/changing-the-law.md`.
+- Lawyer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`
+  and `.../overrides/clear`. Dev mode requires `eligibility:override`; Entra mode allows any
+  authorized Processing user until a dedicated lawyer role exists. Stale when case inputs or
+  the automatic outcome change after the override was saved.
 - `Decision_Logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec the
   eligibility engine is checked against (the Python helpers here are the original prototype).
 - `processing_workflow.py` — shared search/store/view helpers used by the CLI and API

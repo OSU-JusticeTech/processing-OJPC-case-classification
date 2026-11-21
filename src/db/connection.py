@@ -51,6 +51,7 @@ EXPECTED_RULES_TABLES = (
     "clump_members",
     "evaluations",
     "evaluation_results",
+    "eligibility_overrides",
 )
 
 EXPECTED_RULES_VIEWS = ("current_facts",)

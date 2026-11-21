@@ -5,6 +5,13 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
   authorizedFetch: (_service, ...args) => fetch(...args),
 }))
 
+vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({
+    mode: 'entra',
+    user: { permissions: ['eligibility:override'] },
+  }),
+}))
+
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EligibilityPanel from '../../../src/pages/processing/EligibilityPanel.jsx'

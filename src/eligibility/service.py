@@ -19,6 +19,7 @@ from db.connection import apply_rules_schema, has_rules_schema
 
 from .inputs import EligibilityInputs
 from .loader import load_charge_inputs, load_waiting_periods
+from .overrides import attach_overrides_to_payload
 from .rules import Determination, Outcome, evaluate
 from .seed import map_charges_to_offenses, seed_ruleset
 
@@ -373,7 +374,7 @@ def evaluate_client(
         for remedy in ("seal", "expunge"):
             counts[entry["default"][remedy]["outcome"]] += 1
 
-    return {
+    payload = {
         "client_id": client_id,
         "as_of_date": as_of.isoformat(),
         "engine_version": ENGINE_VERSION,
@@ -395,6 +396,7 @@ def evaluate_client(
         "charges": charges,
         "summary": counts,
     }
+    return attach_overrides_to_payload(connection, payload)
 
 
 def _persist(

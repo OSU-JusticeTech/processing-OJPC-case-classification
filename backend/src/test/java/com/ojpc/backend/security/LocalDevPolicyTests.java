@@ -90,7 +90,9 @@ class LocalDevPolicyTests {
         var login = first.login("osu-developer");
         assertEquals(epoch.get() + 900, login.expires_at());
         assertTrue(((java.util.List<?>) login.user().get("permissions")).contains("rules:write"));
+        assertTrue(((java.util.List<?>) login.user().get("permissions")).contains("eligibility:override"));
         assertFalse(((java.util.List<?>) first.login("ojpc-staff").user().get("permissions")).contains("rules:write"));
+        assertTrue(((java.util.List<?>) first.login("ojpc-staff").user().get("permissions")).contains("eligibility:override"));
         assertThrows(BadOpaqueTokenException.class, () -> second.introspect(login.access_token()));
         assertNotNull(first.introspect(login.access_token()));
         epoch.addAndGet(900);
