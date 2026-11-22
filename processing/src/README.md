@@ -32,9 +32,23 @@ Current pieces:
   `signed_by` on a validation. Gate them once there is real sign-in.
 - `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec.
   `eligibility/rules.py` mirrors it 1:1 on predicate names and `service.py` records its path
-  on every result, but **the correspondence is maintained and reviewed by hand** — the spec is
-  not compiled or executed, and nothing diffs the two automatically. Treat it as the statement
-  of what the rules are supposed to say, not as a second implementation that agrees.
+  on every result. What is and is not checked:
+  - **Checked, and gates merges:** `tests/decision_logic/test_catala_spec.py` — every declared
+    value is defined, every identifier resolves, and every reviewer fact the API accepts is
+    modelled in the spec. That last one exists because the spec did fall behind once.
+  - **Checked, reporting only:** the `catala-spec` CI job runs `catala typecheck`. See the
+    comment on that job; it is `continue-on-error` until a real run confirms it.
+  - **Not checked:** that the spec and `rules.py` produce the same answer. Nothing runs both.
+    The spec is the statement of what the rules should say, not a second implementation known
+    to agree. To compile it yourself:
+    `docker run --rm -v "$PWD:/w" -w /w catalalang/catala:latest catala typecheck <spec>`
+  - **Not checked by anything mechanical:** whether either one matches Ohio law. That is the
+    golden suite plus the law students plus OJPC.
+
+  Two known mismatches if this spec ever becomes the engine, both recorded in its header
+  notes 7 and 8: its inputs are two-valued so it cannot represent "not answered yet", and its
+  waiting-period lengths are literals where the engine reads them per ruleset from the DB.
+
   `ohio_catala_input_data.py` is the inspection/CSV-export gatherer (one wide DataFrame per
   client); it is not in the request path, which is what `eligibility/loader.py` exists for.
 - `workflow.py` — shared search/store/view helpers used by the CLI and API

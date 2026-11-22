@@ -214,6 +214,47 @@ jobs:
         env:
           PYTHONPATH: processing/src
 
+  # ---------------------------------------------------------------------------
+  # Compile the Catala spec. The spec is the normative statement of the rules,
+  # so it has to at least typecheck; until this job existed nothing ever ran
+  # the Catala compiler over it and it could have drifted into invalid syntax
+  # with no signal. The structural and drift checks in
+  # processing/tests/decision_logic/ run inside unit-tests and do gate merges;
+  # this job is what proves the file is real Catala.
+  #
+  # Not part of the required-check contract above, and the compile step is
+  # continue-on-error until someone confirms the image tag and command against
+  # a real run. It reports, it does not block. Promote it once it is green:
+  # drop continue-on-error, then add it in branch protection.
+  # ---------------------------------------------------------------------------
+  catala-spec:
+    name: Catala spec
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Typecheck the spec
+        id: typecheck
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          spec=processing/src/decision_logic/ohio_record_eligibility.catala_en
+          test -f "$spec" || { echo "::error::$spec is missing"; exit 1; }
+          docker run --rm -v "$PWD:/w" -w /w catalalang/catala:latest \
+            catala typecheck "$spec"
+
+      - name: Report
+        run: |
+          if [ "${{ steps.typecheck.outcome }}" = "success" ]; then
+            echo "Spec typechecks. Safe to make this job required."
+          else
+            echo "::warning::catala typecheck did not succeed. Either the spec"
+            echo "::warning::is invalid or the image/command needs correcting."
+            echo "::warning::This step is informational; see the job comment."
+          fi
+
   backend-tests:
     name: Backend (JUnit)
     runs-on: ubuntu-latest

@@ -23,6 +23,20 @@
 #    pending charges outside Ohio/federal court, rehabilitation factors,
 #    public-interest clumping standard, pre-2023 orders, CQEs) are flagged for
 #    review rather than invented as rules.
+# 7. Every input here is two-valued, and "not answered yet" is a real state in
+#    this workflow: most facts come from an attorney reading a file, not from
+#    the docket. A boolean cannot carry it, so an unresolved fact has to be
+#    withheld by the caller rather than passed as false - passing false reads
+#    as "asked and answered no". needs_human_review and explanation_code 7 mark
+#    the places where that distinction changes the result. Modelling unknown
+#    properly would mean replacing these booleans with an explicit enumeration,
+#    which is the main open design question for this file.
+# 8. Waiting-period lengths are literals below (6 month, 1 year, 3 year,
+#    7 year, 11 year, 13 year, 5 year). The application stores them per
+#    ruleset version instead, so the law team can change a period when Ohio
+#    amends one without recompiling. If this module becomes the engine, those
+#    lengths have to become inputs or the two will drift apart on the next
+#    amendment.
 declaration scope OhioRecordEligibility:
   # One record / conviction, not the applicant's whole criminal history.
   # Canonical statute citation, e.g. "2919.25" or "2921.41" (no R.C. prefix).
@@ -76,8 +90,17 @@ declaration scope OhioRecordEligibility:
   # require legal review. These flags are provided rather than inferred.
   input has_two_or_more_felonies_any_degree_after_counting_rules content boolean
 
+  # R.C. 2953.32 governs a conviction. A dismissal, acquittal or no-bill is
+  # sealed under R.C. 2953.33, which this module does not model. The two cases
+  # have to be told apart before any rule below is consulted, or a charge this
+  # statute never reached would be reported as barred by it.
+  input charge_is_conviction content boolean
 
-
+  # The gate the law team put in front of that out-of-scope stop. One act can
+  # carry several counts with different dispositions, and a conviction on a
+  # sibling count puts this charge back inside R.C. 2953.32. Only a settled
+  # "no" lets a non-conviction fall through to R.C. 2953.33.
+  input same_act_produced_other_disposition content boolean
 
 
   # Timing inputs. Each is assessed from this conviction's final discharge,
@@ -115,6 +138,16 @@ declaration scope OhioRecordEligibility:
 
   output explanation_code content integer
 
+  # True when R.C. 2953.33 governs this charge instead of R.C. 2953.32, which
+  # is not the same as the charge being barred. A caller that cannot tell those
+  # apart would report "cannot be sealed" for a dismissal.
+  output governed_by_rc_2953_33 content boolean
+
+  # Note 5 and note 6 say to mark a result for human review rather than
+  # resolving it. Without this output there was nowhere to put that, so the
+  # distinction existed only in the comments.
+  output needs_human_review content boolean
+
   internal felony_degree_excluded content boolean
 
   internal domestic_violence_degree_excluded content boolean
@@ -148,6 +181,10 @@ declaration scope OhioRecordEligibility:
   internal excluded_traffic_chapter content boolean
 
   internal general_applicant_requirements_met content boolean
+
+  internal non_conviction_governed_elsewhere content boolean
+
+  internal non_conviction_needs_review content boolean
 
 scope OhioRecordEligibility:
   # ------------------------------------------------------------
@@ -304,18 +341,48 @@ scope OhioRecordEligibility:
   definition general_applicant_requirements_met equals
     not has_pending_criminal_charges
 
+  # ------------------------------------------------------------
+  # Scope gate: is this charge one R.C. 2953.32 governs at all?
+  # R.C. 2953.32; cf. R.C. 2953.33
+  # ------------------------------------------------------------
+
+  # Unknown is not a third boolean value here, so an unresolved same-act
+  # question is routed to review rather than being guessed in either
+  # direction. See note 7 on what that costs the caller.
+  definition non_conviction_needs_review equals
+    (not charge_is_conviction) and same_act_produced_other_disposition
+
+  definition non_conviction_governed_elsewhere equals
+    (not charge_is_conviction) and (not same_act_produced_other_disposition)
+
+  definition governed_by_rc_2953_33 equals
+    non_conviction_governed_elsewhere
+
+  # R.C. 2953.32(A)(1)(h) with the handout's two third-degree-felony bullets is
+  # the other place note 5 calls for review instead of an answer.
+  definition needs_human_review equals
+    non_conviction_needs_review
+      or (felony_degree = 3
+            and has_two_or_more_felonies_any_degree_after_counting_rules)
+
   # R.C. 2953.32(A)(2)(a) means DV M3/M4 is sealing-only, not expungement.
 
   # R.C. 2953.32(A)(2)(b) means violating a protection order is sealing-only.
   # For these exceptions, the sealing clock still must have elapsed.
+  # charge_is_conviction leads both tests on purpose. A non-conviction gets
+  # possible = false with excluded_by_modeled_rule left false, which is how the
+  # existing codes already distinguish "not yet" (code 3) from "barred"
+  # (code 1). Read explanation_code, or governed_by_rc_2953_33, to tell which.
   definition sealing_possible equals
-    not sealing_excluded_by_modeled_rule
+    charge_is_conviction
+      and not sealing_excluded_by_modeled_rule
       and sealing_waiting_period_elapsed
       and not outstanding_fine_or_fee_that_is_penalty_for_conviction
       and general_applicant_requirements_met
 
   definition expungement_possible equals
-    not expungement_excluded_by_modeled_rule
+    charge_is_conviction
+      and not expungement_excluded_by_modeled_rule
       and expungement_waiting_period_elapsed
       and not outstanding_fine_or_fee_that_is_penalty_for_conviction
       and general_applicant_requirements_met
@@ -324,11 +391,19 @@ scope OhioRecordEligibility:
   # 0 = no modeled bar identified; 1 = common exclusion; 2 = sealing-only
   # category (expungement barred); 3 = waiting period not elapsed;
   # 4 = discharge not established / penalty or cost issue; 5 = applicant-wide
-  # requirement not met;
+  # requirement not met; 6 = not a conviction, R.C. 2953.33 governs and this
+  # module does not model it; 7 = not a conviction, but the same act produced
+  # another disposition, so whether R.C. 2953.32 still reaches this charge is a
+  # legal determination.
   # This is a summary code; use the individual output booleans to diagnose.
 
+  # 6 and 7 are tested before everything else. The rules below all presuppose a
+  # conviction, so running them on a dismissal would answer a question the
+  # statute never asked.
   definition explanation_code equals
-    if common_statutory_exclusion then 1
+    if non_conviction_needs_review then 7
+    else if non_conviction_governed_elsewhere then 6
+    else if common_statutory_exclusion then 1
     else if sealing_only_exception then 2
     else if not sealing_waiting_period_elapsed
       or not expungement_waiting_period_elapsed then 3
@@ -378,6 +453,11 @@ scope OhioRecordEligibility:
 #
 
 # Out of scope / deliberately not guessed:
+#   - R.C. 2953.33, sealing a non-conviction. charge_is_conviction routes these
+#     out with explanation_code 6 rather than answering under R.C. 2953.32.
+#     2953.33 needs facts this module does not take (dismissal with or without
+#     prejudice, statute-of-limitations expiry, the no-bill report date), so it
+#     is a separate scope, not a branch of this one;
 #   - post-2023 effective-date / transition rules;
 #   - whether pre-2023 "expungement" orders can be followed by a new application;
 #   - certificates of qualification for employment and their interaction;

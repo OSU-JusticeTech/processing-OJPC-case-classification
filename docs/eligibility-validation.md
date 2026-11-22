@@ -12,8 +12,9 @@ has to be settled first.
 
 | Artifact | Role |
 |---|---|
-| `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. Not compiled or executed: the spec is read, the agreement is kept by hand. |
-| `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. Nothing diffs the two automatically, so a change to one is only reflected in the other by someone making it. |
+| `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. Typechecked by the `catala-spec` CI job; never executed. |
+| `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. Nothing runs both and compares answers, so agreement on any given case is still a human claim. |
+| `processing/tests/decision_logic/test_catala_spec.py` | Holds the spec structurally well-formed and in step with the facts the API accepts. Says nothing about whether either matches the statute. |
 | `processing/src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
 | `ORC Ann. 2953.32/.33/.34.Pdf` | The statutory text, current through File 102 of the 136th General Assembly. |
 | `OJPC_Questions_Partially Answered.docx` | OJPC's written answers. Authoritative over the client handout. |
