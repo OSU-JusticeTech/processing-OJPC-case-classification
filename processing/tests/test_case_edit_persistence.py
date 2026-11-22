@@ -2,23 +2,12 @@
 
 from __future__ import annotations
 
-import sys
-from pathlib import Path
-
 import pytest
+from db.ingest import case_has_staff_edits, ingest_case_search
+from eligibility.seed import map_charges_to_offenses
 from fastapi.testclient import TestClient
-
-SRC_DIR = Path(__file__).resolve().parents[1] / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
-
-from db.ingest import case_has_staff_edits, ingest_case_search  # noqa: E402
-from eligibility.seed import map_charges_to_offenses  # noqa: E402
-from processing_workflow import (  # noqa: E402
-    get_cases_from_db,
-    save_validation,
-)
-from scraper.hamilton_clerk import CaseSearchResult, ParsedConviction  # noqa: E402
+from scraper.hamilton_clerk import CaseSearchResult, ParsedConviction
+from workflow import get_cases_from_db, save_validation
 
 
 def _criminal_result(
@@ -67,7 +56,7 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("OJPC_DB_PATH", str(tmp_path / "persist.sqlite"))
     monkeypatch.delenv("OJPC_REQUIRE_PUBLISHED_RULESET", raising=False)
 
-    import api_server
+    from api import server as api_server
 
     with TestClient(api_server.app) as test_client:
         yield test_client
@@ -225,8 +214,8 @@ def test_save_and_reload_validation_and_facts(conn_rules):
     assert saved["charges"][0]["sentence"] == "12 months"
 
 
-def test_api_validate_then_lookup_restores_edits(client, authorized_processing_api):
-    import api_server
+def test_api_validate_then_lookup_restores_edits(client):
+    from api import server as api_server
 
     ingest = ingest_case_search(
         api_server._connection,
