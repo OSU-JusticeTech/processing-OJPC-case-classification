@@ -2,7 +2,6 @@ package com.ojpc.backend.controller;
 
 import com.ojpc.backend.dto.PdfGenerationRequest;
 import com.ojpc.backend.service.PdfGenerationService;
-import com.ojpc.backend.security.LocalDevDataPolicy;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -27,16 +26,13 @@ import java.util.stream.Collectors;
 public class PdfGenerationController {
 
     private final PdfGenerationService service;
-    private final LocalDevDataPolicy dataPolicy;
 
-    public PdfGenerationController(PdfGenerationService service, LocalDevDataPolicy dataPolicy) {
+    public PdfGenerationController(PdfGenerationService service) {
         this.service = service;
-        this.dataPolicy = dataPolicy;
     }
 
     @PostMapping(produces = MediaType.APPLICATION_PDF_VALUE)
     public ResponseEntity<byte[]> generate(@Valid @RequestBody PdfGenerationRequest request) throws IOException {
-        dataPolicy.checkPdf(request);
         var pdf = service.generate(request);
         return ResponseEntity.ok()
                 .contentType(MediaType.APPLICATION_PDF)

@@ -1,5 +1,4 @@
 export default function SearchStep({
-  development = false,
   caseNumber,
   setCaseNumber,
   busy,
@@ -11,9 +10,9 @@ export default function SearchStep({
       <p className="breadcrumb">Dashboard / Case Search</p>
       <h1>Case Search</h1>
       <p className="page-intro">
-        {development ? 'Enter a synthetic case number from SYN-1001 through SYN-1012 to load local test data.' : <>Enter a Hamilton County case number. If the case is already stored it
+        Enter a Hamilton County case number. If the case is already stored it
         will be loaded; otherwise it will be retrieved from the Clerk of Courts,
-        processed, and saved.</>}
+        processed, and saved.
       </p>
 
       <section className="card">
@@ -28,7 +27,7 @@ export default function SearchStep({
               type="text"
               value={caseNumber}
               onChange={(e) => setCaseNumber(e.target.value)}
-              placeholder={development ? 'e.g. SYN-1001' : 'e.g. B 1700608'}
+              placeholder="e.g. B 1700608"
               autoComplete="off"
               disabled={busy}
             />
@@ -38,7 +37,7 @@ export default function SearchStep({
           </div>
         </form>
         <p className="hint">
-          {development ? 'These records are fictional. This local mode does not retrieve live court records.' : 'One search handles both stored cases and new Clerk retrievals.'}
+          One search handles both stored cases and new Clerk retrievals.
         </p>
         {error && (
           <p className="banner banner--error" role="alert">

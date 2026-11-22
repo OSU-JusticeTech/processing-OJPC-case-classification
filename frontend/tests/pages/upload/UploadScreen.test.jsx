@@ -1,22 +1,14 @@
-// These existing workflow tests isolate API response mapping; auth boundaries
-// are exercised with the real transport in tests/authentication.test.jsx.
-vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  authorizedFetch: (_service, ...args) => fetch(...args),
-}))
-
-import { act, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import UploadScreen from '../../../src/pages/upload/UploadScreen.jsx'
 import { WorkflowProvider } from '../../../src/state/WorkflowContext.jsx'
 import { backendCase, backendResponse, mockFetchJson, xlsxFile } from '../../fixtures.js'
-import { devFixture } from '../../devAuthFixtures.js'
 
-function renderScreen(client) {
+function renderScreen() {
   const { container } = render(
-    <AuthProvider client={client}>
+    <AuthProvider>
       <WorkflowProvider>
         <MemoryRouter>
           <UploadScreen />
@@ -112,39 +104,5 @@ describe('UploadScreen', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent(/isn't a supported file/)
     expect(fetchSpy).not.toHaveBeenCalled()
-  })
-
-  it('downloads the signed synthetic spreadsheet through the authenticated Submission session', async () => {
-    const blob = new Blob(['synthetic workbook'])
-    const { client, network } = devFixture({ override: (input) => input === '/api/auth/dev/sample' ? { ok: true, status: 200, blob: async () => blob } : undefined })
-    await client.loginDev('ojpc-staff')
-    renderScreen(client)
-    URL.createObjectURL = vi.fn(() => 'blob:synthetic-sheet')
-    URL.revokeObjectURL = vi.fn()
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    expect(screen.getByText(/Do not upload real client data/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Download synthetic CHS spreadsheet' }))
-    const [, options] = network.mock.calls.find(([input]) => input === '/api/auth/dev/sample')
-    expect(options.headers.get('Authorization')).toBe('Bearer opaque-submission-ojpc-staff')
-    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
-    expect(click).toHaveBeenCalledOnce()
-    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:synthetic-sheet')
-    await act(() => client.logout())
-  })
-
-  it('does not download a synthetic sample that finishes after logout', async () => {
-    let finish
-    const body = new Promise((resolve) => { finish = resolve })
-    const { client } = devFixture({ override: (input) => input === '/api/auth/dev/sample' ? { ok: true, status: 200, blob: () => body } : undefined })
-    await client.loginDev('osu-developer')
-    renderScreen(client)
-    URL.createObjectURL = vi.fn()
-    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
-    await userEvent.click(screen.getByRole('button', { name: 'Download synthetic CHS spreadsheet' }))
-    await act(() => client.logout())
-    finish(new Blob(['synthetic workbook']))
-    expect(await screen.findByRole('alert')).toHaveTextContent('session has ended')
-    expect(URL.createObjectURL).not.toHaveBeenCalled()
-    expect(click).not.toHaveBeenCalled()
   })
 })

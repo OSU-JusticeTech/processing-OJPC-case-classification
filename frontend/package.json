@@ -4,10 +4,6 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "setup:dev": "node ../scripts/setup-local-dev.js",
-    "setup:entra": "node ../scripts/setup-local-dev.js --disable",
-    "dev:local": "node ../scripts/run-local-dev.js",
-    "test:local-dev": "node --test ../scripts/local-dev.test.cjs",
     "dev": "vite",
     "dev:processing-api": "node ../scripts/run-processing-api.js",
     "dev:backend": "node -e \"const { spawn } = require('child_process'); const cmd = process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'; const args = ['spring-boot:run', '-Dspring-boot.run.profiles=dev']; const child = spawn(cmd, args, { cwd: '../backend', stdio: 'inherit', shell: process.platform === 'win32' }); child.on('exit', code => process.exit(code ?? 0));\"",
@@ -21,7 +17,6 @@
     "coverage": "vitest run --coverage"
   },
   "dependencies": {
-    "@azure/msal-browser": "^5.29.0",
     "jszip": "^3.10.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
@@ -33,10 +28,10 @@
     "@testing-library/react": "^16.3.3",
     "@testing-library/user-event": "^14.6.7",
     "@vitejs/plugin-react": "^6.1.2",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@vitest/coverage-v8": "^4.1.11",
     "concurrently": "^9.2.4",
     "jsdom": "^29.1.1",
-    "vite": "^8.3.7",
-    "vitest": "^4.1.12"
+    "vite": "^8.3.2",
+    "vitest": "^4.1.11"
   }
 }

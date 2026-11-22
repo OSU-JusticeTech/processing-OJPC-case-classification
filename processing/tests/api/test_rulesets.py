@@ -10,8 +10,6 @@ from __future__ import annotations
 import json
 
 import pytest
-
-pytestmark = pytest.mark.usefixtures("authorized_processing_api")
 from fastapi.testclient import TestClient
 
 

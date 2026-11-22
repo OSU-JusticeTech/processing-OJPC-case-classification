@@ -1,17 +1,15 @@
-import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useEffect, useMemo, useState } from 'react'
 import {
   createDraft,
   discardDraft,
   fetchRuleset,
   listRulesets,
-  downloadSeedFile,
+  seedFileUrl,
   setOffenseDegree,
   setOffenseFlag,
   setWaitingPeriod,
 } from '../../api/laws.js'
 import AppNav from '../../shared/AppNav.jsx'
-import { useAuth } from '../auth/AuthContext.jsx'
 // Shared page chrome (.card, .case-table, .button-*, .banner, ...) comes from
 // ProcessingScreen.css, same as the Stored page, so this screen matches the
 // rest of the app by construction rather than by restating its rules.
@@ -35,8 +33,6 @@ function matches(offense, query) {
 }
 
 export default function LawRulesScreen() {
-  const { mode, user } = useAuth()
-  const canEdit = mode !== 'dev' || Boolean(user?.permissions?.includes('rules:write'))
   const [vocab, setVocab] = useState(null)
   const [rulesets, setRulesets] = useState([])
   const [version, setVersion] = useState('')
@@ -112,7 +108,7 @@ export default function LawRulesScreen() {
   }
 
   const ruleset = detail?.ruleset
-  const editable = canEdit && Boolean(ruleset?.editable)
+  const editable = Boolean(ruleset?.editable)
   const offenses = detail?.offenses ?? []
   const visible = useMemo(
     () => offenses.filter((offense) => matches(offense, query)),
@@ -142,27 +138,6 @@ export default function LawRulesScreen() {
       )
     } catch (err) {
       setError(err.message || 'Could not start a draft.')
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function handleExport() {
-    const session = sessionVersion()
-    setBusy(true)
-    setError(null)
-    try {
-      const blob = await downloadSeedFile(version)
-      const url = createSessionObjectUrl(blob, session)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `ruleset-${version.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`
-      document.body.append(link)
-      link.click()
-      link.remove()
-      revokeSessionObjectUrl(url)
-    } catch (err) {
-      setError(err.message || 'Could not export the seed file.')
     } finally {
       setBusy(false)
     }
@@ -202,7 +177,6 @@ export default function LawRulesScreen() {
 
         <section className="card">
           <h2 className="card-title">Ruleset</h2>
-          {!canEdit && <p className="hint">This synthetic staff profile has read-only access to Law Rules.</p>}
 
           {loading && <p className="hint">Loading rulesets…</p>}
 
@@ -225,7 +199,7 @@ export default function LawRulesScreen() {
                     </option>
                   ))}
                 </select>
-                {canEdit && <button
+                <button
                   type="button"
                   className="button-secondary"
                   disabled={busy || !version}
@@ -238,17 +212,16 @@ export default function LawRulesScreen() {
                   }
                 >
                   Start a draft from this
-                </button>}
+                </button>
                 {editable && (
                   <>
-                    <button
-                      type="button"
+                    <a
                       className="button-secondary laws-download"
-                      onClick={handleExport}
-                      disabled={busy}
+                      href={seedFileUrl(version)}
+                      download
                     >
                       Export seed file
-                    </button>
+                    </a>
                     <button
                       type="button"
                       className="button-secondary"
