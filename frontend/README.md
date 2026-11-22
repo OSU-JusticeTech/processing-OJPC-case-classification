@@ -20,10 +20,15 @@ visible; the override is saved in SQLite and reloads when the case is reopened.
 Clear the override to return to the automatic result. If facts change after an
 override, the UI marks it stale.
 
-**Overriding is not restricted to lawyers yet.** The permission check this
-shipped with depended on the reverted Microsoft sign-in work, so any user of a
-non-read-only case view can override, and the saved record attributes it to
-`unknown`. Gate it and record the real reviewer before this touches a real case.
+Every override records who made it: the modal sends the signed-in user's email
+as `overridden_by`, and the API rejects a blank one, so the override controls
+are disabled until someone is signed in. The identity comes from the stub login
+and is kept in this tab's `sessionStorage` so a refresh does not lose it.
+
+**It is attribution, not permission.** The name is whatever the client asserts,
+and overriding is not restricted to lawyers — the permission check this shipped
+with depended on the reverted Microsoft sign-in work. Gate it once there is real
+sign-in.
 
 API calls go through the Vite proxy:
 

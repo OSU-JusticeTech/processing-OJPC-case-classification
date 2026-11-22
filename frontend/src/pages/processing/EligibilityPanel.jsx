@@ -434,10 +434,13 @@ export default function EligibilityPanel({
   readOnly = false,
 }) {
   const [decisionView, setDecisionView] = useState(null)
-  const { mode, user } = useAuth()
-  const canOverride =
-    !readOnly &&
-    (mode !== 'dev' || Boolean(user?.permissions?.includes('eligibility:override')))
+  const { user } = useAuth()
+  // Whoever is signed in is who the override is recorded against. There is no
+  // lawyer role to check against yet, so this is attribution, not permission:
+  // it answers "who decided this", which is what a reviewer reading the record
+  // back needs. The modal refuses to save without it.
+  const overriddenBy = (user?.email || '').trim()
+  const canOverride = !readOnly
 
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
@@ -561,6 +564,7 @@ export default function EligibilityPanel({
         scenarioTitle={decisionView?.scenarioTitle}
         scenarioKey={decisionView?.scenarioKey || 'default'}
         allowOverride={canOverride}
+        overriddenBy={overriddenBy}
         onOverrideSaved={handleOverrideSaved}
       />
     </section>

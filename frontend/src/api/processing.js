@@ -118,6 +118,7 @@ export async function saveEligibilityOverride({
   scenario = 'default',
   overriddenOutcome,
   reason,
+  overriddenBy,
 }) {
   const response = await fetch(
     `${API_URL}/api/processing/eligibility/overrides`,
@@ -130,6 +131,7 @@ export async function saveEligibilityOverride({
         scenario,
         overridden_outcome: overriddenOutcome,
         reason,
+        overridden_by: overriddenBy,
       }),
     },
   )
@@ -149,6 +151,7 @@ export async function clearEligibilityOverride({
   remedy,
   scenario = 'default',
   reason = null,
+  overriddenBy,
 }) {
   const response = await fetch(
     `${API_URL}/api/processing/eligibility/overrides/clear`,
@@ -160,6 +163,7 @@ export async function clearEligibilityOverride({
         remedy,
         scenario,
         reason,
+        overridden_by: overriddenBy,
       }),
     },
   )

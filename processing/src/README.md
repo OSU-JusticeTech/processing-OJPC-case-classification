@@ -24,12 +24,12 @@ Current pieces:
   DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `overrides.py`
   stores lawyer manual outcomes (append-only, engine result preserved); `seed/` holds the
   committed ruleset JSON. See `docs/changing-the-law.md`.
-- Lawyer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`
+- Reviewer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`
   and `.../overrides/clear`. Stale when case inputs or the automatic outcome change after the
-  override was saved. **No access control and no real attribution yet:** every override is
-  recorded as `overridden_by = "unknown"`, because the route reads an authenticated principal
-  that only the reverted Microsoft sign-in work supplied. Gate these two routes and record the
-  actual lawyer before this is used on a real case.
+  override was saved. Both routes require `overridden_by` and reject a blank one, so an
+  override always names someone; the UI sends the signed-in user. **That name is asserted by
+  the caller, not verified**, and the routes are not restricted to lawyers — the same as
+  `signed_by` on a validation. Gate them once there is real sign-in.
 - `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec the
   eligibility engine is checked against (the Python helpers here are the original prototype).
 - `workflow.py` — shared search/store/view helpers used by the CLI and API

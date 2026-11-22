@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -204,7 +204,14 @@ class FactRequest(BaseModel):
 
 
 class OverrideRequest(BaseModel):
-    """Manual lawyer outcome for one charge + remedy (+ scenario)."""
+    """Manual reviewer outcome for one charge + remedy (+ scenario).
+
+    `overridden_by` is required and comes from the caller, the same way
+    `signed_by` and `recorded_by` do: there is no authenticated principal to
+    read it from, and an override nobody is named on is not reviewable. It is
+    therefore an assertion by the client, not a verified identity - see the
+    note in ../README.md.
+    """
 
     model_config = ConfigDict(extra="forbid")
 
@@ -215,6 +222,7 @@ class OverrideRequest(BaseModel):
         "likely_eligible", "likely_ineligible", "needs_review"
     ]
     reason: str = Field(..., min_length=3)
+    overridden_by: str = Field(..., min_length=1)
 
 
 class DraftRequest(BaseModel):
@@ -556,19 +564,6 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     )
 
 
-def _actor_label(request: Request) -> str:
-    principal = getattr(request.state, "principal", None) or {}
-    for key in ("name", "email"):
-        value = principal.get(key)
-        if isinstance(value, str) and value.strip():
-            return value.strip()
-    tid = principal.get("tid")
-    oid = principal.get("oid")
-    if tid and oid:
-        return f"{tid}:{oid}"
-    return "unknown"
-
-
 def _engine_outcome_from_payload(
     payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
 ) -> str:
@@ -593,10 +588,8 @@ def _engine_outcome_from_payload(
 
 
 @app.post("/api/processing/eligibility/overrides")
-def save_eligibility_override(
-    body: OverrideRequest, request: Request
-) -> dict[str, Any]:
-    """Save a manual lawyer outcome for one charge/remedy without changing rules."""
+def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
+    """Save a manual reviewer outcome for one charge/remedy without changing rules."""
     connection, _ = _require_db()
     client_id = _client_for_charge(connection, body.charge_id)
 
@@ -625,7 +618,7 @@ def save_eligibility_override(
             scenario=body.scenario,
             overridden_outcome=body.overridden_outcome,
             reason=body.reason,
-            overridden_by=_actor_label(request),
+            overridden_by=body.overridden_by,
             engine_outcome=engine_outcome,
             input_sha256=payload.get("input_sha256"),
         )
@@ -647,12 +640,12 @@ class ClearOverrideRequest(BaseModel):
     remedy: Literal["seal", "expunge"]
     scenario: Literal["default", "clumped", "not_clumped"] = "default"
     reason: str | None = None
+    # Clearing is itself an append-only override row, so it needs an author too.
+    overridden_by: str = Field(..., min_length=1)
 
 
 @app.post("/api/processing/eligibility/overrides/clear")
-def clear_eligibility_override(
-    body: ClearOverrideRequest, request: Request
-) -> dict[str, Any]:
+def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
     """Remove an active override and return to the automatic engine outcome."""
     connection, _ = _require_db()
     client_id = _client_for_charge(connection, body.charge_id)
@@ -681,7 +674,7 @@ def clear_eligibility_override(
             remedy=body.remedy,
             scenario=body.scenario,
             reason=body.reason or "Override removed; return to automatic result.",
-            overridden_by=_actor_label(request),
+            overridden_by=body.overridden_by,
             engine_outcome=engine_outcome,
             input_sha256=payload.get("input_sha256"),
         )

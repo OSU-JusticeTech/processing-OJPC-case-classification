@@ -369,6 +369,60 @@ describe('DecisionLogicModal', () => {
     expect(onClose).toHaveBeenCalled()
   })
 
+  it('will not let an unattributed override be started', async () => {
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        result={baseResult()}
+        remedyKey="seal"
+        scenarioKey="default"
+        allowOverride
+        overriddenBy=""
+      />,
+    )
+    expect(
+      screen.getByRole('button', { name: /override automatic result/i }),
+    ).toBeDisabled()
+    expect(screen.getByText(/sign in before overriding/i)).toBeInTheDocument()
+    expect(saveEligibilityOverride).not.toHaveBeenCalled()
+  })
+
+  it('sends the signed-in reviewer when clearing an override', async () => {
+    const user = userEvent.setup()
+    clearEligibilityOverride.mockResolvedValue({ charges: [] })
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        scenarioKey="default"
+        allowOverride
+        overriddenBy="counsel@ohiojpc.org"
+        result={baseResult({
+          override: {
+            active: true,
+            overridden_outcome: 'likely_ineligible',
+            reason: 'Attorney found an unmodeled bar.',
+            overridden_by: 'counsel@ohiojpc.org',
+            engine_outcome_at_override: 'likely_eligible',
+            stale: false,
+          },
+        })}
+      />,
+    )
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    await user.click(screen.getByRole('button', { name: /remove override/i }))
+    await waitFor(() =>
+      expect(clearEligibilityOverride).toHaveBeenCalledWith(
+        expect.objectContaining({ overriddenBy: 'counsel@ohiojpc.org' }),
+      ),
+    )
+    window.confirm.mockRestore()
+  })
+
   it('saves and displays a lawyer override', async () => {
     const user = userEvent.setup()
     const onOverrideSaved = vi.fn()
@@ -405,6 +459,7 @@ describe('DecisionLogicModal', () => {
         remedyKey="seal"
         scenarioKey="default"
         allowOverride
+        overriddenBy="counsel@ohiojpc.org"
         onOverrideSaved={onOverrideSaved}
       />,
     )
@@ -423,6 +478,7 @@ describe('DecisionLogicModal', () => {
         chargeId: 11,
         remedy: 'seal',
         overriddenOutcome: 'likely_ineligible',
+        overriddenBy: 'counsel@ohiojpc.org',
       }),
     )
 
@@ -434,6 +490,7 @@ describe('DecisionLogicModal', () => {
         remedyKey="seal"
         scenarioKey="default"
         allowOverride
+        overriddenBy="counsel@ohiojpc.org"
         onOverrideSaved={onOverrideSaved}
         result={{
           ...baseResult(),
@@ -465,6 +522,7 @@ describe('DecisionLogicModal', () => {
         result={baseResult()}
         remedyKey="seal"
         allowOverride
+        overriddenBy="counsel@ohiojpc.org"
       />,
     )
     expect(screen.getByText('Automatic')).toBeInTheDocument()
@@ -484,6 +542,7 @@ describe('DecisionLogicModal', () => {
         result={baseResult()}
         remedyKey="seal"
         allowOverride
+        overriddenBy="counsel@ohiojpc.org"
       />,
     )
     await user.click(screen.getByRole('button', { name: /override automatic result/i }))

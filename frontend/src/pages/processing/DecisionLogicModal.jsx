@@ -23,6 +23,12 @@ const OVERRIDE_OUTCOMES = [
   { value: 'needs_review', label: OUTCOME_LABEL.needs_review },
 ]
 
+// An override is a record of a human disagreeing with the engine, so it is
+// worth nothing if it cannot say who. Rather than write a placeholder, refuse
+// the edit and say what is missing.
+const NO_AUTHOR_MESSAGE =
+  'Sign in before overriding: the override is recorded against your account.'
+
 /** Engine evaluation order — matches `_evaluate_remedy` / `evaluate`. */
 const PHASE_ORDER = [
   'scope',
@@ -257,10 +263,12 @@ function OverridePanel({
   result,
   scenarioKey,
   allowOverride,
+  overriddenBy,
   onSaved,
   onDirtyChange,
 }) {
   const override = result.override
+  const author = (overriddenBy || '').trim()
   const [editing, setEditing] = useState(false)
   const [outcome, setOutcome] = useState(
     override?.overridden_outcome || result.outcome || 'needs_review',
@@ -291,6 +299,10 @@ function OverridePanel({
       setError('Enter a short explanation (at least 3 characters) for the override.')
       return
     }
+    if (!author) {
+      setError(NO_AUTHOR_MESSAGE)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -300,6 +312,7 @@ function OverridePanel({
         scenario: scenarioKey,
         overriddenOutcome: outcome,
         reason: cleaned,
+        overriddenBy: author,
       })
       setNotice('Override saved.')
       setEditing(false)
@@ -320,6 +333,10 @@ function OverridePanel({
     ) {
       return
     }
+    if (!author) {
+      setError(NO_AUTHOR_MESSAGE)
+      return
+    }
     setBusy(true)
     setError(null)
     try {
@@ -328,6 +345,7 @@ function OverridePanel({
         remedy: remedyKey,
         scenario: scenarioKey,
         reason: 'Override removed; return to automatic result.',
+        overriddenBy: author,
       })
       setNotice('Override removed. Showing the automatic result again.')
       setEditing(false)
@@ -392,12 +410,16 @@ function OverridePanel({
         </p>
       )}
 
+      {allowOverride && !author && (
+        <p className="hint">{NO_AUTHOR_MESSAGE}</p>
+      )}
+
       {allowOverride && !editing && (
         <div className="override-actions">
           <button
             type="button"
             className="button-secondary"
-            disabled={busy}
+            disabled={busy || !author}
             onClick={() => setEditing(true)}
           >
             {override ? 'Change override' : 'Override automatic result'}
@@ -406,7 +428,7 @@ function OverridePanel({
             <button
               type="button"
               className="button-secondary"
-              disabled={busy}
+              disabled={busy || !author}
               onClick={handleClear}
             >
               Remove override
@@ -490,6 +512,7 @@ export default function DecisionLogicModal({
   scenarioTitle = null,
   scenarioKey = 'default',
   allowOverride = false,
+  overriddenBy = '',
   onOverrideSaved = null,
 }) {
   const [overrideDirty, setOverrideDirty] = useState(false)
@@ -686,6 +709,7 @@ export default function DecisionLogicModal({
           result={result}
           scenarioKey={scenarioKey}
           allowOverride={allowOverride}
+          overriddenBy={overriddenBy}
           onSaved={onOverrideSaved}
           onDirtyChange={setOverrideDirty}
         />
