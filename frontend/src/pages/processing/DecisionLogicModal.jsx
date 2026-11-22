@@ -1,5 +1,9 @@
-import { useEffect } from 'react'
-import { outcomeLabel } from './eligibilityLabels.js'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  clearEligibilityOverride,
+  saveEligibilityOverride,
+} from '../../api/processing.js'
+import { OUTCOME_LABEL, outcomeLabel } from './eligibilityLabels.js'
 
 const STATUS_LABEL = {
   passed: 'Passed',
@@ -12,6 +16,12 @@ const REMEDY_TITLE = {
   seal: 'Sealing',
   expunge: 'Expungement',
 }
+
+const OVERRIDE_OUTCOMES = [
+  { value: 'likely_eligible', label: OUTCOME_LABEL.likely_eligible },
+  { value: 'likely_ineligible', label: OUTCOME_LABEL.likely_ineligible },
+  { value: 'needs_review', label: OUTCOME_LABEL.needs_review },
+]
 
 /** Engine evaluation order — matches `_evaluate_remedy` / `evaluate`. */
 const PHASE_ORDER = [
@@ -47,10 +57,6 @@ function groupByPhase(conditions) {
   })).filter((group) => group.conditions.length > 0)
 }
 
-/**
- * Mark which phase settled the remedy, using the same short-circuit ideas as
- * the engine (a failed exclusion stops later phases from appearing).
- */
 function annotatePath(groups, result) {
   const failed = groups.flatMap((g) =>
     g.conditions.filter((c) => c.status === 'failed'),
@@ -224,7 +230,7 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
         </div>
         <div className="path-step-body">
           <div className="path-step-head">
-            <h4 className="path-step-title">Final determination</h4>
+            <h4 className="path-step-title">Automatic determination</h4>
             <span
               className={`verdict verdict--${String(result.outcome || '').replace(/_/g, '-')}`}
             >
@@ -245,6 +251,230 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
   )
 }
 
+function OverridePanel({
+  entry,
+  remedyKey,
+  result,
+  scenarioKey,
+  allowOverride,
+  onSaved,
+  onDirtyChange,
+}) {
+  const override = result.override
+  const [editing, setEditing] = useState(false)
+  const [outcome, setOutcome] = useState(
+    override?.overridden_outcome || result.outcome || 'needs_review',
+  )
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
+
+  useEffect(() => {
+    setEditing(false)
+    setReason('')
+    setError(null)
+    setNotice(null)
+    setOutcome(override?.overridden_outcome || result.outcome || 'needs_review')
+  }, [entry?.charge_id, remedyKey, scenarioKey, override?.id, result.outcome, override?.overridden_outcome])
+
+  useEffect(() => {
+    onDirtyChange?.(editing)
+    return () => onDirtyChange?.(false)
+  }, [editing, onDirtyChange])
+
+  if (!allowOverride && !override) return null
+
+  async function handleSave() {
+    const cleaned = reason.trim()
+    if (cleaned.length < 3) {
+      setError('Enter a short explanation (at least 3 characters) for the override.')
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const payload = await saveEligibilityOverride({
+        chargeId: entry.charge_id,
+        remedy: remedyKey,
+        scenario: scenarioKey,
+        overriddenOutcome: outcome,
+        reason: cleaned,
+      })
+      setNotice('Override saved.')
+      setEditing(false)
+      setReason('')
+      onSaved?.(payload)
+    } catch (err) {
+      setError(err.message || 'Could not save the override.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleClear() {
+    if (
+      !window.confirm(
+        'Remove this manual override and return to the automatic engine result?',
+      )
+    ) {
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const payload = await clearEligibilityOverride({
+        chargeId: entry.charge_id,
+        remedy: remedyKey,
+        scenario: scenarioKey,
+        reason: 'Override removed; return to automatic result.',
+      })
+      setNotice('Override removed. Showing the automatic result again.')
+      setEditing(false)
+      setReason('')
+      onSaved?.(payload)
+    } catch (err) {
+      setError(err.message || 'Could not remove the override.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="decision-section" aria-labelledby="decision-override-heading">
+      <h3 id="decision-override-heading" className="decision-section-title">
+        Lawyer override
+      </h3>
+      <p className="hint">
+        This changes the recorded outcome for this charge and remedy only. It
+        does not edit the statutory rules or the automatic decision path above.
+      </p>
+
+      {override ? (
+        <div className="override-current">
+          <p className="override-badge-row">
+            <span className="override-badge">Manually overridden</span>
+            <span
+              className={`verdict verdict--${String(override.overridden_outcome || '').replace(/_/g, '-')}`}
+            >
+              {outcomeLabel(override.overridden_outcome, null)}
+            </span>
+          </p>
+          <p className="override-meta">
+            Automatic result at override:{' '}
+            <strong>
+              {outcomeLabel(override.engine_outcome_at_override, null)}
+            </strong>
+          </p>
+          <p className="override-meta">
+            By {override.overridden_by} · {override.overridden_at}
+          </p>
+          <p className="override-reason">{override.reason}</p>
+          {override.stale && (
+            <p className="banner banner--warning" role="alert">
+              {override.stale_reason ||
+                'Underlying case information changed since this override. Review before relying on it.'}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="hint">No manual override is saved for this remedy.</p>
+      )}
+
+      {notice && (
+        <p className="banner banner--success" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {allowOverride && !editing && (
+        <div className="override-actions">
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy}
+            onClick={() => setEditing(true)}
+          >
+            {override ? 'Change override' : 'Override automatic result'}
+          </button>
+          {override && (
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busy}
+              onClick={handleClear}
+            >
+              Remove override
+            </button>
+          )}
+        </div>
+      )}
+
+      {allowOverride && editing && (
+        <div className="override-form">
+          <label className="field-label" htmlFor="override-outcome">
+            Manual outcome
+          </label>
+          <select
+            id="override-outcome"
+            className="text-input"
+            value={outcome}
+            disabled={busy}
+            onChange={(e) => setOutcome(e.target.value)}
+          >
+            {OVERRIDE_OUTCOMES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
+          <label className="field-label" htmlFor="override-reason">
+            Explanation
+          </label>
+          <textarea
+            id="override-reason"
+            className="text-input override-reason-input"
+            rows={3}
+            value={reason}
+            disabled={busy}
+            placeholder="Why is the automatic result being overridden?"
+            onChange={(e) => setReason(e.target.value)}
+          />
+
+          <div className="override-actions">
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false)
+                setReason('')
+                setError(null)
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button-primary"
+              disabled={busy || reason.trim().length < 3}
+              onClick={handleSave}
+            >
+              Save override
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /**
  * Decision-logic transparency dialog.
  *
@@ -258,15 +488,30 @@ export default function DecisionLogicModal({
   remedyKey,
   result,
   scenarioTitle = null,
+  scenarioKey = 'default',
+  allowOverride = false,
+  onOverrideSaved = null,
 }) {
+  const [overrideDirty, setOverrideDirty] = useState(false)
+
+  const requestClose = useCallback(() => {
+    if (
+      overrideDirty &&
+      !window.confirm('Discard unsaved override changes and close?')
+    ) {
+      return
+    }
+    onClose()
+  }, [onClose, overrideDirty])
+
   useEffect(() => {
     if (!open) return undefined
     function onKey(e) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') requestClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, requestClose])
 
   if (!open || !entry || !result) return null
 
@@ -290,11 +535,13 @@ export default function DecisionLogicModal({
     result.waiting_period_citation ||
     result.reasons?.[0]?.citation ||
     null
-  const label = outcomeLabel(result.outcome, result.earliest_date)
+  const automaticLabel = outcomeLabel(result.outcome, result.earliest_date)
+  const override = result.override
+  const effectiveOutcome = result.effective_outcome || result.outcome
   const titleId = 'decision-logic-title'
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+    <div className="modal-backdrop" role="presentation" onClick={requestClose}>
       <div
         className="modal-card modal-card--decision"
         role="dialog"
@@ -310,7 +557,7 @@ export default function DecisionLogicModal({
             type="button"
             className="icon-close"
             aria-label="Close decision logic"
-            onClick={onClose}
+            onClick={requestClose}
           >
             ×
           </button>
@@ -328,10 +575,24 @@ export default function DecisionLogicModal({
         </p>
 
         <div className="decision-outcome-row">
-          <span className={`verdict verdict--${String(result.outcome || '').replace(/_/g, '-')}`}>
-            {label}
+          <span className="decision-source-label">
+            {override ? 'Current (manual)' : 'Automatic'}
           </span>
-          {result.earliest_date && (
+          <span
+            className={`verdict verdict--${String(effectiveOutcome || '').replace(/_/g, '-')}`}
+          >
+            {outcomeLabel(
+              effectiveOutcome,
+              override ? null : result.earliest_date,
+            )}
+          </span>
+          {override && (
+            <span className="decision-source-label">
+              Automatic was:{' '}
+              <strong>{automaticLabel}</strong>
+            </span>
+          )}
+          {!override && result.earliest_date && (
             <span className="decision-earliest">
               Earliest date: <strong>{result.earliest_date}</strong>
             </span>
@@ -414,10 +675,20 @@ export default function DecisionLogicModal({
             <DecisionPath
               conditions={conditions}
               result={result}
-              outcomeLabelText={label}
+              outcomeLabelText={automaticLabel}
             />
           </details>
         </section>
+
+        <OverridePanel
+          entry={entry}
+          remedyKey={remedyKey}
+          result={result}
+          scenarioKey={scenarioKey}
+          allowOverride={allowOverride}
+          onSaved={onOverrideSaved}
+          onDirtyChange={setOverrideDirty}
+        />
 
         {/* The input snapshot: needed to audit a determination, not to read one. */}
         <section className="decision-section" aria-labelledby="decision-facts-heading">

@@ -1,6 +1,21 @@
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import DecisionLogicModal from '../../../src/pages/processing/DecisionLogicModal.jsx'
+
+vi.mock('../../../src/api/processing.js', () => ({
+  saveEligibilityOverride: vi.fn(),
+  clearEligibilityOverride: vi.fn(),
+}))
+
+import {
+  clearEligibilityOverride,
+  saveEligibilityOverride,
+} from '../../../src/api/processing.js'
+
+beforeEach(() => {
+  saveEligibilityOverride.mockReset()
+  clearEligibilityOverride.mockReset()
+})
 
 function condition(overrides = {}) {
   return {
@@ -89,7 +104,7 @@ describe('DecisionLogicModal', () => {
     expect(screen.getByRole('list', { name: /decision path/i })).toBeInTheDocument()
     expect(screen.getByText('Statutory exclusions')).toBeInTheDocument()
     expect(screen.getByText('Waiting period')).toBeInTheDocument()
-    expect(screen.getByText('Final determination')).toBeInTheDocument()
+    expect(screen.getByText('Automatic determination')).toBeInTheDocument()
     expect(screen.getAllByText('Passed').length).toBeGreaterThan(0)
     expect(screen.getByText('Disposition')).toBeInTheDocument()
     expect(screen.getByText('convicted')).toBeInTheDocument()
@@ -352,6 +367,130 @@ describe('DecisionLogicModal', () => {
     )
     await user.click(screen.getByRole('button', { name: /^close$/i }))
     expect(onClose).toHaveBeenCalled()
+  })
+
+  it('saves and displays a lawyer override', async () => {
+    const user = userEvent.setup()
+    const onOverrideSaved = vi.fn()
+    const refreshed = {
+      charges: [
+        {
+          charge_id: 11,
+          default: {
+            seal: {
+              ...baseResult(),
+              effective_outcome: 'likely_ineligible',
+              override: {
+                active: true,
+                overridden_outcome: 'likely_ineligible',
+                reason: 'Attorney found an unmodeled bar.',
+                overridden_by: 'Counsel',
+                overridden_at: '2026-11-21T12:00:00',
+                engine_outcome_at_override: 'likely_eligible',
+                stale: false,
+              },
+            },
+          },
+        },
+      ],
+    }
+    saveEligibilityOverride.mockResolvedValue(refreshed)
+
+    const { rerender } = render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        result={baseResult()}
+        remedyKey="seal"
+        scenarioKey="default"
+        allowOverride
+        onOverrideSaved={onOverrideSaved}
+      />,
+    )
+
+    await user.click(screen.getByRole('button', { name: /override automatic result/i }))
+    await user.selectOptions(screen.getByLabelText(/manual outcome/i), 'likely_ineligible')
+    await user.type(
+      screen.getByLabelText(/explanation/i),
+      'Attorney found an unmodeled bar.',
+    )
+    await user.click(screen.getByRole('button', { name: /save override/i }))
+
+    await waitFor(() => expect(onOverrideSaved).toHaveBeenCalledWith(refreshed))
+    expect(saveEligibilityOverride).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chargeId: 11,
+        remedy: 'seal',
+        overriddenOutcome: 'likely_ineligible',
+      }),
+    )
+
+    rerender(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        remedyKey="seal"
+        scenarioKey="default"
+        allowOverride
+        onOverrideSaved={onOverrideSaved}
+        result={{
+          ...baseResult(),
+          effective_outcome: 'likely_ineligible',
+          override: {
+            active: true,
+            overridden_outcome: 'likely_ineligible',
+            reason: 'Attorney found an unmodeled bar.',
+            overridden_by: 'Counsel',
+            overridden_at: '2026-11-21T12:00:00',
+            engine_outcome_at_override: 'likely_eligible',
+            stale: false,
+          },
+        }}
+      />,
+    )
+    expect(screen.getByText('Manually overridden')).toBeInTheDocument()
+    expect(screen.getByText(/Attorney found an unmodeled bar/)).toBeInTheDocument()
+    expect(screen.getByText(/Automatic was/i)).toBeInTheDocument()
+    expect(clearEligibilityOverride).not.toHaveBeenCalled()
+  })
+
+  it('shows automatic outcome only when no override exists', () => {
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        result={baseResult()}
+        remedyKey="seal"
+        allowOverride
+      />,
+    )
+    expect(screen.getByText('Automatic')).toBeInTheDocument()
+    expect(screen.queryByText('Manually overridden')).not.toBeInTheDocument()
+    expect(screen.getByText(/No manual override is saved/i)).toBeInTheDocument()
+  })
+
+  it('shows an error when saving an override fails', async () => {
+    const user = userEvent.setup()
+    saveEligibilityOverride.mockRejectedValue(new Error('Server unavailable'))
+
+    render(
+      <DecisionLogicModal
+        open
+        onClose={() => {}}
+        entry={entry()}
+        result={baseResult()}
+        remedyKey="seal"
+        allowOverride
+      />,
+    )
+    await user.click(screen.getByRole('button', { name: /override automatic result/i }))
+    await user.type(screen.getByLabelText(/explanation/i), 'Need a different outcome.')
+    await user.click(screen.getByRole('button', { name: /save override/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Server unavailable/)
   })
 
   it('updates when a different charge or remedy is passed in', () => {

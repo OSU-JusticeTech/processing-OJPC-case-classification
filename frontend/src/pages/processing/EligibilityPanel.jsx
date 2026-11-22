@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { recordFact } from '../../api/processing.js'
+import { useAuth } from '../auth/AuthContext.jsx'
 import DecisionLogicModal from './DecisionLogicModal.jsx'
 import { SUMMARY_LABEL, outcomeLabel } from './eligibilityLabels.js'
 import './EligibilityPanel.css'
@@ -45,10 +46,16 @@ const FACT_PROMPTS = {
 }
 
 function Outcome({ result }) {
-  const label = outcomeLabel(result.outcome, result.earliest_date)
+  const override = result.override
+  const displayOutcome = override?.overridden_outcome || result.outcome
+  const label = outcomeLabel(
+    displayOutcome,
+    override ? null : result.earliest_date,
+  )
   return (
-    <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
+    <span className={`verdict verdict--${String(displayOutcome || '').replace(/_/g, '-')}`}>
       {label}
+      {override ? ' · Manual' : ''}
     </span>
   )
 }
@@ -68,13 +75,23 @@ function Reasons({ result }) {
 }
 
 function RemedyBlock({ title, result, onViewLogic }) {
+  const override = result.override
   return (
-    <div className="remedy">
+    <div className={`remedy${override ? ' remedy--overridden' : ''}`}>
       <div className="remedy-head">
         <h4 className="remedy-title">{title}</h4>
         <Outcome result={result} />
       </div>
-      {result.earliest_date && (
+      {override && (
+        <p className="remedy-override-note">
+          Manual override · automatic was{' '}
+          <strong>
+            {outcomeLabel(result.outcome, result.earliest_date)}
+          </strong>
+          {override.stale ? ' · needs review (case changed)' : ''}
+        </p>
+      )}
+      {!override && result.earliest_date && (
         <p className="remedy-date">
           Earliest date: <strong>{result.earliest_date}</strong>
         </p>
@@ -299,6 +316,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'seal',
                     result: scenarios.clumped.seal,
                     scenarioTitle: 'If grouped as one conviction',
+                    scenarioKey: 'clumped',
                   })
                 }
               />
@@ -311,6 +329,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'expunge',
                     result: scenarios.clumped.expunge,
                     scenarioTitle: 'If grouped as one conviction',
+                    scenarioKey: 'clumped',
                   })
                 }
               />
@@ -326,6 +345,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'seal',
                     result: scenarios.not_clumped.seal,
                     scenarioTitle: 'If counted separately',
+                    scenarioKey: 'not_clumped',
                   })
                 }
               />
@@ -338,6 +358,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'expunge',
                     result: scenarios.not_clumped.expunge,
                     scenarioTitle: 'If counted separately',
+                    scenarioKey: 'not_clumped',
                   })
                 }
               />
@@ -355,6 +376,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                 remedyKey: 'seal',
                 result: entry.default.seal,
                 scenarioTitle: null,
+                scenarioKey: 'default',
               })
             }
           />
@@ -367,6 +389,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                 remedyKey: 'expunge',
                 result: entry.default.expunge,
                 scenarioTitle: null,
+                scenarioKey: 'default',
               })
             }
           />
@@ -391,6 +414,10 @@ export default function EligibilityPanel({
   readOnly = false,
 }) {
   const [decisionView, setDecisionView] = useState(null)
+  const { mode, user } = useAuth()
+  const canOverride =
+    !readOnly &&
+    (mode !== 'dev' || Boolean(user?.permissions?.includes('eligibility:override')))
 
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
@@ -405,6 +432,37 @@ export default function EligibilityPanel({
   }
 
   const { summary, ruleset, charges } = payload
+
+  function handleOverrideSaved(nextPayload) {
+    onRefresh?.(nextPayload)
+    if (!decisionView || !nextPayload?.charges) {
+      setDecisionView(null)
+      return
+    }
+    const entry = nextPayload.charges.find(
+      (c) => c.charge_id === decisionView.entry.charge_id,
+    )
+    if (!entry) {
+      setDecisionView(null)
+      return
+    }
+    const scenarioKey = decisionView.scenarioKey || 'default'
+    let result
+    if (scenarioKey === 'default') {
+      result = entry.default?.[decisionView.remedyKey]
+    } else {
+      result = entry.scenarios?.[scenarioKey]?.[decisionView.remedyKey]
+    }
+    if (!result) {
+      setDecisionView(null)
+      return
+    }
+    setDecisionView({
+      ...decisionView,
+      entry,
+      result,
+    })
+  }
 
   return (
     <section className="card">
@@ -441,7 +499,11 @@ export default function EligibilityPanel({
         />
       </div>
       <p className="hint summary-note">
-        Counted per remedy, so each charge contributes two determinations.
+        Counted per remedy, so each charge contributes two determinations
+        {payload.summary_includes_overrides
+          ? ' (includes manual overrides where present)'
+          : ''}
+        .
       </p>
 
       {payload.law_basis && <p className="hint">{payload.law_basis}</p>}
@@ -477,6 +539,9 @@ export default function EligibilityPanel({
         remedyKey={decisionView?.remedyKey}
         result={decisionView?.result}
         scenarioTitle={decisionView?.scenarioTitle}
+        scenarioKey={decisionView?.scenarioKey || 'default'}
+        allowOverride={canOverride}
+        onOverrideSaved={handleOverrideSaved}
       />
     </section>
   )

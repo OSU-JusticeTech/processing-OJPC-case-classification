@@ -1,3 +1,10 @@
+// EligibilityPanel calls useAuth, which throws outside an AuthProvider. These
+// tests render the panel directly, so stand in for the provider rather than
+// wrapping every case.
+vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({ user: null, isAuthenticating: false, authError: null }),
+}))
+
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EligibilityPanel from '../../../src/pages/processing/EligibilityPanel.jsx'

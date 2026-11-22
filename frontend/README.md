@@ -11,6 +11,19 @@ The shared nav reaches every screen:
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
 - **Submission** (Submission Team): Upload Spreadsheet → Client Info → Applications → Download
 
+### Lawyer eligibility overrides (Stored Cases)
+
+From **Stored**, open a case → **View decision logic** on a sealing or
+expungement result. Authorized users can override the automatic outcome (same
+outcome categories the engine uses) with a required explanation. The engine
+result stays visible; the override is saved in SQLite and reloads when the case
+is reopened. Clear the override to return to the automatic result. If facts
+change after an override, the UI marks it stale.
+
+- Dev profiles include `eligibility:override`.
+- Entra: any authorized Processing user may override until a dedicated lawyer
+  role exists.
+
 API calls go through the Vite proxy:
 
 - `/api/processing/*` → Processing FastAPI on `:8000` (case search, documents,

@@ -102,7 +102,7 @@ py -3 -m cli
 |---|---|---|
 | `/login` | Sign in | Stub — credentials not checked |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
-| `/stored` | Browse stored cases | Working |
+| `/stored` | Browse stored cases; lawyer eligibility overrides via decision logic | Working |
 | `/laws` | Eligibility ruleset editor | Working |
 | `/dashboard` | Start, switch, resume, or remove applications in this tab | Working (needs Submission API) |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |

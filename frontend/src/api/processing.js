@@ -108,6 +108,71 @@ export async function recordFact({
   return response.json()
 }
 
+/**
+ * Save a lawyer manual eligibility outcome for one charge + remedy.
+ * Returns the refreshed eligibility payload (engine result preserved).
+ */
+export async function saveEligibilityOverride({
+  chargeId,
+  remedy,
+  scenario = 'default',
+  overriddenOutcome,
+  reason,
+}) {
+  const response = await authorizedFetch(
+    'processing',
+    `${API_URL}/api/processing/eligibility/overrides`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        charge_id: chargeId,
+        remedy,
+        scenario,
+        overridden_outcome: overriddenOutcome,
+        reason,
+      }),
+    },
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/**
+ * Clear an active override and return to the automatic engine outcome.
+ */
+export async function clearEligibilityOverride({
+  chargeId,
+  remedy,
+  scenario = 'default',
+  reason = null,
+}) {
+  const response = await authorizedFetch(
+    'processing',
+    `${API_URL}/api/processing/eligibility/overrides/clear`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        charge_id: chargeId,
+        remedy,
+        scenario,
+        reason,
+      }),
+    },
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
 export async function listCourtDocuments(caseNumber) {
   const params = new URLSearchParams({ case_number: caseNumber })
   const response = await fetch(

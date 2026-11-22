@@ -16,12 +16,12 @@ import sys
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
@@ -31,6 +31,7 @@ from db.connection import DEFAULT_DB_PATH
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
 from eligibility.inputs import DEGREE_MAP
+from eligibility.overrides import OverrideError, clear_override, set_override
 from eligibility.seed import map_charges_to_offenses
 from workflow import (
     export_case_chs_xlsx,
@@ -193,6 +194,20 @@ class FactRequest(BaseModel):
     status: str = Field("staff_confirmed")
     source_note: str | None = None
     recorded_by: str = Field("ui")
+
+
+class OverrideRequest(BaseModel):
+    """Manual lawyer outcome for one charge + remedy (+ scenario)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    charge_id: int
+    remedy: Literal["seal", "expunge"]
+    scenario: Literal["default", "clumped", "not_clumped"] = "default"
+    overridden_outcome: Literal[
+        "likely_eligible", "likely_ineligible", "needs_review"
+    ]
+    reason: str = Field(..., min_length=3)
 
 
 class DraftRequest(BaseModel):
@@ -525,6 +540,146 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     _check_fact(connection, client_id, body)
     _insert_fact(connection, client_id, body, body.recorded_by)
     connection.commit()
+
+    return evaluate_client(
+        connection,
+        client_id=client_id,
+        require_published=_require_published(),
+        run_by="api",
+    )
+
+
+def _actor_label(request: Request) -> str:
+    principal = getattr(request.state, "principal", None) or {}
+    for key in ("name", "email"):
+        value = principal.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    tid = principal.get("tid")
+    oid = principal.get("oid")
+    if tid and oid:
+        return f"{tid}:{oid}"
+    return "unknown"
+
+
+def _engine_outcome_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> str:
+    entry = next(
+        (c for c in payload.get("charges") or [] if c.get("charge_id") == charge_id),
+        None,
+    )
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"No charge {charge_id} in evaluation.")
+    if scenario == "default":
+        determination = entry.get("default") or {}
+    else:
+        determination = (entry.get("scenarios") or {}).get(scenario) or {}
+    result = determination.get(remedy) or {}
+    outcome = result.get("outcome")
+    if outcome not in ("likely_eligible", "likely_ineligible", "needs_review"):
+        raise HTTPException(
+            status_code=409,
+            detail="Could not resolve the automatic engine outcome for this remedy.",
+        )
+    return outcome
+
+
+@app.post("/api/processing/eligibility/overrides")
+def save_eligibility_override(
+    body: OverrideRequest, request: Request
+) -> dict[str, Any]:
+    """Save a manual lawyer outcome for one charge/remedy without changing rules."""
+    connection, _ = _require_db()
+    client_id = _client_for_charge(connection, body.charge_id)
+
+    try:
+        payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            persist=False,
+            run_by="api",
+        )
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    engine_outcome = _engine_outcome_from_payload(
+        payload,
+        charge_id=body.charge_id,
+        remedy=body.remedy,
+        scenario=body.scenario,
+    )
+    try:
+        set_override(
+            connection,
+            charge_id=body.charge_id,
+            remedy=body.remedy,
+            scenario=body.scenario,
+            overridden_outcome=body.overridden_outcome,
+            reason=body.reason,
+            overridden_by=_actor_label(request),
+            engine_outcome=engine_outcome,
+            input_sha256=payload.get("input_sha256"),
+        )
+    except OverrideError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return evaluate_client(
+        connection,
+        client_id=client_id,
+        require_published=_require_published(),
+        run_by="api",
+    )
+
+
+class ClearOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    charge_id: int
+    remedy: Literal["seal", "expunge"]
+    scenario: Literal["default", "clumped", "not_clumped"] = "default"
+    reason: str | None = None
+
+
+@app.post("/api/processing/eligibility/overrides/clear")
+def clear_eligibility_override(
+    body: ClearOverrideRequest, request: Request
+) -> dict[str, Any]:
+    """Remove an active override and return to the automatic engine outcome."""
+    connection, _ = _require_db()
+    client_id = _client_for_charge(connection, body.charge_id)
+
+    try:
+        payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            persist=False,
+            run_by="api",
+        )
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    engine_outcome = _engine_outcome_from_payload(
+        payload,
+        charge_id=body.charge_id,
+        remedy=body.remedy,
+        scenario=body.scenario,
+    )
+    try:
+        clear_override(
+            connection,
+            charge_id=body.charge_id,
+            remedy=body.remedy,
+            scenario=body.scenario,
+            reason=body.reason or "Override removed; return to automatic result.",
+            overridden_by=_actor_label(request),
+            engine_outcome=engine_outcome,
+            input_sha256=payload.get("input_sha256"),
+        )
+    except OverrideError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     return evaluate_client(
         connection,

@@ -279,6 +279,48 @@ def migrate(
                 "facts.fact_name accepts 'degree' and 'sexual_motivation', "
                 "drops 'offense_subsection'"
             )
+    # 5. Lawyer eligibility overrides. Restated here (not only in rules_schema)
+    #    so existing DBs that already have the rules tables still gain it.
+    if _table_exists(connection, "rulesets") and not _table_exists(
+        connection, "eligibility_overrides"
+    ):
+        connection.execute(
+            """
+            CREATE TABLE eligibility_overrides (
+                id                      INTEGER PRIMARY KEY,
+                charge_id               INTEGER NOT NULL REFERENCES charges(id),
+                remedy                  TEXT NOT NULL CHECK (remedy IN ('seal', 'expunge')),
+                scenario                TEXT NOT NULL DEFAULT 'default'
+                                        CHECK (scenario IN (
+                                            'default', 'clumped', 'not_clumped')),
+                action                  TEXT NOT NULL CHECK (action IN ('set', 'clear')),
+                overridden_outcome      TEXT CHECK (
+                                            overridden_outcome IS NULL
+                                            OR overridden_outcome IN (
+                                                'likely_eligible',
+                                                'likely_ineligible',
+                                                'needs_review'
+                                            )
+                                        ),
+                reason                  TEXT NOT NULL,
+                overridden_by           TEXT NOT NULL,
+                recorded_at             TEXT NOT NULL DEFAULT (datetime('now')),
+                engine_outcome          TEXT NOT NULL CHECK (engine_outcome IN (
+                                            'likely_eligible',
+                                            'likely_ineligible',
+                                            'needs_review'
+                                        )),
+                input_sha256_at_override TEXT
+            ) STRICT
+            """
+        )
+        connection.execute(
+            """
+            CREATE INDEX IF NOT EXISTS idx_eligibility_overrides_lookup
+                ON eligibility_overrides(charge_id, remedy, scenario, recorded_at)
+            """
+        )
+        applied.append("eligibility_overrides added")
 
     if applied:
         connection.commit()

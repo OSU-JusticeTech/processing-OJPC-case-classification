@@ -1,3 +1,10 @@
+// SummaryStep renders EligibilityPanel, which calls useAuth and throws outside
+// an AuthProvider. Stand in for the provider rather than wrapping every case.
+vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({ user: null, isAuthenticating: false, authError: null }),
+}))
+
+
 import { render, screen } from '@testing-library/react'
 import SummaryStep from '../../../src/pages/processing/SummaryStep.jsx'
 
