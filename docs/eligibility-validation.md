@@ -146,6 +146,81 @@ divergence, because its clock had run. Expungement reported only "runs until
 the date read as a promise the statute has not made. The verdict was right,
 the explanation was not, and the explanation is the part an attorney checks.
 
+## Law team review of the decision diagram, 2026-11-16
+
+The law team marked up the rendered decision logic and returned four changes to
+the engine. All four are now implemented, with the two structural ones pinned by
+golden fixtures. Each still wants OJPC's confirmation before the ruleset is
+promoted; what follows is what was encoded and what remains open about it.
+
+**1. A scope gate in front of the out-of-scope stop.** A non-conviction used to
+go straight to "R.C. 2953.33 governs, not implemented". One act routinely carries
+several counts, and a conviction on a sibling count keeps the charge inside
+R.C. 2953.32, so closing it on the disposition alone loses a chargeable case.
+The engine now asks whether the same act produced a different disposition on
+another count. Yes **or unknown** routes to attorney review under the reason code
+`same_act_multiple_dispositions`; only an explicit no reaches the out-of-scope
+stop. Fixtures: G-008 (answered no, out of scope) and G-012 (answered yes,
+review). Fact name: `same_act_other_disposition`.
+
+**2. (A)(1)(a) is not a bar until R.C. 2953.16(B) is ruled out.** Sitting in one
+of the five traffic chapters now makes a charge *caught*, not barred. The bar
+fires only once an attorney records that the exception does not apply; both "it
+may apply" and "nobody has checked" leave the exclusion unknown. Fixtures: G-002
+(exception ruled out, ineligible) and G-011 (unanswered, needs review). Fact
+name: `traffic_exception`.
+
+> **Open, and it needs OJPC.** The citation `R.C. 2953.16(B)` is taken verbatim
+> from the markup and has **not** been verified against the statutory text. Every
+> other citation in the diagram is in the 2953.32/2953.33 family. Confirm the
+> section number before the ruleset is promoted; if it is wrong, the fact name
+> and the condition citation both change.
+
+**3. (A)(1)(e) gained its CANNOT TELL branch.** Theft in office was the only one
+of the eight exclusions with no unknown branch: it was typed `bool = False`, so a
+charge whose statute code could not be read reported "this is not theft in
+office" off a fact nobody had. It is tri-state now, and resolves in two steps —
+the ruleset classification if the charge is mapped, otherwise a comparison
+against R.C. 2921.41, and unknown only when neither is available.
+
+**4. (A)(1)(g) gained a municipal-ordinance input.** (A)(1)(a) already had one
+and (A)(1)(g) did not, so a municipal domestic-violence conviction read as no
+bar rather than as a question. The exclusion now reaches an ordinance
+substantially similar to R.C. 2919.25; similar **or unclear** goes to an
+attorney. The question is only raised where the docket actually shows a
+municipal code, so an ORC statute is unaffected. Fact name:
+`municipal_dv_similarity`.
+
+> **Open.** The municipal input deliberately reaches **(A)(1)(g) only**. Whether
+> an ordinance substantially similar to R.C. 2919.25 is also sealing-only under
+> **(A)(2)(a)** is a question the law team was not asked and the engine does not
+> answer; `_sealing_only_exception` still tests R.C. 2919.25 itself. Ask OJPC.
+
+Two related notes from the same markup were wording changes to the diagram
+rather than the engine, and needed no code: naming R.C. 2919.27 explicitly in
+the (A)(2) node, which the Catala spec and the `protection_order_violation` flag
+already did; and restating the F3/F4/F5 expungement question as a remedy
+selector, which is how the code already branches.
+
+The second of those was queried and **confirmed by the law team on 2026-11-19**:
+the logic is right as it stands and only the labels change. It was worth asking,
+because the markup replaced the `[NO]` branch with the single word "sealing" and
+that branch carries two populations, sealing *and* expungement of a misdemeanour.
+Felony expungement under (B)(1)(b)(iii) is derived, ten years after the date the
+applicant became eligible to apply for sealing of that felony, carrying the
+R.C. 2921.43 seven-year rule and the Chapter 2950 clock forward into it;
+misdemeanour expungement is a flat period under (B)(1)(b)(i) and (ii). Taking
+the label literally would have dropped the misdemeanours. The verbose diagram
+now reads "[SEALING, or expungement of a misdemeanour]", which is what
+`3-waiting-period` and the compact master already said.
+
+One latent instance of the same bug class as item 3 is **left unfixed on
+purpose**, because it was outside what the law team reviewed:
+`is_protection_order_statute` and `is_nonsupport_statute` are still `bool =
+False`, so an unreadable statute silently resolves them rather than reporting
+unknown. Raise them with the law team before changing them, since widening them
+moves verdicts.
+
 ## Blocking questions
 
 ### 1. Offence classification — verified by exhaustion, one question left

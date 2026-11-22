@@ -155,8 +155,14 @@ def test_duplicate_search_updates_same_case(api_client):
     assert len(matches) == 1
 
 
-def _validated_case(api_client, case_number: str, **charge_overrides):
-    """Search a synthetic case, then validate it with a signature."""
+def _validated_case(
+    api_client, case_number: str, extra_facts=None, **charge_overrides
+):
+    """Search a synthetic case, then validate it with a signature.
+
+    `extra_facts` takes (fact_name, value) pairs recorded against the charge,
+    for the attorney findings that are not part of the default clean record.
+    """
     with patch(
         "scraper.hamilton_clerk.search_case_by_number",
         return_value=_found_result(case_number),
@@ -177,6 +183,15 @@ def _validated_case(api_client, case_number: str, **charge_overrides):
         "money_owed": False,
     }
     charge_payload.update(charge_overrides)
+    facts = [
+        {
+            "fact_name": name,
+            "value": value,
+            "charge_id": charge["id"],
+            "status": "staff_confirmed",
+        }
+        for name, value in (extra_facts or ())
+    ]
     response = api_client.post(
         "/api/processing/cases/validate",
         json={
@@ -197,6 +212,7 @@ def _validated_case(api_client, case_number: str, **charge_overrides):
                     "charge_id": None,
                     "status": "staff_confirmed",
                 },
+                *facts,
             ],
             "signed_by": "Test Reviewer",
         },
@@ -231,9 +247,18 @@ def test_validate_runs_eligibility_on_signature(api_client):
 
 
 def test_validate_reports_statutory_bar_with_citation(api_client):
-    """An excluded traffic chapter is barred, and says which provision bars it."""
+    """An excluded traffic chapter is barred, and says which provision bars it.
+
+    The bar needs the R.C. 2953.16(B) exception ruled out first, so the
+    attorney finding is posted with the rest of the facts. That also exercises
+    the new fact name end to end, through the endpoint allowlist and the
+    facts.fact_name CHECK.
+    """
     response = _validated_case(
-        api_client, "SYN-VAL-2", raw_statute_code="4511-19"
+        api_client,
+        "SYN-VAL-2",
+        raw_statute_code="4511-19",
+        extra_facts=[("traffic_exception", "true")],
     )
     assert response.status_code == 200
     charges = response.json()["eligibility"]["charges"]
@@ -243,6 +268,23 @@ def test_validate_reports_statutory_bar_with_citation(api_client):
     assert any(
         "2953.32(A)(1)(a)" in reason["citation"] for reason in seal["reasons"]
     ), seal["reasons"]
+
+
+def test_validate_defers_a_traffic_charge_until_the_exception_is_ruled_out(
+    api_client,
+):
+    """The same charge without the attorney finding is a question, not a bar."""
+    response = _validated_case(
+        api_client, "SYN-VAL-2B", raw_statute_code="4511-19"
+    )
+    assert response.status_code == 200
+    charges = response.json()["eligibility"]["charges"]
+    seal = charges[0]["default"]["seal"]
+
+    assert seal["outcome"] == "needs_review"
+    assert "traffic_exception" in {
+        gap["field"] for gap in charges[0]["missing_facts"]
+    }
 
 
 def test_validate_without_facts_defers_instead_of_guessing(api_client):

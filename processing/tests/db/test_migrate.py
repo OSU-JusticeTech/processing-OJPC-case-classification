@@ -51,7 +51,9 @@ def _legacy_rules_sql() -> str:
     old_facts_check = legacy.replace(
         "'victim_under_13', 'registry_subject',\n"
         "                      'registry_end_date', 'pending_charges_elsewhere',\n"
-        "                      'degree', 'sexual_motivation')),",
+        "                      'degree', 'sexual_motivation',\n"
+        "                      'traffic_exception', 'municipal_dv_similarity',\n"
+        "                      'same_act_other_disposition')),",
         "'victim_under_13', 'offense_subsection',\n"
         "                      'registry_subject', 'registry_end_date',\n"
         "                      'pending_charges_elsewhere')),",
@@ -124,6 +126,10 @@ def test_migrate_reports_each_step(legacy_db):
         "facts.fact_name accepts 'degree' and 'sexual_motivation', "
         "drops 'offense_subsection'" in applied
     )
+    assert (
+        "facts.fact_name accepts 'traffic_exception', "
+        "'municipal_dv_similarity' and 'same_act_other_disposition'" in applied
+    )
 
 
 def test_legacy_database_rejects_a_reviewer_degree_fact(legacy_db):
@@ -158,6 +164,31 @@ def test_migrated_database_accepts_the_new_fact_names(legacy_db):
     assert legacy_db.execute(
         "SELECT COUNT(*) FROM current_facts WHERE client_id = ?", (client_id,)
     ).fetchone()[0] == 2
+
+
+def test_migrated_database_accepts_the_law_team_fact_names(legacy_db):
+    """The three attorney findings added after the decision-diagram review."""
+    migrate(legacy_db)
+
+    client_id = legacy_db.execute("SELECT id FROM clients LIMIT 1").fetchone()[0]
+    charge_id = legacy_db.execute("SELECT id FROM charges LIMIT 1").fetchone()[0]
+    names = (
+        "traffic_exception",
+        "municipal_dv_similarity",
+        "same_act_other_disposition",
+    )
+    for name in names:
+        legacy_db.execute(
+            """
+            INSERT INTO facts
+                (client_id, charge_id, fact_name, value, status, recorded_by)
+            VALUES (?, ?, ?, 'false', 'staff_confirmed', 'test')
+            """,
+            (client_id, charge_id, name),
+        )
+    assert legacy_db.execute(
+        "SELECT COUNT(*) FROM current_facts WHERE client_id = ?", (client_id,)
+    ).fetchone()[0] == len(names)
 
 
 def test_migrate_drops_the_dead_subsection_fact_name(legacy_db):

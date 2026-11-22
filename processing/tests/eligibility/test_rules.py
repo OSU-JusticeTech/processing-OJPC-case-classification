@@ -8,6 +8,7 @@ attorney-confirmed outcomes and lives under tests/golden/.
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import date
 
 import pytest
@@ -162,9 +163,40 @@ def test_f1_f2_excluded(degree, felony):
 
 @pytest.mark.parametrize("chapter", ["4506", "4507", "4510", "4511", "4549"])
 def test_excluded_traffic_chapters(chapter):
-    result = evaluate(inputs(statute_chapter=chapter), PERIODS)
+    """(A)(1)(a) bars the charge once the R.C. 2953.16(B) exception is out."""
+    result = evaluate(
+        inputs(statute_chapter=chapter, traffic_exception_ruled_out=True), PERIODS
+    )
     assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
     assert any(r.code == "traffic_excluded" for r in result.seal.reasons)
+
+
+@pytest.mark.parametrize("chapter", ["4506", "4507", "4510", "4511", "4549"])
+def test_traffic_chapter_is_not_barred_until_the_exception_is_ruled_out(chapter):
+    """The law team's reading: being caught by (A)(1)(a) is not yet a bar.
+
+    Unchecked, the charge is a question for an attorney, not an exclusion. The
+    engine must not report LIKELY_INELIGIBLE off a fact nobody has confirmed.
+    """
+    result = evaluate(inputs(statute_chapter=chapter), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    condition = next(
+        c for c in result.seal.conditions if c.code == "traffic_excluded"
+    )
+    assert condition.status is ConditionStatus.UNKNOWN
+    assert "2953.16(B)" in condition.detail
+
+
+@pytest.mark.parametrize("chapter", ["4506", "4507", "4510", "4511", "4549"])
+def test_traffic_exception_applying_clears_the_bar(chapter):
+    result = evaluate(
+        inputs(statute_chapter=chapter, traffic_exception_ruled_out=False), PERIODS
+    )
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    condition = next(
+        c for c in result.seal.conditions if c.code == "traffic_excluded"
+    )
+    assert condition.status is ConditionStatus.PASSED
 
 
 def test_chapter_4513_is_not_excluded():
@@ -176,6 +208,70 @@ def test_chapter_4513_is_not_excluded():
 def test_theft_in_office_excluded():
     result = evaluate(inputs(is_theft_in_office_statute=True), PERIODS)
     assert any(r.code == "theft_in_office" for r in result.seal.reasons)
+
+
+def test_theft_in_office_is_cannot_tell_when_the_statute_is_unreadable():
+    """(A)(1)(e) was the only one of the eight with no CANNOT TELL branch.
+
+    It was typed `bool = False`, so a charge whose statute code could not be
+    read reported "this is not theft in office" off a fact nobody had. The law
+    team flagged it on the decision diagram; the fix is that the exclusion is
+    unknown, which routes the charge to review.
+    """
+    result = evaluate(
+        inputs(statute_chapter=None, statute_section=None, offense_mapped=False),
+        PERIODS,
+    )
+    condition = _by_code(result.seal.conditions)["theft_in_office"]
+    assert condition.status is ConditionStatus.UNKNOWN
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_theft_in_office_is_settled_by_a_readable_statute():
+    """The control: a statute that reads and is not 2921.41 is a real False."""
+    result = evaluate(inputs(), PERIODS)
+    assert _by_code(result.seal.conditions)["theft_in_office"].status is (
+        ConditionStatus.PASSED
+    )
+
+
+def test_municipal_domestic_violence_ordinance_is_excluded_above_m3_m4():
+    """(A)(1)(g) reaches a municipal ordinance substantially similar to 2919.25.
+
+    Added at the law team's request: (A)(1)(a) already had a municipal-ordinance
+    input and (A)(1)(g) did not, so a municipal DV conviction read as no bar.
+    """
+    result = evaluate(
+        inputs(municipal_ordinance_similar_to_domestic_violence=True), PERIODS
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(
+        r.code == "domestic_violence_degree_excluded" for r in result.seal.reasons
+    )
+
+
+def test_municipal_ordinance_of_unknown_similarity_goes_to_review():
+    """Unclear is a question for an attorney, not a cleared exclusion."""
+    result = evaluate(
+        inputs(is_substantially_similar_municipal_ordinance=None), PERIODS
+    )
+    condition = _by_code(result.seal.conditions)["domestic_violence_degree_excluded"]
+    assert condition.status is ConditionStatus.UNKNOWN
+    assert "2919.25" in condition.detail
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+def test_municipal_dv_similarity_answered_no_clears_the_exclusion():
+    result = evaluate(
+        inputs(
+            is_substantially_similar_municipal_ordinance=None,
+            municipal_ordinance_similar_to_domestic_violence=False,
+        ),
+        PERIODS,
+    )
+    assert _by_code(result.seal.conditions)[
+        "domestic_violence_degree_excluded"
+    ].status is ConditionStatus.PASSED
 
 
 def test_felony_offense_of_violence_excluded():
@@ -650,10 +746,42 @@ def test_definite_exclusion_outranks_unknown_facts():
 
 
 def test_non_conviction_is_out_of_scope():
+    """Only once the same-act question is settled. See the two tests below."""
     for outcome in ("dismissed", "acquitted", "ignored", "unknown"):
-        result = evaluate(inputs(outcome=outcome), PERIODS)
+        result = evaluate(
+            inputs(outcome=outcome, same_act_produced_other_disposition=False),
+            PERIODS,
+        )
         assert result.seal.outcome is Outcome.NEEDS_REVIEW
         assert any(r.code == "not_a_conviction" for r in result.seal.reasons)
+
+
+def test_non_conviction_with_a_sibling_disposition_goes_to_attorney_review():
+    """The law team's scope gate in front of the out-of-scope stop.
+
+    One act can carry several counts with different dispositions, and a
+    conviction on a sibling count keeps the charge inside R.C. 2953.32. Closing
+    it as out of scope would lose a chargeable case.
+    """
+    result = evaluate(
+        inputs(outcome="dismissed", same_act_produced_other_disposition=True),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert any(
+        r.code == "same_act_multiple_dispositions" for r in result.seal.reasons
+    )
+    assert not any(r.code == "not_a_conviction" for r in result.seal.reasons)
+
+
+def test_non_conviction_with_the_same_act_question_open_is_not_closed_out():
+    """Unknown routes to review too: only a clean no reaches R.C. 2953.33."""
+    result = evaluate(inputs(outcome="acquitted"), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    cond = result.seal.conditions[0]
+    assert cond.code == "same_act_multiple_dispositions"
+    assert cond.status is ConditionStatus.UNKNOWN
+    assert cond.phase == "scope"
 
 
 def test_missing_lists_the_unresolved_fields():
@@ -735,7 +863,10 @@ def test_waiting_period_not_elapsed_is_failed_condition():
 
 
 def test_non_conviction_scope_condition():
-    result = evaluate(inputs(outcome="acquitted"), PERIODS)
+    result = evaluate(
+        inputs(outcome="acquitted", same_act_produced_other_disposition=False),
+        PERIODS,
+    )
     assert result.seal.outcome is Outcome.NEEDS_REVIEW
     cond = result.seal.conditions[0]
     assert cond.code == "not_a_conviction"
@@ -857,6 +988,10 @@ def _resolve(connection: sqlite3.Connection, client_id: int, charge_ids) -> None
     for charge_id in charge_ids:
         _fact(connection, client_id, "victim_under_13", "false", charge_id)
         _fact(connection, client_id, "registry_subject", "false", charge_id)
+        # R.C. 2953.16(B): a charge caught by (A)(1)(a) is a question until an
+        # attorney rules the exception out, so a test that wants a settled
+        # record has to answer it like any other human fact.
+        _fact(connection, client_id, "traffic_exception", "true", charge_id)
     connection.commit()
     map_charges_to_offenses(connection)
 
@@ -1336,17 +1471,24 @@ def test_a_non_conviction_is_not_asked_rc_2953_32_questions(db):
 
     inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
     gaps = inputs.missing()
-    assert [g.field for g in gaps] == ["non_conviction_path"]
-    assert gaps[0].citation == "R.C. 2953.33"
+    # The scope gate the law team added comes first: until the same-act
+    # question is answered the charge is not out of scope yet. It is still a
+    # single prompt, not the R.C. 2953.32 battery.
+    assert [g.field for g in gaps] == ["same_act_other_disposition"]
+
+    settled = replace(inputs, same_act_produced_other_disposition=False)
+    assert [g.field for g in settled.missing()] == ["non_conviction_path"]
+    assert gaps[0].citation == "R.C. 2953.32"
+    assert settled.missing()[0].citation == "R.C. 2953.33"
     # The prompts a reviewer could have answered are gone, and so are the ones
     # that would have sent us collecting data for a determination we cannot make.
     assert "victim_under_13" not in {g.field for g in gaps}
     assert "final_discharge_date" not in {g.field for g in gaps}
 
-    # And the determination itself is untouched: still out of scope, with the
-    # reason naming the section that governs.
+    # And the determination itself is untouched once the gate is settled: still
+    # out of scope, with the reason naming the section that governs.
     # Periods are irrelevant here: the out-of-scope return happens first.
-    result = evaluate(inputs, [])
+    result = evaluate(settled, [])
     assert result.seal.outcome is Outcome.NEEDS_REVIEW
     assert result.expunge.outcome is Outcome.NEEDS_REVIEW
     assert any(r.code == "not_a_conviction" for r in result.seal.reasons)

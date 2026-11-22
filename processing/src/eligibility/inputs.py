@@ -97,12 +97,33 @@ class EligibilityInputs:
     # Offense classification, read from offense_flags for the selected ruleset.
     is_felony_offense_of_violence: Optional[bool] = None
     is_sexually_oriented_offense_under_rc_2950_01: Optional[bool] = None
-    is_theft_in_office_statute: bool = False
-    is_domestic_violence_statute: bool = False
+    # Both of these are derived by comparing the statute code against a single
+    # section, so an unreadable statute code does not make them False — it
+    # makes them unknown. They were `bool = False`, which turned a missing
+    # statute into "this is not theft in office" and let (A)(1)(e) and (A)(1)(g)
+    # report PASSED off a fact nobody had. The law team flagged (A)(1)(e) as the
+    # visible case: it was the only exclusion of the eight with no CANNOT TELL
+    # branch at all.
+    is_theft_in_office_statute: Optional[bool] = None
+    is_domestic_violence_statute: Optional[bool] = None
     is_protection_order_statute: bool = False
     is_nonsupport_statute: bool = False
     record_includes_2921_43: bool = False
+    # Municipal ordinance substantially similar to one of the (A)(1)(a) traffic
+    # chapters. Named for its division now that (A)(1)(g) has one of its own.
     is_substantially_similar_municipal_ordinance: Optional[bool] = None
+    # R.C. 2953.32(A)(1)(g) reaches a municipal domestic-violence ordinance that
+    # is substantially similar to R.C. 2919.25. Added at the law team's request:
+    # (A)(1)(a) already had a municipal-ordinance input and (A)(1)(g) did not,
+    # so a municipal DV conviction read as no bar rather than as a question.
+    municipal_ordinance_similar_to_domestic_violence: Optional[bool] = None
+    # R.C. 2953.16(B). A charge caught by (A)(1)(a) is not barred until this
+    # exception has been ruled out, so the bar fires only on an explicit False.
+    traffic_exception_ruled_out: Optional[bool] = None
+    # Scope gate on the non-conviction path. True when the same act also
+    # produced a different disposition on another count, which can put a
+    # conviction back in reach; the attorney decides which disposition governs.
+    same_act_produced_other_disposition: Optional[bool] = None
 
     # Facts a human supplies (facts table), not inferable from the docket.
     applicant_subject_to_chapter_2950_requirements: Optional[bool] = None
@@ -138,6 +159,50 @@ class EligibilityInputs:
         """R.C. 2953.32(A)(1)(a)."""
         return self.statute_chapter in EXCLUDED_TRAFFIC_CHAPTERS
 
+    def _statute_is(self, chapter: str, section: str) -> Optional[bool]:
+        """Whether this charge is the named section, or None if unreadable.
+
+        The two single-section exclusions, (A)(1)(e) and (A)(1)(g), are defined
+        in the Catala spec as a comparison against one statute code. Mirroring
+        that here gives the rules a fallback when nothing has classified the
+        charge: a statute that is readable and is not the named section is a
+        real False, while a statute nobody could read stays None instead of
+        being silently read as "not that offence".
+        """
+        if self.statute_chapter is None or self.statute_section is None:
+            return None
+        return self.statute_chapter == chapter and self.statute_section == section
+
+    @property
+    def theft_in_office(self) -> Optional[bool]:
+        """R.C. 2953.32(A)(1)(e). Ruleset classification first, statute second."""
+        if self.is_theft_in_office_statute is not None:
+            return self.is_theft_in_office_statute
+        return self._statute_is("2921", "41")
+
+    @property
+    def domestic_violence_statute(self) -> Optional[bool]:
+        """R.C. 2919.25 itself. The municipal ordinance is a separate input."""
+        if self.is_domestic_violence_statute is not None:
+            return self.is_domestic_violence_statute
+        return self._statute_is("2919", "25")
+
+    @property
+    def municipal_dv_similarity(self) -> Optional[bool]:
+        """The (A)(1)(g) municipal input, resolved against whether one exists.
+
+        An attorney finding wins. Without one, the question is only open when
+        the docket actually shows a municipal ordinance — which is what an
+        unresolved `is_substantially_similar_municipal_ordinance` means, per
+        the loader. For an ORC statute there is no ordinance to compare, so the
+        answer is False rather than a question nobody can act on.
+        """
+        if self.municipal_ordinance_similar_to_domestic_violence is not None:
+            return self.municipal_ordinance_similar_to_domestic_violence
+        if self.is_substantially_similar_municipal_ordinance is False:
+            return False
+        return None
+
     @property
     def waiting_period_level(self) -> Optional[str]:
         """waiting_periods.level for this charge's degree."""
@@ -172,7 +237,34 @@ class EligibilityInputs:
         # with or without prejudice, statute-of-limitations expiry, the no-bill
         # report date), so these prompts would not be reusable once it is
         # implemented. See docs/eligibility-validation.md.
+        # The law team added a gate in front of the out-of-scope stop: a
+        # non-conviction is only out of scope once it is settled that the same
+        # act produced nothing else. One act can carry several counts with
+        # different dispositions, and a conviction on a sibling count puts the
+        # charge back inside R.C. 2953.32. Unknown or yes, a human looks; only a
+        # clean no falls through to R.C. 2953.33.
         if not self.is_conviction:
+            if self.same_act_produced_other_disposition is None:
+                return [
+                    Missing(
+                        "same_act_other_disposition",
+                        f"Charge outcome is {self.outcome!r}. Did the same act "
+                        "also produce a different disposition on another count? "
+                        "A conviction on a sibling count keeps this charge "
+                        "inside R.C. 2953.32.",
+                        "R.C. 2953.32",
+                    )
+                ]
+            if self.same_act_produced_other_disposition:
+                return [
+                    Missing(
+                        "same_act_disposition_review",
+                        "The same act produced more than one disposition. Which "
+                        "one governs this charge is a legal determination, so "
+                        "the tool does not make it.",
+                        "R.C. 2953.32; cf. R.C. 2953.33",
+                    )
+                ]
             return [
                 Missing(
                     "non_conviction_path",
@@ -252,6 +344,35 @@ class EligibilityInputs:
                     "Unknown whether the offence circumstances involved a victim "
                     "under 13. This is a case-fact exclusion.",
                     "R.C. 2953.32(A)(1)(d)",
+                )
+            )
+        # Both of the next two are asked only when there is something to
+        # classify, for the reason given above the non-conviction return: a
+        # prompt that cannot change a verdict is noise on the reviewer's screen.
+        if (
+            self.excluded_traffic_chapter
+            or self.is_substantially_similar_municipal_ordinance is not False
+        ) and self.traffic_exception_ruled_out is None:
+            gaps.append(
+                Missing(
+                    "traffic_exception",
+                    "This charge is caught by the (A)(1)(a) traffic chapters. "
+                    "The R.C. 2953.16(B) exception has to be ruled out before "
+                    "the bar applies; an attorney confirms it.",
+                    "R.C. 2953.32(A)(1)(a); R.C. 2953.16(B)",
+                )
+            )
+        if (
+            self.is_substantially_similar_municipal_ordinance is not False
+            and self.municipal_dv_similarity is None
+        ):
+            gaps.append(
+                Missing(
+                    "municipal_dv_similarity",
+                    "The docket shows a municipal ordinance. Unknown whether it "
+                    "is substantially similar to R.C. 2919.25; if it is, or if "
+                    "it is unclear, an attorney reviews it.",
+                    "R.C. 2953.32(A)(1)(g)",
                 )
             )
         if self.felony_degree == 3 and (

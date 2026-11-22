@@ -7,6 +7,7 @@ persistence path. Civil cases never invent charge rows.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 from typing import Any
 
@@ -18,7 +19,11 @@ from db.connection import DEFAULT_DB_PATH, has_rules_schema
 from db.ingest import IngestResult
 from scraper.hamilton_clerk import CaseSearchResult, parse_case_summary
 
-DEMO_CLIENT_NAME = "UI Test Client"
+# The client the UI falls back to when a request names no case. Overridable so
+# a demo can put its own seeded client there: the assessment view with no case
+# number evaluates this client, so a seeded record under any other name renders
+# as an empty record rather than an error. Default is unchanged.
+DEMO_CLIENT_NAME = os.environ.get("OJPC_DEMO_CLIENT") or "UI Test Client"
 
 _SUMMARY_FIELD_KEYS = (
     "case caption",

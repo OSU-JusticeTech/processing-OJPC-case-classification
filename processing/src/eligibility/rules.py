@@ -411,10 +411,19 @@ def _exclusions(
 
     felony_degree_excluded = None if f_degree is None else f_degree in (1, 2)
 
+    # (A)(1)(g) now reaches a municipal domestic-violence ordinance as well as
+    # R.C. 2919.25 itself, at the law team's request. Either route can make this
+    # a domestic-violence charge, so they combine under or3 and an unknown on
+    # the municipal side keeps the whole exclusion unknown rather than
+    # resolving it to "no bar".
+    is_domestic_violence = or3(
+        inputs.domestic_violence_statute,
+        inputs.municipal_dv_similarity,
+    )
     domestic_violence_degree_excluded = (
         None
         if m_degree is None
-        else (inputs.is_domestic_violence_statute and m_degree not in (3, 4))
+        else and3(is_domestic_violence, m_degree not in (3, 4))
     )
 
     f3_excluded, f3_text = _third_degree_felony_exclusion(inputs)
@@ -437,10 +446,16 @@ def _exclusions(
         else inputs.victim_under_13_in_offense_circumstances
     )
 
-    traffic_excluded = or3(
+    # (A)(1)(a) catches the charge, but the law team's reading is that the bar
+    # does not fire until the R.C. 2953.16(B) exception has been ruled out. So
+    # the caught charge is combined with the exception rather than barred on its
+    # own: ruled out (False) bars it, and both "the exception may apply" and
+    # "nobody has checked" leave it unknown for an attorney to confirm.
+    traffic_caught = or3(
         inputs.excluded_traffic_chapter,
         inputs.is_substantially_similar_municipal_ordinance,
     )
+    traffic_excluded = and3(traffic_caught, inputs.traffic_exception_ruled_out)
 
     return [
         (
@@ -460,17 +475,26 @@ def _exclusions(
         (
             "traffic_excluded",
             traffic_excluded,
-            "R.C. 2953.32(A)(1)(a)",
+            "R.C. 2953.32(A)(1)(a); R.C. 2953.16(B)",
             "Convictions under Chapters 4506, 4507, 4510, 4511 and 4549, and "
-            "substantially similar municipal ordinances, are excluded.",
-            None,
+            "substantially similar municipal ordinances, are excluded once the "
+            "R.C. 2953.16(B) exception is ruled out.",
+            (
+                "This charge falls under the (A)(1)(a) traffic chapters, but "
+                "whether the R.C. 2953.16(B) exception applies has not been "
+                "settled, so the bar cannot be recorded yet. An attorney "
+                "confirms the exception."
+            )
+            if traffic_caught is not False
+            else None,
         ),
         (
             "theft_in_office",
-            inputs.is_theft_in_office_statute,
+            inputs.theft_in_office,
             "R.C. 2953.32(A)(1)(e)",
             "Theft in office under R.C. 2921.41 is excluded.",
-            None,
+            "The statute code is not readable, so whether this is theft in "
+            "office under R.C. 2921.41 cannot be determined.",
         ),
         (
             "violence_excluded",
@@ -499,20 +523,31 @@ def _exclusions(
             "domestic_violence_degree_excluded",
             domestic_violence_degree_excluded,
             "R.C. 2953.32(A)(1)(g)",
-            "Domestic violence under R.C. 2919.25 is excluded above a "
-            "third- or fourth-degree misdemeanor.",
-            None,
+            "Domestic violence under R.C. 2919.25, or under a substantially "
+            "similar municipal ordinance, is excluded above a third- or "
+            "fourth-degree misdemeanor.",
+            (
+                "The docket shows a municipal ordinance and whether it is "
+                "substantially similar to R.C. 2919.25 has not been settled. "
+                "An attorney reviews the similarity."
+            )
+            if is_domestic_violence is None and inputs.municipal_dv_similarity is None
+            else None,
         ),
     ]
 
 
 def _sealing_only_exception(inputs: EligibilityInputs) -> Optional[bool]:
     """R.C. 2953.32(A)(2): sealable but not expungeable."""
+    # (A)(2)(a) is R.C. 2919.25 itself. Whether a municipal ordinance
+    # substantially similar to it is also sealing-only is a question the law
+    # team has not been asked, so the municipal input deliberately does not
+    # reach here; it governs (A)(1)(g) only. See docs/eligibility-validation.md.
     m_degree = inputs.misdemeanor_degree
     dv_m3_m4 = (
         None
         if m_degree is None
-        else (inputs.is_domestic_violence_statute and m_degree in (3, 4))
+        else and3(inputs.domestic_violence_statute, m_degree in (3, 4))
     )
     return or3(dv_m3_m4, inputs.is_protection_order_statute)
 
@@ -1078,24 +1113,63 @@ def evaluate(
     periods = list(periods)
 
     if not inputs.is_conviction:
-        reason = Reason(
-            "not_a_conviction",
-            "R.C. 2953.32; cf. R.C. 2953.33",
-            f"Charge outcome is {inputs.outcome!r}. R.C. 2953.32 governs "
-            "convictions; sealing a dismissal or acquittal runs under a "
-            "different section and is out of scope for this determination.",
-        )
-        scope = Condition(
-            code="not_a_conviction",
-            status=ConditionStatus.NOT_APPLICABLE,
-            citation="R.C. 2953.32; cf. R.C. 2953.33",
-            description=reason.text,
-            detail=(
-                "R.C. 2953.32 conviction rules do not apply; non-conviction "
-                "sealing is out of scope for this determination."
-            ),
-            phase="scope",
-        )
+        # A non-conviction is only out of scope once it is settled that the
+        # same act produced nothing else. One act can carry several counts with
+        # different dispositions, and a conviction on a sibling count keeps the
+        # charge inside R.C. 2953.32. Unknown or yes, an attorney looks; only a
+        # clean no falls through to R.C. 2953.33. Added by the law team.
+        same_act = inputs.same_act_produced_other_disposition
+        if same_act is False:
+            reason = Reason(
+                "not_a_conviction",
+                "R.C. 2953.32; cf. R.C. 2953.33",
+                f"Charge outcome is {inputs.outcome!r}. R.C. 2953.32 governs "
+                "convictions; sealing a dismissal or acquittal runs under a "
+                "different section and is out of scope for this determination.",
+            )
+            scope = Condition(
+                code="not_a_conviction",
+                status=ConditionStatus.NOT_APPLICABLE,
+                citation="R.C. 2953.32; cf. R.C. 2953.33",
+                description=reason.text,
+                detail=(
+                    "R.C. 2953.32 conviction rules do not apply; non-conviction "
+                    "sealing is out of scope for this determination."
+                ),
+                phase="scope",
+            )
+        else:
+            settled = same_act is True
+            reason = Reason(
+                "same_act_multiple_dispositions",
+                "R.C. 2953.32; cf. R.C. 2953.33",
+                f"Charge outcome is {inputs.outcome!r}, but "
+                + (
+                    "the same act also produced a different disposition on "
+                    "another count. Which disposition governs this charge is a "
+                    "legal determination, so this charge is referred for "
+                    "attorney review rather than closed as out of scope."
+                    if settled
+                    else "whether the same act also produced a different "
+                    "disposition on another count has not been established. "
+                    "A conviction on a sibling count would keep this charge "
+                    "inside R.C. 2953.32, so it is referred for attorney "
+                    "review rather than closed as out of scope."
+                ),
+            )
+            scope = Condition(
+                code="same_act_multiple_dispositions",
+                status=(
+                    ConditionStatus.FAILED if settled else ConditionStatus.UNKNOWN
+                ),
+                citation="R.C. 2953.32; cf. R.C. 2953.33",
+                description=reason.text,
+                detail=(
+                    "One act, more than one disposition. The tool does not "
+                    "choose which disposition governs."
+                ),
+                phase="scope",
+            )
         seal = _finalize_remedy(
             remedy="seal",
             outcome=Outcome.NEEDS_REVIEW,

@@ -480,6 +480,10 @@ def test_every_missing_fact_is_either_answerable_or_a_data_task(client):
         "money_owed",
         "conviction_counts",
         "non_conviction_path",
+        # Not a question, like non_conviction_path above: the gate has already
+        # been answered and the result is that an attorney decides which
+        # disposition governs. There is nothing for the endpoint to accept.
+        "same_act_disposition_review",
     }
 
     from eligibility.inputs import EligibilityInputs
@@ -501,6 +505,17 @@ def test_every_missing_fact_is_either_answerable_or_a_data_task(client):
             charge_id=1,
             outcome="convicted",
             sexually_oriented_needs_fact_check=True,
+        ).missing()
+    }
+    # The non-conviction above leaves the scope gate unanswered. Answering it
+    # yes is a third shape, and it raises a different gap: the two branches of
+    # the gate have to be enumerated separately or one of them goes unchecked.
+    gaps |= {
+        gap.field
+        for gap in EligibilityInputs(
+            charge_id=1,
+            outcome="dismissed",
+            same_act_produced_other_disposition=True,
         ).missing()
     }
 

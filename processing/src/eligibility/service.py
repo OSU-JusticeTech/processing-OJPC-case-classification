@@ -102,7 +102,7 @@ def facts_used_from_inputs(inputs: EligibilityInputs) -> list[dict[str, Any]]:
         },
     ]
 
-    if inputs.is_domestic_violence_statute:
+    if inputs.domestic_violence_statute:
         facts.append(
             {
                 "label": "Domestic violence statute (R.C. 2919.25)",
@@ -110,12 +110,32 @@ def facts_used_from_inputs(inputs: EligibilityInputs) -> list[dict[str, Any]]:
                 "citation": "R.C. 2953.32(A)(1)(g)",
             }
         )
-    if inputs.is_theft_in_office_statute:
+    if inputs.theft_in_office:
         facts.append(
             {
                 "label": "Theft in office (R.C. 2921.41)",
                 "value": "Yes",
                 "citation": "R.C. 2953.32(A)(1)(e)",
+            }
+        )
+    if inputs.municipal_dv_similarity is not None:
+        facts.append(
+            {
+                "label": "Municipal ordinance similar to R.C. 2919.25",
+                "value": _tri_label(
+                    inputs.municipal_dv_similarity
+                ),
+                "citation": "R.C. 2953.32(A)(1)(g)",
+            }
+        )
+    # Shown whenever (A)(1)(a) catches the charge, unresolved included: the
+    # whole point of the exception is that a caught charge is not yet barred.
+    if inputs.excluded_traffic_chapter or inputs.is_substantially_similar_municipal_ordinance:
+        facts.append(
+            {
+                "label": "R.C. 2953.16(B) traffic exception ruled out",
+                "value": _tri_label(inputs.traffic_exception_ruled_out),
+                "citation": "R.C. 2953.32(A)(1)(a); R.C. 2953.16(B)",
             }
         )
     if inputs.record_includes_2921_43:

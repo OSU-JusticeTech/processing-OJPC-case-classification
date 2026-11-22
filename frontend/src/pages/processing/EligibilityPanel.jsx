@@ -43,6 +43,26 @@ const FACT_PROMPTS = {
     type: 'select',
     options: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM'],
   },
+  // The three the law team added when they reviewed the decision diagram. All
+  // of them are attorney findings rather than paralegal data entry, so the
+  // wording asks for the conclusion the attorney reached, not for the reviewer
+  // to make the call themselves. Without an entry here the engine would raise
+  // a gap the screen renders as a data task nobody can close.
+  traffic_exception: {
+    question:
+      'Has the R.C. 2953.16(B) traffic exception been ruled out for this charge?',
+    scope: 'charge',
+  },
+  municipal_dv_similarity: {
+    question:
+      'Is this municipal ordinance substantially similar to R.C. 2919.25 (domestic violence)?',
+    scope: 'charge',
+  },
+  same_act_other_disposition: {
+    question:
+      'Did the same act also produce a different disposition on another count?',
+    scope: 'charge',
+  },
 }
 
 function Outcome({ result }) {

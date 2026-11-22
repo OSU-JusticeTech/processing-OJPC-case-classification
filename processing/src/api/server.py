@@ -65,6 +65,13 @@ BOOLEAN_FACTS = frozenset(
         "registry_subject",
         "pending_charges_elsewhere",
         "sexual_motivation",
+        # The three the law team added when they reviewed the decision diagram.
+        # All attorney findings, so the UI must be able to post them: leaving
+        # them out would make the engine ask three questions with no way to
+        # answer, which is the exact drift the allowlist test exists to catch.
+        "traffic_exception",
+        "municipal_dv_similarity",
+        "same_act_other_disposition",
     }
 )
 DATE_FACTS = frozenset({"registry_end_date"})

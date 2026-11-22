@@ -132,10 +132,25 @@ CREATE TABLE facts (
     -- docket coded 2911-02A3 resolves to F3 through statute mapping with no
     -- fact involved. A docket that omits the subsection now asks for 'degree'
     -- instead, which is the answer the reviewer actually has.
+    --
+    -- The last three came from the law team's review of the decision diagram
+    -- and are all attorney findings, not paralegal data entry:
+    --   'traffic_exception'            R.C. 2953.16(B). A charge caught by
+    --                                  (A)(1)(a) is not barred until this is
+    --                                  ruled out.
+    --   'municipal_dv_similarity'      Whether a municipal ordinance is
+    --                                  substantially similar to R.C. 2919.25,
+    --                                  for (A)(1)(g).
+    --   'same_act_other_disposition'   Whether the same act also produced a
+    --                                  different disposition on another count,
+    --                                  which keeps a non-conviction inside
+    --                                  R.C. 2953.32 instead of 2953.33.
     fact_name     TEXT NOT NULL CHECK (fact_name IN (
                       'victim_under_13', 'registry_subject',
                       'registry_end_date', 'pending_charges_elsewhere',
-                      'degree', 'sexual_motivation')),
+                      'degree', 'sexual_motivation',
+                      'traffic_exception', 'municipal_dv_similarity',
+                      'same_act_other_disposition')),
     value         TEXT,                            -- NULL allowed when status = 'unknown'
     status        TEXT NOT NULL CHECK (status IN (
                       'scraped', 'staff_confirmed', 'client_reported', 'unknown')),

@@ -255,12 +255,21 @@ def migrate(
     #    them, and lost 'offense_subsection', which nothing ever wrote. Another
     #    CHECK, so another rebuild — this one out of rules_schema.sql, which is
     #    where facts is defined.
+    # 5. facts.fact_name also gained the three attorney findings the law team
+    #    added when they reviewed the decision diagram: 'traffic_exception',
+    #    'municipal_dv_similarity' and 'same_act_other_disposition'.
+    #
+    #    Both changes are reported separately but share one rebuild. The stored
+    #    SQL is read once, before anything is rebuilt, because a rebuild for
+    #    either reason brings the whole current CHECK across and would make the
+    #    other look as though it had already been applied.
     if _table_exists(connection, "facts"):
         stored = _stored_sql(connection, "facts")
-        if (
-            "'sexual_motivation'" not in stored
-            or "'offense_subsection'" in stored
-        ):
+        reviewer_names = (
+            "'sexual_motivation'" not in stored or "'offense_subsection'" in stored
+        )
+        law_team_names = "'traffic_exception'" not in stored
+        if reviewer_names or law_team_names:
             # Narrowing a CHECK can orphan rows. Nothing ever wrote this name,
             # so finding one means an assumption is wrong somewhere; say so
             # rather than letting the rebuild fail on a constraint deep inside
@@ -275,11 +284,18 @@ def migrate(
                     "name, so resolve these rows by hand before migrating."
                 )
             _rebuild_table(connection, "facts", schema_path=rules_schema_path)
-            applied.append(
-                "facts.fact_name accepts 'degree' and 'sexual_motivation', "
-                "drops 'offense_subsection'"
-            )
-    # 5. Lawyer eligibility overrides. Restated here (not only in rules_schema)
+            if reviewer_names:
+                applied.append(
+                    "facts.fact_name accepts 'degree' and 'sexual_motivation', "
+                    "drops 'offense_subsection'"
+                )
+            if law_team_names:
+                applied.append(
+                    "facts.fact_name accepts 'traffic_exception', "
+                    "'municipal_dv_similarity' and 'same_act_other_disposition'"
+                )
+
+    # 6. Lawyer eligibility overrides. Restated here (not only in rules_schema)
     #    so existing DBs that already have the rules tables still gain it.
     if _table_exists(connection, "rulesets") and not _table_exists(
         connection, "eligibility_overrides"

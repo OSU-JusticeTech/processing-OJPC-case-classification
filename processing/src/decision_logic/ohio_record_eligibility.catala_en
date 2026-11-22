@@ -38,6 +38,17 @@ declaration scope OhioRecordEligibility:
   # Set true only for a municipal ordinance substantially similar to a listed
   # excluded traffic offense; do not use this as a blanket ordinance exclusion.
 
+  # R.C. 2953.16(B). True means the exception has been ruled out and the
+  # (A)(1)(a) bar applies; false means the exception applies and it does not.
+  # The caller leaves it unresolved until an attorney has confirmed it, so a
+  # charge caught by (A)(1)(a) reports as unsettled rather than barred.
+  input traffic_exception_ruled_out content boolean
+
+  # R.C. 2953.32(A)(1)(g). The municipal counterpart of the input above, for
+  # an ordinance substantially similar to R.C. 2919.25 rather than to the
+  # traffic chapters. Also an attorney finding.
+  input municipal_ordinance_similar_to_domestic_violence content boolean
+
   # Traffic rule: R.C. 2953.32(A)(1)(a) excludes convictions under Chapters
   # 4506, 4507, 4510, 4511, and 4549. Do NOT mark every Title 45 offense
   # excluded. Chapter 4513 offenses may be eligible; inspect the actual offense.
@@ -116,7 +127,11 @@ declaration scope OhioRecordEligibility:
 
   internal under_13_excluded content boolean
 
+  internal traffic_caught content boolean
+
   internal traffic_excluded content boolean
+
+  internal is_domestic_violence_offense content boolean
 
   internal common_statutory_exclusion content boolean
 
@@ -164,8 +179,15 @@ scope OhioRecordEligibility:
   definition felony_degree_excluded equals
     felony_degree = 1 or felony_degree = 2
 
-  definition domestic_violence_degree_excluded equals
+  # R.C. 2953.32(A)(1)(g) reaches a municipal ordinance substantially similar
+  # to R.C. 2919.25 as well as the section itself, the same way (A)(1)(a) does
+  # for the traffic chapters. The similarity is an attorney finding.
+  definition is_domestic_violence_offense equals
     is_domestic_violence_statute
+      or municipal_ordinance_similar_to_domestic_violence
+
+  definition domestic_violence_degree_excluded equals
+    is_domestic_violence_offense
       and not (misdemeanor_degree = 3 or misdemeanor_degree = 4)
 
   definition third_degree_felony_count_excluded equals
@@ -184,8 +206,14 @@ scope OhioRecordEligibility:
     victim_under_13_in_offense_circumstances
       and not is_nonsupport_statute
 
-  definition traffic_excluded equals
+  # A charge caught by (A)(1)(a) is not barred until the R.C. 2953.16(B)
+  # exception has been ruled out, so the catch and the exception are separate
+  # terms. Both of them must resolve before the exclusion can fire.
+  definition traffic_caught equals
     excluded_traffic_chapter or is_substantially_similar_municipal_ordinance
+
+  definition traffic_excluded equals
+    traffic_caught and traffic_exception_ruled_out
 
   definition common_statutory_exclusion equals
     felony_degree_excluded

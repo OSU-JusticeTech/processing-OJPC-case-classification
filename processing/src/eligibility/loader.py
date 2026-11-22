@@ -511,8 +511,18 @@ def load_charge_inputs(
             degree_note=degree_note,
             is_felony_offense_of_violence=offense_of_violence,
             is_sexually_oriented_offense_under_rc_2950_01=sexually_oriented,
-            is_theft_in_office_statute="theft_in_office" in charge_flags,
-            is_domestic_violence_statute="domestic_violence" in charge_flags,
+            # These two read off a single statute code, so they are only False
+            # once that code has actually been read. An unmapped charge leaves
+            # them None and (A)(1)(e) and (A)(1)(g) report CANNOT TELL instead
+            # of silently passing. `charge_flags` is empty both for "mapped and
+            # carries no flags" and for "never mapped", so `mapped` is what
+            # separates them.
+            is_theft_in_office_statute=(
+                "theft_in_office" in charge_flags if charge_id in mapped else None
+            ),
+            is_domestic_violence_statute=(
+                "domestic_violence" in charge_flags if charge_id in mapped else None
+            ),
             is_protection_order_statute="protection_order_violation" in charge_flags,
             is_nonsupport_statute=(chapter == "2919" and section == "21"),
             record_includes_2921_43=record_has_2921_43,
@@ -520,6 +530,15 @@ def load_charge_inputs(
             # scraper cannot supply it. False for ORC chapters, unknown only
             # where the docket shows a municipal code we cannot classify.
             is_substantially_similar_municipal_ordinance=False,
+            municipal_ordinance_similar_to_domestic_violence=_lookup_fact(
+                facts, "municipal_dv_similarity", charge_id
+            ),
+            traffic_exception_ruled_out=_lookup_fact(
+                facts, "traffic_exception", charge_id
+            ),
+            same_act_produced_other_disposition=_lookup_fact(
+                facts, "same_act_other_disposition", charge_id
+            ),
             applicant_subject_to_chapter_2950_requirements=_lookup_fact(
                 facts, "registry_subject", charge_id
             ),
