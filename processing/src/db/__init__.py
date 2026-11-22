@@ -22,7 +22,13 @@ from .connection import (
     require_sqlite_version,
     sqlite_version_tuple,
 )
-from .ingest import IngestResult, classify_outcome, ingest_case_search, search_and_store
+from .ingest import (
+    IngestResult,
+    case_has_staff_edits,
+    classify_outcome,
+    ingest_case_search,
+    search_and_store,
+)
 from .migrate import migrate
 
 __all__ = [
@@ -39,6 +45,7 @@ __all__ = [
     "SqliteVersionError",
     "apply_rules_schema",
     "apply_schema",
+    "case_has_staff_edits",
     "classify_outcome",
     "connect",
     "has_rules_schema",

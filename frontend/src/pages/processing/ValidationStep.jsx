@@ -1,3 +1,4 @@
+import { sessionVersion, assertSessionVersion } from '../../state/sessionData.js'
 import { useEffect, useLayoutEffect, useState } from 'react'
 import {
   fetchCourtDocumentBlob,
@@ -62,6 +63,30 @@ function emptyChargeFacts(caseRecord) {
   return init
 }
 
+/** Restore previously saved facts from the case lookup payload. */
+function hydrateChargeFacts(caseRecord) {
+  const init = emptyChargeFacts(caseRecord)
+  const saved = caseRecord?.confirmed_facts?.charges || {}
+  for (const [chargeId, facts] of Object.entries(saved)) {
+    init[chargeId] = {
+      ...(init[chargeId] || {
+        victim_under_13: '',
+        registry_subject: '',
+        registry_end_date: '',
+      }),
+      ...facts,
+    }
+  }
+  return init
+}
+
+function hydrateClientFacts(caseRecord) {
+  const saved = caseRecord?.confirmed_facts?.client || {}
+  return {
+    pending_charges_elsewhere: saved.pending_charges_elsewhere ?? '',
+  }
+}
+
 function emptyClient(caseRecord) {
   const client = caseRecord?.client || {}
   return {
@@ -98,11 +123,11 @@ export default function ValidationStep({
     (caseRecord?.charges || []).map((c) => ({ ...c })),
   )
   const [chargeFacts, setChargeFacts] = useState(() =>
-    emptyChargeFacts(caseRecord),
+    hydrateChargeFacts(caseRecord),
   )
-  const [clientFacts, setClientFacts] = useState({
-    pending_charges_elsewhere: '',
-  })
+  const [clientFacts, setClientFacts] = useState(() =>
+    hydrateClientFacts(caseRecord),
+  )
   const [documents, setDocuments] = useState([])
   const [docsLoading, setDocsLoading] = useState(true)
   const [docsError, setDocsError] = useState(null)
@@ -111,6 +136,17 @@ export default function ValidationStep({
   const [docLoading, setDocLoading] = useState(false)
   const [docError, setDocError] = useState(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+
+  // Re-bind the form when a different stored case is opened so edits from the
+  // previous case cannot leak into this one, and saved facts reload.
+  useEffect(() => {
+    setClient(emptyClient(caseRecord))
+    setCaseFields(emptyCase(caseRecord))
+    setCharges((caseRecord?.charges || []).map((c) => ({ ...c })))
+    setChargeFacts(hydrateChargeFacts(caseRecord))
+    setClientFacts(hydrateClientFacts(caseRecord))
+    setConfirmOpen(false)
+  }, [caseRecord?.id])
 
   useEffect(() => {
     let cancelled = false
@@ -221,6 +257,7 @@ export default function ValidationStep({
   }
 
   async function openDocument(doc) {
+    const version = sessionVersion()
     if (!doc.available) {
       setDocError(doc.unavailable_reason || 'Document is not available.')
       return
@@ -237,7 +274,7 @@ export default function ValidationStep({
     setDocLoading(true)
     try {
       const { blob, contentType } = await fetchCourtDocumentBlob(doc.doc_id)
-      const url = putCachedDocument(doc.doc_id, blob, contentType)
+      const url = putCachedDocument(doc.doc_id, blob, contentType, version)
       setDocUrl(url)
     } catch (err) {
       setDocError(err.message || 'Could not open that document.')
@@ -254,8 +291,11 @@ export default function ValidationStep({
     setDocError(null)
   }
 
+  const [documentSession] = useState(sessionVersion)
+
   function openDocumentInNewTab() {
     if (!docUrl) return
+    assertSessionVersion(documentSession)
     window.open(docUrl, '_blank', 'noopener,noreferrer')
   }
 

@@ -336,13 +336,13 @@ describe('ClientInfoScreen', () => {
     expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
   })
 
-  it('warns before refresh or leaving the browser page', () => {
+  it('allows refresh without an unsaved-work warning', () => {
     renderFlow()
     const event = new Event('beforeunload', { cancelable: true })
 
     window.dispatchEvent(event)
 
-    expect(event.defaultPrevented).toBe(true)
+    expect(event.defaultPrevented).toBe(false)
   })
 
   it('keeps client edits after returning to Upload and carries them into Review', async () => {

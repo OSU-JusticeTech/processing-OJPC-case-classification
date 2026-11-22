@@ -1,6 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
-import AppNav from '../../shared/AppNav.jsx'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import {
   formatFutureAddress,
@@ -37,16 +36,6 @@ export default function ClientInfoScreen() {
   const [confirmMissingOpen, setConfirmMissingOpen] = useState(false)
   const [ssnRevealed, setSsnRevealed] = useState(false)
   const [ssnEditing, setSsnEditing] = useState(false)
-
-  useEffect(() => {
-    if (!client) return undefined
-    function warnBeforeLeaving(event) {
-      event.preventDefault()
-      event.returnValue = ''
-    }
-    window.addEventListener('beforeunload', warnBeforeLeaving)
-    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
-  }, [client])
 
   if (!client || workflow.cases.length === 0) {
     return <Navigate to="/upload" replace />
@@ -122,7 +111,6 @@ export default function ClientInfoScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page">
       <p className="breadcrumb">Dashboard / New Case / Client Info</p>
       <h1>Client Information</h1>

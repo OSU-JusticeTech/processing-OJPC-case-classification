@@ -1,15 +1,8 @@
-/* Attorney sign-off */
+/* Sign-off */
 
 .sign-off-acknowledge {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  margin-top: 16px;
+  margin: 0 0 16px;
   font-size: 14px;
-}
-
-.sign-off-acknowledge input {
-  margin: 2px 0 0;
 }
 
 .sign-off input {
@@ -116,5 +109,3 @@
 .download-header .button-back:disabled:hover {
   background: var(--color-white);
 }
-
-/* Missing info never blocks downloads; this only warns */
