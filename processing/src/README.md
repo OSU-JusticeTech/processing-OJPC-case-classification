@@ -30,8 +30,13 @@ Current pieces:
   override always names someone; the UI sends the signed-in user. **That name is asserted by
   the caller, not verified**, and the routes are not restricted to lawyers — the same as
   `signed_by` on a validation. Gate them once there is real sign-in.
-- `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec the
-  eligibility engine is checked against (the Python helpers here are the original prototype).
+- `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec.
+  `eligibility/rules.py` mirrors it 1:1 on predicate names and `service.py` records its path
+  on every result, but **the correspondence is maintained and reviewed by hand** — the spec is
+  not compiled or executed, and nothing diffs the two automatically. Treat it as the statement
+  of what the rules are supposed to say, not as a second implementation that agrees.
+  `ohio_catala_input_data.py` is the inspection/CSV-export gatherer (one wide DataFrame per
+  client); it is not in the request path, which is what `eligibility/loader.py` exists for.
 - `workflow.py` — shared search/store/view helpers used by the CLI and API
   (including smart Search: load stored case or Clerk → store).
 - `api/server.py` — FastAPI app exposing `/api/processing/*` for the React UI

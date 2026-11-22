@@ -208,7 +208,6 @@ def test_save_and_reload_validation_and_facts(conn_rules):
     assert charge["money_owed"] is False
     assert charge["notes"] == "Checked"
     assert charge.get("eligible") is None
-    assert "Eligible (prototype)" not in (charge.get("notes") or "")
     assert reloaded["confirmed_facts"]["client"]["pending_charges_elsewhere"] == "false"
     assert reloaded["confirmed_facts"]["charges"][str(charge_id)]["victim_under_13"] == "false"
     assert saved["charges"][0]["sentence"] == "12 months"

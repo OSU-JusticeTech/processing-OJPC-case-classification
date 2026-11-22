@@ -436,9 +436,9 @@ def _workbook_cells(content: bytes) -> list[str]:
 def test_export_carries_engine_determination_not_prototype(api_client):
     """The workbook must agree with the screen, and cite its rule.
 
-    The prototype assessment still fills charges.eligible for other callers;
-    the export must not read it, or a signed artifact would disagree with the
-    determination the reviewer saw.
+    charges.eligible is whatever the reviewer entered on the validation
+    screen. The export must not read it in place of the engine, or a signed
+    artifact would disagree with the determination the reviewer saw.
     """
     validated = _validated_case(api_client, "SYN-XLSX-ENG")
     assert validated.status_code == 200

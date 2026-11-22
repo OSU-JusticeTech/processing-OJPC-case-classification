@@ -12,13 +12,13 @@ has to be settled first.
 
 | Artifact | Role |
 |---|---|
-| `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. |
-| `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. |
+| `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. Not compiled or executed: the spec is read, the agreement is kept by hand. |
+| `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. Nothing diffs the two automatically, so a change to one is only reflected in the other by someone making it. |
 | `processing/src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
 | `ORC Ann. 2953.32/.33/.34.Pdf` | The statutory text, current through File 102 of the 136th General Assembly. |
 | `OJPC_Questions_Partially Answered.docx` | OJPC's written answers. Authoritative over the client handout. |
 | `processing/tests/eligibility/test_rules.py` | Unit tests of the rules. |
-| `processing/tests/golden/` | Attorney-confirmed case outcomes. Still empty. |
+| `processing/tests/golden/` | Attorney-confirmed case outcomes. 12 cases (G-001…G-012), run as their own CI gate. Outcomes are the team's statutory reading until OJPC signs them off. |
 
 The seed JSON is the audit trail: when a statute changes, its git diff shows
 exactly which classifications and periods moved, and the golden suite then

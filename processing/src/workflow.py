@@ -257,80 +257,6 @@ def _client_dict(connection: sqlite3.Connection, client_id: int) -> dict[str, An
     }
 
 
-def assess_charge_eligibility(charge: dict[str, Any]) -> dict[str, Any]:
-    """Prototype eligibility assessment — not a finalized legal decision tree.
-
-    Uses disposition outcome only to produce a transparent UI explanation.
-    Staff should treat results as provisional until the rules engine lands.
-    """
-    outcome = (charge.get("outcome") or "unknown").lower()
-    offense = charge.get("raw_offense_text") or ""
-    degree = charge.get("degree") or "unknown"
-    steps: list[dict[str, str]] = [
-        {
-            "condition": "Charge / count identified",
-            "result": f"{offense} ({degree})" if degree else offense,
-        },
-        {
-            "condition": "Disposition outcome recorded",
-            "result": outcome,
-        },
-    ]
-
-    if outcome in {"dismissed", "acquitted", "ignored"}:
-        steps.append(
-            {
-                "condition": "Non-conviction disposition (prototype)",
-                "result": "Provisional: may be eligible for sealing/expungement review",
-            }
-        )
-        return {
-            "eligible": True,
-            "label": "Eligible (prototype)",
-            "summary": (
-                "Prototype assessment: non-conviction disposition. "
-                "Attorney review still required."
-            ),
-            "steps": steps,
-            "engine": "prototype_v1",
-        }
-
-    if outcome == "convicted":
-        steps.append(
-            {
-                "condition": "Conviction disposition (prototype)",
-                "result": (
-                    "Full statutory rules (waiting periods, offense flags, "
-                    "clumping) are not applied yet — marked for attorney review"
-                ),
-            }
-        )
-        return {
-            "eligible": None,
-            "label": "Needs review (prototype)",
-            "summary": (
-                "Prototype assessment: conviction recorded. "
-                "Eligibility rules engine not yet applied."
-            ),
-            "steps": steps,
-            "engine": "prototype_v1",
-        }
-
-    steps.append(
-        {
-            "condition": "Outcome unknown or incomplete",
-            "result": "Cannot assess until disposition is confirmed",
-        }
-    )
-    return {
-        "eligible": None,
-        "label": "Unknown",
-        "summary": "Disposition outcome is unknown; staff must confirm before eligibility.",
-        "steps": steps,
-        "engine": "prototype_v1",
-    }
-
-
 def case_record_from_row(
     connection: sqlite3.Connection, case: sqlite3.Row
 ) -> dict[str, Any]:
@@ -349,13 +275,11 @@ def case_record_from_row(
     if client["full_name"] in {"", DEMO_CLIENT_NAME} and caption:
         client = {**client, "full_name_hint": caption}
 
-    # Keep prototype assessment under `eligibility` only. Do not copy it into
-    # editable `eligible` / `notes` fields — that made reopened forms look
-    # like staff had saved defaults they never entered.
-    enriched_charges = [
-        {**charge, "eligibility": assess_charge_eligibility(charge)}
-        for charge in charges
-    ]
+    # Charges carry no per-charge verdict here. The determination comes from
+    # the rules engine via /api/processing/eligibility, which cites the statute
+    # it applied; a second, weaker opinion attached to the record only invited
+    # the two to disagree. `eligible` and `notes` stay as the reviewer left them.
+    enriched_charges = [{**charge} for charge in charges]
     charge_ids = [int(c["id"]) for c in enriched_charges]
 
     return {

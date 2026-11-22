@@ -385,6 +385,13 @@ def load_charge_inputs(
     Each element is (default_inputs, alternate_inputs). `alternate_inputs` is
     not None only when a discretionary clump group makes the felony count
     ambiguous, in which case the caller reports both scenarios.
+
+    Narrower than it sounds: the alternate is built only for a third-degree
+    felony. R.C. 2953.32(A)(1)(h) is the only rule whose answer turns on the
+    felony count, so grouping can only change a verdict there. Every other
+    charge gets the grouped counts and one scenario, because a second scenario
+    identical to the first would ask a reviewer to choose between two readings
+    that agree.
     """
     current = as_of_date or date.today()
     flags = _flags_by_charge(connection, ruleset_id, client_id)

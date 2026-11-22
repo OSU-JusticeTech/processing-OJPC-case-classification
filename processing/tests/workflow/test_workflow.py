@@ -8,7 +8,6 @@ import pytest
 
 from db import initialize_database, ingest_case_search
 from workflow import (
-    assess_charge_eligibility,
     ensure_demo_client,
     export_case_chs_xlsx,
     find_cases_by_number,
@@ -129,15 +128,6 @@ def test_resolve_loads_stored_without_rescrape(conn, monkeypatch):
     assert payload["source"] == "database"
     assert payload["was_already_stored"] is True
     assert payload["case"]["case_number"] == "SYN-1001"
-
-
-def test_prototype_eligibility_for_dismissed_charge():
-    result = assess_charge_eligibility(
-        {"outcome": "dismissed", "raw_offense_text": "THEFT", "degree": "M1"}
-    )
-    assert result["eligible"] is True
-    assert result["engine"] == "prototype_v1"
-    assert result["steps"]
 
 
 def test_export_chs_bytes(conn):
