@@ -6,11 +6,6 @@ determination with the reasoning behind it.
 
 Current pieces:
 
-- `dev_auth.py` / `dev_data.py` — temporary local-only opaque sessions, synthetic
-  in-memory database/document fixtures, and signed CHS export. Activated only by
-  the verified loopback runner with explicit backend opt-in; no live court or
-  existing database access. See [local development](../docs/authentication.md#temporary-local-development-mode).
-
 - `db/` — SQLite schema (`schema.sql`), connection helpers, and scrape ingest
   (`ingest_case_search` / `search_and_store`). Default DB file: `data/ojpc.sqlite`.
   The core schema mirrors the conviction history spreadsheet: `clients` holds the header,
@@ -31,9 +26,6 @@ Current pieces:
   (including smart Search: load stored case or Clerk → store).
 - `api_server.py` — FastAPI app exposing `/api/processing/*` for the React UI
   (search, documents, validation save, eligibility, CHS export, rulesets for Law Rules).
-- `api_auth.py` verifies tenant-independent Microsoft signing keys and scoped
-  Processing access tokens. Organizational access and the personal `tid:oid`
-  allowlist guard record routes. See [authentication setup](../docs/authentication.md).
 - `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
 - `chs_export.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.
 - `testing_cli.py` — temporary interactive CLI (same core search/store path as the UI).

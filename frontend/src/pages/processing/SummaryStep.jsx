@@ -1,4 +1,3 @@
-import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useState } from 'react'
 import { downloadCaseWorkbook } from '../../api/processing.js'
 import EligibilityPanel, { outcomeLabel } from './EligibilityPanel.jsx'
@@ -44,7 +43,6 @@ export default function SummaryStep({
   )
 
   async function handleDownload() {
-    const version = sessionVersion()
     setDownloadError(null)
     setDownloading(true)
     try {
@@ -52,14 +50,14 @@ export default function SummaryStep({
         caseId: caseRecord.id,
         signedBy: signature?.signedBy,
       })
-      const url = createSessionObjectUrl(blob, version)
+      const url = URL.createObjectURL(blob)
       const anchor = document.createElement('a')
       anchor.href = url
       anchor.download = filename
       document.body.appendChild(anchor)
       anchor.click()
       anchor.remove()
-      revokeSessionObjectUrl(url)
+      URL.revokeObjectURL(url)
     } catch (err) {
       setDownloadError(err.message || 'Download failed.')
     } finally {

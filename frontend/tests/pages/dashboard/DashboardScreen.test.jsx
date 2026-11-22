@@ -1,27 +1,31 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import DashboardScreen from '../../../src/pages/dashboard/DashboardScreen.jsx'
 import ApplicationLayout from '../../../src/shared/ApplicationLayout.jsx'
-import { WorkflowProvider, createInitialWorkflow, useWorkflow } from '../../../src/state/WorkflowContext.jsx'
+import { WORKFLOW_STORAGE_KEY, WorkflowProvider, createInitialWorkflow } from '../../../src/state/WorkflowContext.jsx'
 
 function CurrentPath() {
   return <p data-testid="path">{useLocation().pathname}</p>
 }
 
-function renderDashboard(sessions = [], path = '/dashboard') {
-  let manager
-  function ObserveWorkflow() {
-    manager = useWorkflow()
-    return null
-  }
+function seedSessions(sessions, activeSessionId = sessions[0]?.id ?? null) {
+  window.sessionStorage.setItem(WORKFLOW_STORAGE_KEY, JSON.stringify({
+    sessions: sessions.map((session) => ({
+      lastPath: '/upload',
+      ...session,
+      workflow: { ...createInitialWorkflow(), ...session.workflow },
+    })),
+    activeSessionId,
+  }))
+}
 
-  render(
+function renderDashboard(path = '/dashboard') {
+  return render(
     <AuthProvider>
       <MemoryRouter initialEntries={[path]}>
         <WorkflowProvider>
-          <ObserveWorkflow />
           <Routes>
             <Route path="/dashboard" element={<DashboardScreen />} />
             <Route element={<ApplicationLayout />}>
@@ -32,23 +36,12 @@ function renderDashboard(sessions = [], path = '/dashboard') {
       </MemoryRouter>
     </AuthProvider>,
   )
-
-  const ids = []
-  act(() => {
-    for (const session of sessions) {
-      ids.push(manager.createSession({ ...createInitialWorkflow(), ...session.workflow }))
-      manager.setSessionPath(session.lastPath || '/upload')
-    }
-  })
-  if (ids.length) act(() => manager.switchSession(ids[0]))
-  return () => manager.sessions
 }
 
 describe('DashboardScreen', () => {
   it('shows an empty state when there are no cases', () => {
     renderDashboard()
     expect(screen.getByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
-    expect(screen.getByText(/refreshing or closing this tab/i)).toBeVisible()
     expect(screen.queryByRole('list', { name: 'Applications' })).not.toBeInTheDocument()
   })
 
@@ -63,24 +56,26 @@ describe('DashboardScreen', () => {
   })
 
   it('hides drafts and keeps only one draft at a time', async () => {
-    const getSessions = renderDashboard([
-      { workflow: { client: { fullName: 'Saved Client' } } },
-      { workflow: { client: { fullName: 'Draft Client' }, draft: true } },
+    seedSessions([
+      { id: 'saved', workflow: { client: { fullName: 'Saved Client' } } },
+      { id: 'draft', workflow: { client: { fullName: 'Draft Client' }, draft: true } },
     ])
+    renderDashboard()
     expect(screen.getByText('Saved Client')).toBeInTheDocument()
     expect(screen.queryByText('Draft Client')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'New application' }))
-    const saved = getSessions()
-    expect(saved.some((session) => session.workflow.client?.fullName === 'Draft Client')).toBe(false)
+    const saved = JSON.parse(window.sessionStorage.getItem(WORKFLOW_STORAGE_KEY)).sessions
+    expect(saved.map((session) => session.id)).not.toContain('draft')
     expect(saved.filter((session) => session.workflow.draft)).toHaveLength(1)
   })
 
   it('lists cases by client name, or Untitled when blank', () => {
-    renderDashboard([
-      { workflow: { client: { fullName: 'Morgan Example' }, upload: { fileName: 'morgan.xlsx', data: null, selectedCaseIds: [] } } },
-      { workflow: {} },
+    seedSessions([
+      { id: 'a', workflow: { client: { fullName: 'Morgan Example' }, upload: { fileName: 'morgan.xlsx', data: null, selectedCaseIds: [] } } },
+      { id: 'b', workflow: {} },
     ])
+    renderDashboard()
     const list = screen.getByRole('list', { name: 'Applications' })
     expect(within(list).getByText('Morgan Example')).toBeInTheDocument()
     expect(within(list).getByText('morgan.xlsx')).toBeInTheDocument()
@@ -88,22 +83,24 @@ describe('DashboardScreen', () => {
   })
 
   it('resumes a case on the page where it left off', async () => {
-    renderDashboard([
-      { workflow: { client: { fullName: 'First Client' } } },
-      { lastPath: '/applications', workflow: { client: { fullName: 'Second Client' }, cases: [{ id: 'c1' }] } },
+    seedSessions([
+      { id: 'a', workflow: { client: { fullName: 'First Client' } } },
+      { id: 'b', lastPath: '/applications', workflow: { client: { fullName: 'Second Client' }, cases: [{ id: 'c1' }] } },
     ])
+    renderDashboard()
     await userEvent.click(screen.getByRole('button', { name: /^Second Client/ }))
     expect(screen.getByTestId('path')).toHaveTextContent('/applications')
   })
 
   it('shows each application\'s status, with Done only when signed off on Sign & Download', () => {
-    renderDashboard([
-      { lastPath: '/upload', workflow: { client: { fullName: 'Uploading Client' } } },
-      { lastPath: '/applications', workflow: { client: { fullName: 'Reviewing Client' } } },
-      { lastPath: '/download', workflow: { client: { fullName: 'Unsigned Client' } } },
-      { lastPath: '/download', workflow: { client: { fullName: 'Signed Client' }, signature: { signedOff: true } } },
-      { lastPath: '/client-info', workflow: { client: { fullName: 'Edited Client' }, signature: { signedOff: true } } },
+    seedSessions([
+      { id: 'a', lastPath: '/upload', workflow: { client: { fullName: 'Uploading Client' } } },
+      { id: 'b', lastPath: '/applications', workflow: { client: { fullName: 'Reviewing Client' } } },
+      { id: 'c', lastPath: '/download', workflow: { client: { fullName: 'Unsigned Client' } } },
+      { id: 'd', lastPath: '/download', workflow: { client: { fullName: 'Signed Client' }, signature: { signedOff: true } } },
+      { id: 'e', lastPath: '/client-info', workflow: { client: { fullName: 'Edited Client' }, signature: { signedOff: true } } },
     ])
+    renderDashboard()
     const statusOf = (name) => screen.getByText(name).closest('li').querySelector('.dashboard-status').textContent
     expect(statusOf('Uploading Client')).toBe('Uploading')
     expect(statusOf('Reviewing Client')).toBe('Review & Edit')
@@ -113,10 +110,11 @@ describe('DashboardScreen', () => {
   })
 
   it('removes a case from the list', async () => {
-    renderDashboard([
-      { workflow: { client: { fullName: 'First Client' } } },
-      { workflow: { client: { fullName: 'Second Client' } } },
+    seedSessions([
+      { id: 'a', workflow: { client: { fullName: 'First Client' } } },
+      { id: 'b', workflow: { client: { fullName: 'Second Client' } } },
     ])
+    renderDashboard()
     await userEvent.click(screen.getByRole('button', { name: 'Remove First Client' }))
     expect(screen.getByText('First Client')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Yes, remove' }))
@@ -130,17 +128,18 @@ describe('DashboardScreen', () => {
   })
 
   it('shows the open application in the sidebar, with a link back to the Dashboard', async () => {
-    renderDashboard([{ workflow: { client: { fullName: 'Morgan Example' } } }], '/upload')
+    seedSessions([{ id: 'a', workflow: { client: { fullName: 'Morgan Example' } } }])
+    renderDashboard('/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
     expect(within(sidebar).getByText('Morgan Example')).toBeInTheDocument()
-    expect(within(sidebar).getByText(/refreshing or closing this tab/i)).toBeVisible()
 
     await userEvent.click(within(sidebar).getByRole('link', { name: 'Dashboard' }))
     expect(screen.getByRole('heading', { name: 'Application Dashboard' })).toBeInTheDocument()
   })
 
   it('keeps the application when removal is cancelled', async () => {
-    renderDashboard([{ workflow: { client: { fullName: 'First Client' } } }])
+    seedSessions([{ id: 'a', workflow: { client: { fullName: 'First Client' } } }])
+    renderDashboard()
     await userEvent.click(screen.getByRole('button', { name: 'Remove First Client' }))
     expect(screen.getByRole('alert')).toHaveTextContent('This deletes everything entered for this application.')
 
@@ -150,7 +149,8 @@ describe('DashboardScreen', () => {
   })
 
   it('disables the later steps until the active case has selected cases', () => {
-    renderDashboard([{ workflow: {} }], '/upload')
+    seedSessions([{ id: 'a', workflow: {} }])
+    renderDashboard('/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
     expect(within(sidebar).getByRole('link', { name: 'Upload Spreadsheet' })).toBeInTheDocument()
     expect(within(sidebar).queryByRole('link', { name: 'Client Information' })).not.toBeInTheDocument()
@@ -161,7 +161,8 @@ describe('DashboardScreen', () => {
   })
 
   it('asks to select cases once a spreadsheet is uploaded but Next not clicked', () => {
-    renderDashboard([{ workflow: { upload: { fileName: 'a.xlsx', data: { cases: [] }, selectedCaseIds: [] } } }], '/upload')
+    seedSessions([{ id: 'a', workflow: { upload: { fileName: 'a.xlsx', data: { cases: [] }, selectedCaseIds: [] } } }])
+    renderDashboard('/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
     expect(within(sidebar).getByText('Client Information')).toHaveAccessibleDescription(
       'Select the cases to file and click Next to continue.',

@@ -25,6 +25,7 @@ export default function DashboardScreen() {
   const {
     sessions,
     activeSessionId,
+    storageError,
     createSession,
     switchSession,
     removeSession,
@@ -69,7 +70,7 @@ export default function DashboardScreen() {
         {savedSessions.length > 0 && newCaseButton}
       </div>
 
-      <p className="hint">Refreshing or closing this tab, signing out, or letting your session expire clears all applications in this tab.</p>
+      {storageError && <p className="dashboard-error" role="alert">{storageError}</p>}
 
       {savedSessions.length === 0 ? (
         <section className="card dashboard-empty">
