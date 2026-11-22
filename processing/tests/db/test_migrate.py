@@ -460,10 +460,42 @@ def test_migrate_adds_the_override_reasoning_column_to_an_existing_database(
     conn = initialize_database(tmp_path / "pre-reasoning.sqlite")
     apply_rules_schema(conn)
     try:
-        # SQLite can drop a column, which is the cheapest way to get the
-        # pre-migration shape without pinning a copy of the old DDL here.
-        conn.execute(
-            "ALTER TABLE eligibility_overrides DROP COLUMN engine_reasons_json"
+        # Rebuilt from explicit pre-migration DDL rather than ALTER TABLE DROP
+        # COLUMN. Dropping depends on SQLite rewriting the stored CREATE, which
+        # behaves differently across versions: this test passed on 3.53 locally
+        # and failed on the runner's older build. The old shape is three lines,
+        # so state it instead of depending on that.
+        conn.executescript(
+            """
+            DROP TABLE eligibility_overrides;
+            CREATE TABLE eligibility_overrides (
+                id                      INTEGER PRIMARY KEY,
+                charge_id               INTEGER NOT NULL REFERENCES charges(id),
+                remedy                  TEXT NOT NULL
+                                        CHECK (remedy IN ('seal', 'expunge')),
+                scenario                TEXT NOT NULL DEFAULT 'default'
+                                        CHECK (scenario IN (
+                                            'default', 'clumped', 'not_clumped')),
+                action                  TEXT NOT NULL
+                                        CHECK (action IN ('set', 'clear')),
+                overridden_outcome      TEXT CHECK (
+                                            overridden_outcome IS NULL
+                                            OR overridden_outcome IN (
+                                                'likely_eligible',
+                                                'likely_ineligible',
+                                                'needs_review')),
+                reason                  TEXT NOT NULL,
+                overridden_by           TEXT NOT NULL,
+                recorded_at             TEXT NOT NULL DEFAULT (datetime('now')),
+                engine_outcome          TEXT NOT NULL CHECK (engine_outcome IN (
+                                            'likely_eligible',
+                                            'likely_ineligible',
+                                            'needs_review')),
+                input_sha256_at_override TEXT
+            ) STRICT;
+            CREATE INDEX IF NOT EXISTS idx_eligibility_overrides_lookup
+                ON eligibility_overrides(charge_id, remedy, scenario, recorded_at);
+            """
         )
         conn.commit()
         cols = [r[1] for r in conn.execute("PRAGMA table_info(eligibility_overrides)")]

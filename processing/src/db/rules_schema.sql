@@ -230,6 +230,20 @@ CREATE INDEX idx_facts_lookup ON facts(client_id, charge_id, fact_name, recorded
 -- is never deleted: each set/clear is a new row, and the latest row wins.
 -- input_sha256_at_override lets the UI flag when case facts changed after the
 -- override was recorded so a stale manual outcome is not presented as current.
+--
+-- engine_reasons_json holds the engine's reasoning at the moment it was
+-- overruled: the conditions it evaluated, their statuses and citations, and the
+-- earliest date it had computed. Snapshotted rather than pointed at by
+-- evaluation_id, because the override route evaluates with persist=False so
+-- there is no evaluation row to reference, and a later re-run must not be able
+-- to change what the record says the attorney disagreed with. It is the "what
+-- did the tool say" half of the audit trail; `reason` is the "why the attorney
+-- disagreed" half, and a determination that cannot show both is not reviewable.
+--
+-- Column comments are kept out here on purpose. SQLite's ALTER TABLE DROP
+-- COLUMN rewrites the stored DDL, and a comment sitting between the last two
+-- columns becomes a dangling trailer once the final column goes, which older
+-- SQLite rejects with "incomplete input".
 ------------------------------------------------------------
 
 CREATE TABLE eligibility_overrides (
@@ -256,16 +270,6 @@ CREATE TABLE eligibility_overrides (
                                 'needs_review'
                             )),
     input_sha256_at_override TEXT,
-    -- The engine's reasoning at the moment it was overruled: the conditions it
-    -- evaluated, their statuses and citations, and the earliest date it had
-    -- computed. Snapshotted as JSON rather than pointed at by evaluation_id,
-    -- because the override route evaluates with persist=False, so there is no
-    -- evaluation row to reference, and a later re-run must not be able to
-    -- change what the record says the attorney disagreed with.
-    --
-    -- This is the "what did the tool say" half of the audit trail;
-    -- `reason` is the "why the attorney disagreed" half. A determination that
-    -- cannot show both is not reviewable.
     engine_reasons_json     TEXT
 ) STRICT;
 

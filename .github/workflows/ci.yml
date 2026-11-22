@@ -235,6 +235,21 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v7
 
+      # Catala ships through opam, not a container. The first version of this
+      # job guessed at a catalalang/catala Docker image, which does not exist:
+      # "pull access denied ... repository does not exist".
+      - name: Set up OCaml
+        id: ocaml
+        continue-on-error: true
+        uses: ocaml/setup-ocaml@v3
+        with:
+          ocaml-compiler: '5'
+
+      - name: Install Catala
+        id: install
+        continue-on-error: true
+        run: opam install --yes catala
+
       - name: Typecheck the spec
         id: typecheck
         continue-on-error: true
@@ -242,17 +257,22 @@ jobs:
           set -uo pipefail
           spec=processing/src/decision_logic/ohio_record_eligibility.catala_en
           test -f "$spec" || { echo "::error::$spec is missing"; exit 1; }
-          docker run --rm -v "$PWD:/w" -w /w catalalang/catala:latest \
-            catala typecheck "$spec"
+          opam exec -- catala --version
+          opam exec -- catala typecheck "$spec"
 
       - name: Report
         run: |
+          echo "setup-ocaml: ${{ steps.ocaml.outcome }}"
+          echo "opam install catala: ${{ steps.install.outcome }}"
+          echo "catala typecheck: ${{ steps.typecheck.outcome }}"
           if [ "${{ steps.typecheck.outcome }}" = "success" ]; then
             echo "Spec typechecks. Safe to make this job required."
+          elif [ "${{ steps.install.outcome }}" != "success" ]; then
+            echo "::warning::Catala never installed, so the spec was not checked."
+            echo "::warning::The toolchain is the problem here, not the spec."
           else
-            echo "::warning::catala typecheck did not succeed. Either the spec"
-            echo "::warning::is invalid or the image/command needs correcting."
-            echo "::warning::This step is informational; see the job comment."
+            echo "::warning::Catala installed and rejected the spec. This one is"
+            echo "::warning::real: read the typecheck step and fix the .catala_en."
           fi
 
   backend-tests:
