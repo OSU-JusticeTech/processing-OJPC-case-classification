@@ -338,6 +338,19 @@ def migrate(
         )
         applied.append("eligibility_overrides added")
 
+    # 7. eligibility_overrides gained the engine's reasoning at override time.
+    #    Nullable, so it simply adds: rows written before this step keep the
+    #    outcome they recorded and report no snapshot, which is honest. They
+    #    cannot be backfilled, because the reasoning they were overruling was
+    #    never written down.
+    if _table_exists(connection, "eligibility_overrides") and (
+        "engine_reasons_json" not in _columns(connection, "eligibility_overrides")
+    ):
+        connection.execute(
+            "ALTER TABLE eligibility_overrides ADD COLUMN engine_reasons_json TEXT"
+        )
+        applied.append("eligibility_overrides.engine_reasons_json added")
+
     if applied:
         connection.commit()
     return applied

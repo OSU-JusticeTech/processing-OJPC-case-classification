@@ -211,4 +211,59 @@ describe('SummaryStep eligibility results', () => {
     expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'No' })).toBeNull()
   })
+  it('holds the CHS export and explains why when an override is recorded', () => {
+    // The workbook carries only the engine result, and the Submission team
+    // reads that cell to pick the filing, so an override has to stop the
+    // export rather than quietly disagree with it.
+    const overridden = {
+      ...eligibility,
+      charges: [
+        {
+          ...eligibility.charges[0],
+          default: {
+            ...eligibility.charges[0].default,
+            seal: {
+              ...eligibility.charges[0].default.seal,
+              effective_outcome: 'likely_ineligible',
+              override: {
+                active: true,
+                overridden_outcome: 'likely_ineligible',
+                reason: 'Attorney found an unmodelled bar.',
+                overridden_by: 'counsel@ohiojpc.org',
+                stale: false,
+              },
+            },
+          },
+        },
+        eligibility.charges[1],
+      ],
+    }
+
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={overridden}
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.getByText(/CHS export is on hold/i)).toBeTruthy()
+    expect(screen.getByText(/the attorney overruled/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /download/i })).toBeDisabled()
+  })
+
+  it('allows the export when no override is recorded', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={eligibility}
+        onHome={() => {}}
+      />,
+    )
+
+    expect(screen.queryByText(/CHS export is on hold/i)).toBeNull()
+    expect(screen.getByRole('button', { name: /download/i })).toBeEnabled()
+  })
 })

@@ -8,6 +8,7 @@ but is marked stale so it is not silently presented as current.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Any, Optional
 
@@ -20,6 +21,30 @@ VALID_SCENARIOS = frozenset({"default", "clumped", "not_clumped"})
 
 class OverrideError(ValueError):
     """Invalid override request."""
+
+
+def _encode_reasons(reasons: Optional[dict[str, Any]]) -> Optional[str]:
+    """Serialize the engine's reasoning for storage, or None if absent.
+
+    Never raises: a snapshot that cannot be encoded must not stop an attorney
+    recording their determination. The override is the point; the snapshot is
+    provenance, and a missing one is visible as null rather than pretended.
+    """
+    if not reasons:
+        return None
+    try:
+        return json.dumps(reasons, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return None
+
+
+def _decode_reasons(raw: Optional[str]) -> Optional[dict[str, Any]]:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except (TypeError, ValueError):
+        return None
 
 
 def ensure_overrides_table(connection: sqlite3.Connection) -> None:
@@ -42,6 +67,11 @@ def _row_to_dict(row: sqlite3.Row) -> dict[str, Any]:
         "recorded_at": row["recorded_at"],
         "engine_outcome": row["engine_outcome"],
         "input_sha256_at_override": row["input_sha256_at_override"],
+        "engine_reasons": _decode_reasons(
+            row["engine_reasons_json"]
+            if "engine_reasons_json" in row.keys()
+            else None
+        ),
     }
 
 
@@ -112,6 +142,9 @@ def current_override(
         "overridden_at": latest["recorded_at"],
         "engine_outcome_at_override": latest["engine_outcome"],
         "input_sha256_at_override": latest["input_sha256_at_override"],
+        # What the engine had concluded, and why, at the moment it was
+        # overruled. None for rows written before the column existed.
+        "engine_reasons_at_override": latest.get("engine_reasons"),
         "stale": stale,
         "stale_reason": " ".join(stale_reasons) if stale_reasons else None,
         "id": latest["id"],
@@ -129,6 +162,7 @@ def set_override(
     overridden_by: str,
     engine_outcome: str,
     input_sha256: Optional[str] = None,
+    engine_reasons: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
     if remedy not in VALID_REMEDIES:
         raise OverrideError(f"Invalid remedy {remedy!r}.")
@@ -156,8 +190,9 @@ def set_override(
         """
         INSERT INTO eligibility_overrides
             (charge_id, remedy, scenario, action, overridden_outcome, reason,
-             overridden_by, engine_outcome, input_sha256_at_override)
-        VALUES (?, ?, ?, 'set', ?, ?, ?, ?, ?)
+             overridden_by, engine_outcome, input_sha256_at_override,
+             engine_reasons_json)
+        VALUES (?, ?, ?, 'set', ?, ?, ?, ?, ?, ?)
         """,
         (
             charge_id,
@@ -168,6 +203,7 @@ def set_override(
             who,
             engine_outcome,
             input_sha256,
+            _encode_reasons(engine_reasons),
         ),
     )
     connection.commit()

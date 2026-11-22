@@ -305,3 +305,122 @@ def test_stale_when_input_hash_changes():
         )
         is None
     )
+
+
+def test_override_saves_the_engine_reasoning_it_overruled(client):
+    """The record has to show what the attorney disagreed with, not just that
+    they did. Re-running the engine later cannot reconstruct it: the ruleset is
+    chosen by date and the facts may have moved on."""
+    import json
+
+    from api import server as api_server
+
+    charge_id = _seed_charge(
+        api_server._connection, api_server._client_id, case_number="OV-LOGIC"
+    )
+    _resolve_facts(client, charge_id)
+
+    before = client.get("/api/processing/eligibility").json()
+    engine = next(
+        e for e in before["charges"] if e["charge_id"] == charge_id
+    )["default"]["seal"]
+
+    assert (
+        client.post(
+            "/api/processing/eligibility/overrides",
+            json={
+                "charge_id": charge_id,
+                "remedy": "seal",
+                "overridden_outcome": "likely_ineligible",
+                "reason": "Attorney found a bar the engine does not model.",
+                "overridden_by": "counsel@ohiojpc.org",
+            },
+        ).status_code
+        == 200
+    )
+
+    raw = api_server._connection.execute(
+        "SELECT engine_reasons_json FROM eligibility_overrides WHERE charge_id = ?",
+        (charge_id,),
+    ).fetchone()["engine_reasons_json"]
+    assert raw, "the engine's reasoning was not saved with the override"
+    snapshot = json.loads(raw)
+
+    # The verdict it reached, and the reasoning behind it.
+    assert snapshot["outcome"] == engine["outcome"]
+    assert snapshot["earliest_date"] == engine["earliest_date"]
+    assert snapshot["conditions"], "no conditions captured"
+    assert len(snapshot["conditions"]) == len(engine["conditions"])
+    # Which rules produced it, so the snapshot is auditable on its own.
+    assert snapshot["ruleset_version"]
+    assert snapshot["spec"]
+
+
+def test_export_is_blocked_while_an_override_is_active(client):
+    """The workbook carries only the engine result and the Submission team
+    reads that cell to pick the filing, so exporting an overridden case would
+    send them the answer the attorney overruled."""
+    from api import server as api_server
+
+    charge_id = _seed_charge(
+        api_server._connection, api_server._client_id, case_number="OV-EXPORT"
+    )
+    _resolve_facts(client, charge_id)
+    case_id = int(
+        api_server._connection.execute(
+            "SELECT case_id FROM charges WHERE id = ?", (charge_id,)
+        ).fetchone()[0]
+    )
+
+    assert (
+        client.post(
+            "/api/processing/cases/export",
+            json={"case_id": case_id, "signed_by": "Reviewer"},
+        ).status_code
+        == 200
+    ), "a case with no override must still export"
+
+    assert (
+        client.post(
+            "/api/processing/eligibility/overrides",
+            json={
+                "charge_id": charge_id,
+                "remedy": "seal",
+                "overridden_outcome": "likely_ineligible",
+                "reason": "Attorney found an unmodelled bar.",
+                "overridden_by": "counsel@ohiojpc.org",
+            },
+        ).status_code
+        == 200
+    )
+
+    blocked = client.post(
+        "/api/processing/cases/export",
+        json={"case_id": case_id, "signed_by": "Reviewer"},
+    )
+    assert blocked.status_code == 409, blocked.text
+    detail = blocked.json()["detail"]
+    # The message has to name what is holding it and what to do about it.
+    assert f"charge {charge_id}" in detail
+    assert "counsel@ohiojpc.org" in detail
+    assert "Remove the override" in detail
+
+    # Clearing the override releases the export; no separate reconcile step.
+    assert (
+        client.post(
+            "/api/processing/eligibility/overrides/clear",
+            json={
+                "charge_id": charge_id,
+                "remedy": "seal",
+                "overridden_by": "counsel@ohiojpc.org",
+            },
+        ).status_code
+        == 200
+    )
+    assert (
+        client.post(
+            "/api/processing/cases/export",
+            json={"case_id": case_id, "signed_by": "Reviewer"},
+        ).status_code
+        == 200
+    ), "clearing the override should unblock the export"

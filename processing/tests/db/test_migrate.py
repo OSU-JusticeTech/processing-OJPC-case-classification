@@ -445,3 +445,77 @@ def test_migrate_adds_per_ruleset_degrees_to_a_database_that_predates_them(
             )
     finally:
         conn.close()
+
+
+def test_migrate_adds_the_override_reasoning_column_to_an_existing_database(
+    tmp_path,
+):
+    """A column on an existing table reaches old databases only through migrate.
+
+    apply_rules_schema runs the whole script, so it only fires when the rules
+    tables are absent. Every database that already has eligibility_overrides
+    would otherwise keep the old shape, and saving an override would fail on
+    the insert - on exactly the deployments that have real overrides in them.
+    """
+    conn = initialize_database(tmp_path / "pre-reasoning.sqlite")
+    apply_rules_schema(conn)
+    try:
+        # SQLite can drop a column, which is the cheapest way to get the
+        # pre-migration shape without pinning a copy of the old DDL here.
+        conn.execute(
+            "ALTER TABLE eligibility_overrides DROP COLUMN engine_reasons_json"
+        )
+        conn.commit()
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(eligibility_overrides)")]
+        assert "engine_reasons_json" not in cols
+
+        assert migrate(conn) == [
+            "eligibility_overrides.engine_reasons_json added"
+        ]
+        assert migrate(conn) == []
+
+        # Present and writable, including NULL for a row recorded before the
+        # column existed.
+        client_id = int(
+            conn.execute(
+                "INSERT INTO clients (full_name) VALUES ('Probe') RETURNING id"
+            ).fetchone()[0]
+        )
+        case_id = int(
+            conn.execute(
+                """
+                INSERT INTO cases
+                    (client_id, court, case_number, status, case_category)
+                VALUES (?, 'Hamilton County', 'MIG-1', 'closed', 'criminal')
+                RETURNING id
+                """,
+                (client_id,),
+            ).fetchone()[0]
+        )
+        charge_id = int(
+            conn.execute(
+                """
+                INSERT INTO charges (case_id, raw_offense_text, degree, outcome)
+                VALUES (?, 'THEFT', 'M1', 'convicted') RETURNING id
+                """,
+                (case_id,),
+            ).fetchone()[0]
+        )
+        conn.execute(
+            """
+            INSERT INTO eligibility_overrides
+                (charge_id, remedy, scenario, action, overridden_outcome,
+                 reason, overridden_by, engine_outcome, engine_reasons_json)
+            VALUES (?, 'seal', 'default', 'set', 'likely_ineligible',
+                    'Attorney found an unmodelled bar.', 'counsel@ohiojpc.org',
+                    'likely_eligible', '{"outcome": "likely_eligible"}')
+            """,
+            (charge_id,),
+        )
+        conn.commit()
+        stored = conn.execute(
+            "SELECT engine_reasons_json FROM eligibility_overrides"
+        ).fetchone()[0]
+        assert '"likely_eligible"' in stored
+    finally:
+        conn.close()

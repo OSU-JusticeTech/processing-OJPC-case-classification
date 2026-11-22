@@ -31,7 +31,12 @@ from db.connection import DEFAULT_DB_PATH
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
 from eligibility.inputs import DEGREE_MAP
-from eligibility.overrides import OverrideError, clear_override, set_override
+from eligibility.overrides import (
+    OverrideError,
+    clear_override,
+    current_override,
+    set_override,
+)
 from eligibility.seed import map_charges_to_offenses
 from workflow import (
     export_case_chs_xlsx,
@@ -564,9 +569,10 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     )
 
 
-def _engine_outcome_from_payload(
+def _determination_from_payload(
     payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
-) -> str:
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The engine's result for one charge/remedy/scenario, plus its charge entry."""
     entry = next(
         (c for c in payload.get("charges") or [] if c.get("charge_id") == charge_id),
         None,
@@ -577,7 +583,44 @@ def _engine_outcome_from_payload(
         determination = entry.get("default") or {}
     else:
         determination = (entry.get("scenarios") or {}).get(scenario) or {}
-    result = determination.get(remedy) or {}
+    return determination.get(remedy) or {}, entry
+
+
+def _engine_reasons_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> dict[str, Any]:
+    """What the engine concluded and why, for the override record.
+
+    Stored on the override row so the file can always show what the attorney
+    disagreed with. Re-running the engine later cannot reconstruct this: the
+    ruleset is chosen by date and the facts may have moved on.
+    """
+    result, entry = _determination_from_payload(
+        payload, charge_id=charge_id, remedy=remedy, scenario=scenario
+    )
+    ruleset = payload.get("ruleset") or {}
+    return {
+        "outcome": result.get("outcome"),
+        "earliest_date": result.get("earliest_date"),
+        "explanation": result.get("explanation"),
+        "reasons": result.get("reasons") or [],
+        "conditions": result.get("conditions") or [],
+        "facts_used": entry.get("facts_used") or [],
+        "missing_facts": entry.get("missing_facts") or [],
+        "ruleset_version": ruleset.get("version"),
+        "ruleset_status": ruleset.get("status"),
+        "engine_version": payload.get("engine_version"),
+        "spec": payload.get("spec"),
+        "as_of_date": payload.get("as_of_date"),
+    }
+
+
+def _engine_outcome_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> str:
+    result, _ = _determination_from_payload(
+        payload, charge_id=charge_id, remedy=remedy, scenario=scenario
+    )
     outcome = result.get("outcome")
     if outcome not in ("likely_eligible", "likely_ineligible", "needs_review"):
         raise HTTPException(
@@ -621,6 +664,12 @@ def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
             overridden_by=body.overridden_by,
             engine_outcome=engine_outcome,
             input_sha256=payload.get("input_sha256"),
+            engine_reasons=_engine_reasons_from_payload(
+                payload,
+                charge_id=body.charge_id,
+                remedy=body.remedy,
+                scenario=body.scenario,
+            ),
         )
     except OverrideError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -839,9 +888,72 @@ def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
     }
 
 
+def _active_overrides_for_case(
+    connection: sqlite3.Connection, case_id: int
+) -> list[dict[str, Any]]:
+    """Charges on this case whose latest override row is still a `set`.
+
+    A cleared override is not active, so clearing one unblocks the export
+    without any extra step.
+    """
+    charges = connection.execute(
+        "SELECT id FROM charges WHERE case_id = ? ORDER BY count_number, id",
+        (case_id,),
+    ).fetchall()
+
+    found: list[dict[str, Any]] = []
+    for row in charges:
+        charge_id = int(row["id"])
+        for remedy in ("seal", "expunge"):
+            for scenario in ("default", "clumped", "not_clumped"):
+                active = current_override(
+                    connection,
+                    charge_id=charge_id,
+                    remedy=remedy,
+                    scenario=scenario,
+                )
+                if active:
+                    found.append(
+                        {
+                            "charge_id": charge_id,
+                            "remedy": remedy,
+                            "scenario": scenario,
+                            "overridden_outcome": active["overridden_outcome"],
+                            "overridden_by": active["overridden_by"],
+                        }
+                    )
+    return found
+
+
 @app.post("/api/processing/cases/export")
 def export_case(body: ExportRequest) -> Response:
     connection, _ = _require_db()
+
+    # The workbook is built from `evaluation_results`, which records what the
+    # engine decided and knows nothing about overrides. Exporting a case with
+    # an active override therefore hands the Submission team the engine's
+    # answer and silently drops the attorney's, and the Submission side picks
+    # the filing by matching words in that cell. Rather than ship an artifact
+    # that contradicts the screen, refuse, and say which charge is holding it.
+    blocking = _active_overrides_for_case(connection, body.case_id)
+    if blocking:
+        listed = ", ".join(
+            f"charge {o['charge_id']} ({o['remedy']} -> {o['overridden_outcome']}"
+            f", by {o['overridden_by']})"
+            for o in blocking
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This case has an attorney override the CHS workbook cannot yet "
+                "carry, so exporting it would send the Submission team the "
+                f"automatic result instead of the override: {listed}. "
+                "The override and the engine's reasoning at the time are saved "
+                "on the record. Remove the override to export the automatic "
+                "determination, or export once the workbook carries overrides."
+            ),
+        )
+
     try:
         content = export_case_chs_xlsx(
             connection,

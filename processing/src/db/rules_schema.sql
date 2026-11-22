@@ -255,7 +255,18 @@ CREATE TABLE eligibility_overrides (
                                 'likely_ineligible',
                                 'needs_review'
                             )),
-    input_sha256_at_override TEXT
+    input_sha256_at_override TEXT,
+    -- The engine's reasoning at the moment it was overruled: the conditions it
+    -- evaluated, their statuses and citations, and the earliest date it had
+    -- computed. Snapshotted as JSON rather than pointed at by evaluation_id,
+    -- because the override route evaluates with persist=False, so there is no
+    -- evaluation row to reference, and a later re-run must not be able to
+    -- change what the record says the attorney disagreed with.
+    --
+    -- This is the "what did the tool say" half of the audit trail;
+    -- `reason` is the "why the attorney disagreed" half. A determination that
+    -- cannot show both is not reviewable.
+    engine_reasons_json     TEXT
 ) STRICT;
 
 CREATE INDEX idx_eligibility_overrides_lookup
