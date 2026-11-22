@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { uploadSpreadsheet } from '../../api/upload.js'
 import FileDropzone from './FileDropzone.jsx'
@@ -6,8 +6,6 @@ import ExtractedInfo from './ExtractedInfo.jsx'
 import ApplicationSummary from './ApplicationSummary.jsx'
 import { clientFromSpreadsheet } from '../client-info/clientInfo.js'
 import { createInitialWorkflow, useWorkflow } from '../../state/WorkflowContext.jsx'
-import { useAuth } from '../auth/AuthContext.jsx'
-import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import SaveDialog from './SaveDialog.jsx'
 import './UploadScreen.css'
 
@@ -21,34 +19,13 @@ export default function UploadScreen() {
     updateSession,
     isActiveSession,
   } = useWorkflow()
-  const { mode, client: authClient } = useAuth()
   const { fileName, data, selectedCaseIds } = workflow.upload
   const [error, setError] = useState(null)
-  const [sampleBusy, setSampleBusy] = useState(false)
+  // File waiting on the Replace / Start new / Cancel choice
   const [pendingFile, setPendingFile] = useState(null)
-  const latestUpload = useRef(0)
-  // A saved application keeps its work unless the user confirms replacement.
+  // A saved application has been past this page, so its work is kept unless the user
+  // chooses to replace it. A draft (new, not yet past Upload) is simply replaced.
   const isSavedWithData = Boolean(activeSessionId && !workflow.draft && data)
-
-  async function downloadSample() {
-    const version = sessionVersion()
-    setSampleBusy(true)
-    setError(null)
-    try {
-      const response = await authClient.request('submission', '/api/auth/dev/sample')
-      if (!response.ok) throw new Error('The synthetic spreadsheet could not be downloaded. Try again.')
-      const url = createSessionObjectUrl(await response.blob(), version)
-      const link = document.createElement('a')
-      link.href = url
-      link.download = 'synthetic-CHS.xlsx'
-      document.body.append(link)
-      link.click()
-      link.remove()
-      revokeSessionObjectUrl(url)
-    } catch (err) {
-      setError(err.message || 'The synthetic spreadsheet could not be downloaded.')
-    } finally { setSampleBusy(false) }
-  }
 
   function handleFileSelected(file) {
     setError(null)
@@ -67,12 +44,8 @@ export default function UploadScreen() {
 
   async function uploadFile(file, { asNewApplication }) {
     const targetSessionId = activeSessionId
-    const version = sessionVersion()
-    const uploadId = ++latestUpload.current
-    const isCurrentUpload = () => sessionVersion() === version && uploadId === latestUpload.current
     try {
       const result = await uploadSpreadsheet(file)
-      if (!isCurrentUpload()) return
       // Eligible cases start checked, but allow users to uncheck any the client isn't filing
       const selected = result.cases.filter((c) => c.eligible).map((c) => c.id)
       const uploaded = {
@@ -91,7 +64,7 @@ export default function UploadScreen() {
         setError('This application was removed before the upload finished.')
       }
     } catch (err) {
-      if (isCurrentUpload() && isActiveSession(targetSessionId)) setError(err.message || 'Upload failed. Please try again.')
+      setError(err.message || 'Upload failed. Please try again.')
     }
   }
 
@@ -141,12 +114,6 @@ export default function UploadScreen() {
 
       <section className="card">
         <h2 className="card-title">Upload Eligibility Spreadsheet</h2>
-        {mode === 'dev' && <div className="banner">
-          <p>Download the synthetic CHS spreadsheet, then upload that file below. Local development accepts only signed synthetic workbooks or synthetic Processing exports. Do not upload real client data.</p>
-          <button type="button" className="button-secondary" disabled={sampleBusy} onClick={downloadSample}>
-            {sampleBusy ? 'Downloading synthetic spreadsheet…' : 'Download synthetic CHS spreadsheet'}
-          </button>
-        </div>}
         <FileDropzone
           onFileSelected={handleFileSelected}
           onInvalidFile={handleInvalidFile}

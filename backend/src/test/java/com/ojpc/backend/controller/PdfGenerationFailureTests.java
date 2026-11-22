@@ -28,8 +28,7 @@ class PdfGenerationFailureTests {
     void generationFailureReturnsASafeErrorInsteadOfADownload(PdfGenerationRequest.CourtForm court) throws Exception {
         var service = mock(PdfGenerationService.class);
         when(service.generate(any())).thenThrow(new IOException("private-template-location"));
-        var mvc = MockMvcBuilders.standaloneSetup(new PdfGenerationController(service,
-                new com.ojpc.backend.security.LocalDevDataPolicy(com.ojpc.backend.security.LocalDevSettings.entra()))).build();
+        var mvc = MockMvcBuilders.standaloneSetup(new PdfGenerationController(service)).build();
 
         mvc.perform(post("/api/forms")
                         .contentType(MediaType.APPLICATION_JSON)

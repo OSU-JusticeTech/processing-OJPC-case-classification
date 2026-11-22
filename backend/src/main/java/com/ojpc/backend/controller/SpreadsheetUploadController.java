@@ -2,7 +2,6 @@ package com.ojpc.backend.controller;
 
 import com.ojpc.backend.dto.UploadResponse;
 import com.ojpc.backend.service.ChsSpreadsheetParser;
-import com.ojpc.backend.security.LocalDevDataPolicy;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -19,11 +18,9 @@ import java.io.IOException;
 public class SpreadsheetUploadController {
 
     private final ChsSpreadsheetParser parser;
-    private final LocalDevDataPolicy dataPolicy;
 
-    public SpreadsheetUploadController(ChsSpreadsheetParser parser, LocalDevDataPolicy dataPolicy) {
+    public SpreadsheetUploadController(ChsSpreadsheetParser parser) {
         this.parser = parser;
-        this.dataPolicy = dataPolicy;
     }
 
     @PostMapping(path = "/upload", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -37,7 +34,7 @@ public class SpreadsheetUploadController {
         }
 
         try {
-            return parser.parse(new java.io.ByteArrayInputStream(dataPolicy.checkedUpload(file.getBytes())));
+            return parser.parse(file.getInputStream());
         } catch (IllegalArgumentException exception) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, exception.getMessage(), exception);
         } catch (IOException exception) {

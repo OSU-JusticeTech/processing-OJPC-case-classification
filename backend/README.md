@@ -2,35 +2,7 @@
 
 Spring Boot 4.1 (Java 25) backend for the OJPC capstone project. See the [root README](../README.md) for the full project picture.
 
-The Submission API has no database or file storage. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Case workflows require a delegated Submission API token and an authorized organizational or personal identity by default, including in the `dev` profile. The explicit temporary local sandbox below is the only alternative. Use synthetic data for development and tests (MR-14).
-
-## Temporary local sandbox
-
-Stop any previous OJPC run with Ctrl+C. From `frontend/`, run `npm run setup:dev`
-and `npm run dev:local` to test without Microsoft credentials. At
-http://localhost:5173/login, click **Continue in Developer Mode** to use the
-synthetic developer session for Submission uploads and PDFs. Processing issues
-its own session for case workflows and Law Rules draft editing.
-The shared [sandbox guide](../docs/authentication.md#temporary-local-development-mode)
-describes the loopback/profile/capability restrictions, 15-minute opaque sessions,
-signed synthetic spreadsheets, and return to Entra mode. Ordinary `spring-boot:run`
-does not generate the required local capability. Developer login is unavailable
-in production; an unsafe dev configuration stops startup. Legacy `/api/pdf-demo/*`
-routes are disabled in this sandbox; use its synthetic sample and normal `/api/forms`.
-
-## Microsoft authentication (default)
-
-Complete the shared [Microsoft Entra setup](../docs/authentication.md) before using protected endpoints. This API uses Spring Security's stateless OAuth2 resource server and Nimbus JWT validation. The SPA must send a **Submission API access token** as `Authorization: Bearer <token>`; an ID token, Microsoft Graph token, or Processing API token is not accepted.
-
-Configure `AUTH_OJPC_TENANT_ID`, `AUTH_OSU_TENANT_ID`, `AUTH_SPA_CLIENT_ID`, `SUBMISSION_API_AUDIENCE`, and `AUTH_REQUIRED_SCOPE` from [`.env.example`](.env.example). Only `dev` loads `backend/.env`; production supplies server environment variables. Missing or malformed authorization configuration denies every protected request while leaving `GET /api/health` available. Startup does not contact Microsoft. The first valid-tenant token request loads Microsoft's signing keys, which Nimbus caches and refreshes.
-
-Validation checks RS256 signatures, the signed tenant's exact Microsoft v2 issuer, the Submission API audience, expiration/not-before/issued-at (with 30 seconds of clock tolerance), v2 token version, the SPA's `azp`, and UUID `tid`/`oid` claims. Microsoft's signing-key issuer metadata must bind the key to that tenant or the standard `{tenantid}` issuer template; keys intended for encryption or another tenant are rejected. Authorization also requires the exact delegated scope. Every user with such a valid token from either configured tenant is allowed, including any guests that organization's policies permit. Personal users require explicit enrollment in `AUTH_APPROVED_PERSONAL_USERS`. An authenticated user with the delegated scope may use `GET /api/auth/identity` to see their own verified identifiers. Email, UPN, and display-name claims cannot grant access. Keep the tenant and scope settings synchronized across the two APIs and restart them after changes.
-
-Every endpoint except `GET /api/health` is protected, including uploads, PDF generation, dev PDF demonstrations, dev case preview, and `GET /api/auth/me`. The latter returns only `{ "tid": "...", "oid": "..." }` after authorization. Missing/invalid tokens return **401**; authenticated users without the required scope or record permission return **403** with an access-restricted message. Responses are not cached. Cookies, HTTP Basic, and form login never authenticate API requests. Because authentication only uses explicit bearer headers and there are no server sessions, cookie-based CSRF protection is not needed here.
-
-The browser uses same-origin access through the Vite/production proxy. Vite's `changeOrigin` rewrites the upstream Host while forwarding the browser's Origin, so Spring sees a cross-origin request: set `AUTH_CORS_ORIGINS=http://localhost:5173` for development, as shown in `.env.example`. If a production proxy also rewrites Host, allow the exact public SPA HTTPS origin there; the same rule applies to explicitly cross-origin API access. The setting accepts a comma-separated list of exact origins (HTTP only for localhost/127.0.0.1 development), with no credentials or wildcards. An empty list is appropriate only when Origin and Host match at the API. CORS does not replace token validation.
-
-Application logout is handled by the shared SPA and MSAL. There is no Submission server session to destroy or draft database to clear. An already issued access token remains usable until expiry unless authorization is removed or Microsoft otherwise invalidates it; browser logout is not instant token revocation.
+For the MVP the app runs locally only: no database, no cloud services, and login is bypassed. Uploaded spreadsheets and generated PDFs are processed in memory and never stored. Use synthetic data only (MR-14).
 
 ## Running locally
 
@@ -39,7 +11,7 @@ Requires Java 25 and Node.js (plus Python 3.11+ for the Processing API that `dev
 **Quick start: everything in one terminal** (from `frontend/`):
 
 ```bash
-cp ../backend/.env.example ../backend/.env           # first time only; configure Entra identifiers
+cp ../backend/.env.example ../backend/.env           # first time only
 npm install                                           # first time only
 npm run dev:all
 ```
@@ -68,19 +40,14 @@ npm run dev
 
 The Vite dev server (http://localhost:5173) proxies `/api/*` (except `/api/processing/*`, which goes to the Python API on `:8000`) to the backend, so http://localhost:5173/api/health should also return `{"status":"ok"}`.
 
-> Leave `VITE_API_URL` empty (or unset) in `frontend/.env` so both APIs use relative `/api/...` paths through the proxy. Pointing the shared API base at `http://localhost:8080` bypasses the proxy's routing to the separate Processing service.
+> Leave `VITE_API_URL` empty (or unset) in `frontend/.env` so API calls use relative `/api/...` paths and go through the proxy. Pointing it at `http://localhost:8080` bypasses the proxy and the browser will block the requests (CORS).
 
 ## CHS spreadsheet upload
 
 `POST /api/upload` accepts one `.xlsx` file as multipart form data under the `file` field. The workbook is parsed in memory and is not saved.
 
-For the command below, `SUBMISSION_ACCESS_TOKEN` must already hold an authorized
-user's short-lived access token for this API. Use the signed-in application for
-normal use; never commit a token or use an ID/Graph token here.
-
 ```bash
-curl --fail -H "Authorization: Bearer ${SUBMISSION_ACCESS_TOKEN}" \
-  -F "file=@../docs/submission/templates/Blank CHS.xlsx" http://localhost:8080/api/upload
+curl -F "file=@../docs/submission/templates/Blank CHS.xlsx" http://localhost:8080/api/upload
 ```
 
 The JSON response contains `client` (`fullName`, ISO `dateOfBirth`, and `aliases`), `cases`, and `warnings`. Each case has a `resultType` (`CONVICTION` or `NON_CONVICTION`), source spreadsheet fields, the original `eligibility` text, and a nullable `eligible` boolean. Eligibility is copied/interpreted from Team 2's spreadsheet; this endpoint does not make an independent legal eligibility determination. Rows with blank case numbers are combined with the preceding case as additional charges. Invalid or non-CHS workbooks return HTTP 400.
@@ -192,17 +159,15 @@ PDFBox fill service; use the PDF generation endpoint above for reviewed client
 data:
 
 ```bash
-curl --fail -H "Authorization: Bearer ${SUBMISSION_ACCESS_TOKEN}" \
-  http://localhost:8080/api/pdf-demo/common-pleas -o /tmp/common-pleas-synthetic-demo.pdf
-curl --fail -H "Authorization: Bearer ${SUBMISSION_ACCESS_TOKEN}" \
-  http://localhost:8080/api/pdf-demo/municipal -o /tmp/municipal-synthetic-demo.pdf
+curl --fail http://localhost:8080/api/pdf-demo/common-pleas -o /tmp/common-pleas-synthetic-demo.pdf
+curl --fail http://localhost:8080/api/pdf-demo/municipal -o /tmp/municipal-synthetic-demo.pdf
 ```
 
 Both examples use Alex Example and request sealing a conviction. The downloads
 remain editable and printable, with applicant signatures, signing dates, and
 office-use identifiers blank. They are synthetic review examples, not filings.
-The endpoints exist only under the `dev` profile and require an approved user's
-Submission API access token, but no database, spreadsheet upload, or request body. The backend processes the PDFs
+The endpoints exist only under the `dev` profile and require no database, cloud
+services, spreadsheet upload, or request body. The backend processes the PDFs
 in memory; `curl -o` saves the downloaded examples on your machine.
 
 `PdfFormService.fill(InputStream, Map<String, String>)` is the shared PDFBox
@@ -221,15 +186,6 @@ Run backend checks from `backend/` with Java 25:
 ```bash
 ./mvnw test
 ```
-
-The security integration suite generates synthetic RSA keys and access tokens and
-serves its own local JWKS. It runs the real Spring Security filter chain against
-the real controllers: multiple OJPC/OSU identities without enrollment, incorrect audience/issuer/signature,
-expired/missing/malformed claims, missing scope, untrusted tenants, unauthenticated
-upload/PDF/preview requests, fail-closed configuration, and narrow CORS. Existing
-controller and PDF tests remain domain-level tests. No real Microsoft credentials
-or tenant connection is needed for automated tests; a live Microsoft sign-in and
-organization administrator consent still require manual verification.
 
 ## Troubleshooting
 
