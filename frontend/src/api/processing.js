@@ -119,8 +119,7 @@ export async function saveEligibilityOverride({
   overriddenOutcome,
   reason,
 }) {
-  const response = await authorizedFetch(
-    'processing',
+  const response = await fetch(
     `${API_URL}/api/processing/eligibility/overrides`,
     {
       method: 'POST',
@@ -151,8 +150,7 @@ export async function clearEligibilityOverride({
   scenario = 'default',
   reason = null,
 }) {
-  const response = await authorizedFetch(
-    'processing',
+  const response = await fetch(
     `${API_URL}/api/processing/eligibility/overrides/clear`,
     {
       method: 'POST',

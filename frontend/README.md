@@ -14,15 +14,16 @@ The shared nav reaches every screen:
 ### Lawyer eligibility overrides (Stored Cases)
 
 From **Stored**, open a case → **View decision logic** on a sealing or
-expungement result. Authorized users can override the automatic outcome (same
-outcome categories the engine uses) with a required explanation. The engine
-result stays visible; the override is saved in SQLite and reloads when the case
-is reopened. Clear the override to return to the automatic result. If facts
-change after an override, the UI marks it stale.
+expungement result. The automatic outcome can be overridden (same outcome
+categories the engine uses) with a required explanation. The engine result stays
+visible; the override is saved in SQLite and reloads when the case is reopened.
+Clear the override to return to the automatic result. If facts change after an
+override, the UI marks it stale.
 
-- Dev profiles include `eligibility:override`.
-- Entra: any authorized Processing user may override until a dedicated lawyer
-  role exists.
+**Overriding is not restricted to lawyers yet.** The permission check this
+shipped with depended on the reverted Microsoft sign-in work, so any user of a
+non-read-only case view can override, and the saved record attributes it to
+`unknown`. Gate it and record the real reviewer before this touches a real case.
 
 API calls go through the Vite proxy:
 
