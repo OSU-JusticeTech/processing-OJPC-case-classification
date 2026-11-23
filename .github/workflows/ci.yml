@@ -222,10 +222,11 @@ jobs:
   # processing/tests/decision_logic/ run inside unit-tests and do gate merges;
   # this job is what proves the file is real Catala.
   #
-  # Not part of the required-check contract above, and the compile step is
-  # continue-on-error until someone confirms the image tag and command against
-  # a real run. It reports, it does not block. Promote it once it is green:
-  # drop continue-on-error, then add it in branch protection.
+  # Not part of the required-check contract above. Every step is
+  # continue-on-error until a run shows the spec actually type-checking; so
+  # far the job has only proven the toolchain installs. It reports, it does
+  # not block. Promote it once it is green: drop continue-on-error, then add
+  # it in branch protection.
   # ---------------------------------------------------------------------------
   catala-spec:
     name: Catala spec
@@ -258,7 +259,12 @@ jobs:
           spec=processing/src/decision_logic/ohio_record_eligibility.catala_en
           test -f "$spec" || { echo "::error::$spec is missing"; exit 1; }
           opam exec -- catala --version
-          opam exec -- catala typecheck "$spec"
+          # clerk, not catala. Calling the compiler directly fails before it
+          # reads the file: it resolves the standard library from
+          # _build/libcatala, which only clerk populates, so a bare checkout
+          # gets "module Stdlib_en could not be found". clerk typecheck does
+          # that setup itself and then type-checks the file and its deps.
+          opam exec -- clerk typecheck "$spec"
 
       - name: Report
         run: |
