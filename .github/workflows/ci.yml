@@ -222,11 +222,15 @@ jobs:
   # processing/tests/decision_logic/ run inside unit-tests and do gate merges;
   # this job is what proves the file is real Catala.
   #
-  # Not part of the required-check contract above. Every step is
-  # continue-on-error until a run shows the spec actually type-checking; so
-  # far the job has only proven the toolchain installs. It reports, it does
-  # not block. Promote it once it is green: drop continue-on-error, then add
-  # it in branch protection.
+  # Run 45116124028 on f9701fb is the first one where the compiler reached the
+  # file: "Typechecking successful!" on Catala 1.3.2. The steps ran with
+  # continue-on-error until then, which is also how the earlier toolchain
+  # failure managed to report a green job for a run, so that is now gone and a
+  # rejected spec turns this job red.
+  #
+  # Still not part of the required-check contract above: it fails visibly but
+  # cannot block a merge until it is added in branch protection, which is
+  # waiting on the same GitHub Pro upgrade as everything else.
   # ---------------------------------------------------------------------------
   catala-spec:
     name: Catala spec
@@ -241,19 +245,16 @@ jobs:
       # "pull access denied ... repository does not exist".
       - name: Set up OCaml
         id: ocaml
-        continue-on-error: true
         uses: ocaml/setup-ocaml@v3
         with:
           ocaml-compiler: '5'
 
       - name: Install Catala
         id: install
-        continue-on-error: true
         run: opam install --yes catala
 
       - name: Typecheck the spec
         id: typecheck
-        continue-on-error: true
         run: |
           set -uo pipefail
           spec=processing/src/decision_logic/ohio_record_eligibility.catala_en
@@ -266,13 +267,17 @@ jobs:
           # that setup itself and then type-checks the file and its deps.
           opam exec -- clerk typecheck "$spec"
 
+      # Runs on failure too, so a red job says which of the two very different
+      # things went wrong: the Catala toolchain, which is nobody's fault and
+      # nothing to do with this repository, or the spec itself.
       - name: Report
+        if: always()
         run: |
           echo "setup-ocaml: ${{ steps.ocaml.outcome }}"
           echo "opam install catala: ${{ steps.install.outcome }}"
-          echo "catala typecheck: ${{ steps.typecheck.outcome }}"
+          echo "clerk typecheck: ${{ steps.typecheck.outcome }}"
           if [ "${{ steps.typecheck.outcome }}" = "success" ]; then
-            echo "Spec typechecks. Safe to make this job required."
+            echo "The spec typechecks."
           elif [ "${{ steps.install.outcome }}" != "success" ]; then
             echo "::warning::Catala never installed, so the spec was not checked."
             echo "::warning::The toolchain is the problem here, not the spec."
