@@ -142,7 +142,12 @@ def fetch_document_bytes(
 
     Returns (content_bytes, content_type).
     """
-    if not meta.available or not meta.path_link or not meta.doc_token:
+    # doc_token is deliberately not required. The Clerk's per-row form posts
+    # case_number, path_link, doc_no and must_redact and nothing else, so
+    # requiring a token made every openable document fail with
+    # "Document is not available" while its own metadata said available=true.
+    # The field is still carried in case the site starts sending one.
+    if not meta.available or not meta.path_link:
         raise ValueError(meta.unavailable_reason or "Document is not available.")
 
     owns_session = session is None
@@ -157,10 +162,12 @@ def fetch_document_bytes(
             "path_link": meta.path_link,
             "doc_no": meta.doc_id,
             "must_redact": meta.must_redact or "Y",
-            "doc_token": meta.doc_token,
+            # The image input the form actually submits.
             "submit.x": "1",
             "submit.y": "1",
         }
+        if meta.doc_token:
+            data["doc_token"] = meta.doc_token
         response = session.post(
             DOC_STREAM_URL,
             data=data,
@@ -172,12 +179,18 @@ def fetch_document_bytes(
                 f"Document download failed (HTTP {response.status_code})."
             )
         content_type = response.headers.get("content-type", "application/pdf")
+        content = response.content
+        # The Clerk prefixes the stream with a CRLF, so %PDF is not at byte 0.
+        # Lenient viewers cope; strict ones refuse to open the file at all.
+        header = content.find(b"%PDF")
+        if 0 < header <= 4:
+            content = content[header:]
         # Clerk sometimes returns an HTML error page.
-        if b"%PDF" not in response.content[:20] and "html" in content_type.lower():
+        if b"%PDF" not in content[:20] and "html" in content_type.lower():
             raise RuntimeError(
                 "The Clerk site returned an error page instead of a document."
             )
-        return response.content, content_type.split(";")[0].strip()
+        return content, content_type.split(";")[0].strip()
     finally:
         if owns_session:
             session.close()
