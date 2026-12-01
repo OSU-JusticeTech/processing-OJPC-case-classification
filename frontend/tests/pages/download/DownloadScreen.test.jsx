@@ -560,7 +560,7 @@ describe('DownloadScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }))
       await userEvent.click(screen.getByRole('tab', { name: 'Hamilton County Municipal Court' }))
-      await userEvent.click(screen.getByRole('tab', { name: /Application 1/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-18-CRB-000000/ }))
 
       expect(screen.getByRole('heading', { level: 1, name: 'Review & Edit Applications' })).toBeInTheDocument()
       expect(screen.getByLabelText('Charges')).toHaveValue('Edited charges')

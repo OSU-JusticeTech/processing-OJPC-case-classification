@@ -55,6 +55,16 @@ copy ..\backend\.env.example ..\backend\.env
 npm run dev:all
 ```
 
+macOS / Linux equivalent:
+
+```bash
+python3 -m pip install -r requirements.txt
+cd frontend
+npm install
+cp ../backend/.env.example ../backend/.env   # first time only
+npm run dev:all
+```
+
 Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
 the MVP: there are no accounts, and any email/password is accepted (see
 `TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx`).
@@ -107,8 +117,8 @@ py -3 -m testing_cli
 | `/laws` | Eligibility ruleset editor | Working |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
-| `/applications` | Review / edit each court application | Working (UI only) |
-| `/download` | Staff sign-off, then PDF download | Working (needs Submission API) |
+| `/applications` | Review & Edit: separate by court, one tab per application (labelled by case number) | Working (UI only) |
+| `/download` | Sign & Download: staff sign-off (with disclaimer popup), then a PDF per case or all as one ZIP | Working (needs Submission API) |
 
 Submission wizard state (upload → client info → applications → download) and
 multiple client workflows live in this tab's `sessionStorage`. The dashboard

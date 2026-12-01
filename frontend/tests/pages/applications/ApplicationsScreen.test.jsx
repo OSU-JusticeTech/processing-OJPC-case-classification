@@ -91,15 +91,15 @@ describe('ApplicationsScreen', () => {
     expect(screen.queryByRole('tab', { name: 'Other courts' })).not.toBeInTheDocument()
   })
 
-  it('has a Formatted Client Information tab and a numbered tab per application in each court', async () => {
+  it('has a Formatted Client Information tab and a tab per application labelled by case number', async () => {
     renderScreen()
     await openCourt('Hamilton County Municipal Court')
 
     const tabs = within(screen.getByRole('tablist', { name: 'Applications' })).getAllByRole('tab')
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
       'Formatted Client Information, complete',
-      'Application 1, complete',
-      'Application 2, 1 missing',
+      'C-18-CRB-000000, complete',
+      'C-21-CRB-000000, 1 missing',
     ])
   })
 
@@ -184,7 +184,7 @@ describe('ApplicationsScreen', () => {
     it('shows the extracted case information, one line per item', async () => {
       renderScreen()
       await openCourt('Hamilton County Common Pleas')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 1/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /B-1900000/ }))
 
       expect(listValue('Court')).toBe('HamCo CP')
       expect(listValue('Case number')).toBe('B-1900000')
@@ -198,7 +198,7 @@ describe('ApplicationsScreen', () => {
     it('shows the non-conviction columns for a dismissed case', async () => {
       renderScreen()
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
 
       expect(listValue('Disposition')).toBe('Dismissed')
       expect(listValue('Date of decision')).toBe('06/30/2021')
@@ -208,30 +208,31 @@ describe('ApplicationsScreen', () => {
       renderScreen()
       await openCourt('Hamilton County Municipal Court')
 
-      expect(screen.getByRole('tab', { name: 'Application 1, complete' })).toHaveClass('is-complete')
-      const incomplete = screen.getByRole('tab', { name: 'Application 2, 1 missing' })
+      expect(screen.getByRole('tab', { name: 'C-18-CRB-000000, complete' })).toHaveClass('is-complete')
+      const incomplete = screen.getByRole('tab', { name: 'C-21-CRB-000000, 1 missing' })
       expect(incomplete).toHaveClass('has-missing')
-      expect(incomplete).toHaveTextContent('21')
+      expect(incomplete).toHaveTextContent('C-21-CRB-000000')
+      expect(incomplete.querySelector('.missing-count')).toHaveTextContent('1')
       expect(incomplete).toHaveAttribute('title', 'Missing: Charges')
-      expect(screen.getByRole('tab', { name: 'Application 1, complete' })).toHaveAttribute('title', 'Complete')
+      expect(screen.getByRole('tab', { name: 'C-18-CRB-000000, complete' })).toHaveAttribute('title', 'Complete')
     })
 
     it('turns an application green once its missing field is filled', async () => {
       renderScreen()
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
       expect(screen.getByText('Missing')).toBeInTheDocument()
 
       await userEvent.type(screen.getByLabelText('Charges'), 'Theft (M1)')
 
-      expect(screen.getByRole('tab', { name: 'Application 2, complete' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'C-21-CRB-000000, complete' })).toBeInTheDocument()
       expect(screen.queryByText('Missing')).not.toBeInTheDocument()
     })
 
     it('has no judge field', async () => {
       renderScreen()
       await openCourt('Hamilton County Common Pleas')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 1/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /B-1900000/ }))
 
       expect(screen.queryByLabelText(/Judge/)).not.toBeInTheDocument()
     })
@@ -239,21 +240,21 @@ describe('ApplicationsScreen', () => {
     it('allows a Common Pleas application with no reasons selected', async () => {
       renderScreen({ client: fullClient({ reasons: [] }) })
       await openCourt('Hamilton County Common Pleas')
-      await userEvent.click(screen.getByRole('tab', { name: 'Application 1, complete' }))
+      await userEvent.click(screen.getByRole('tab', { name: 'B-1900000, complete' }))
 
-      expect(screen.getByRole('tab', { name: 'Application 1, complete' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: 'B-1900000, complete' })).toBeInTheDocument()
       expect(screen.getByRole('checkbox', { name: 'Employment' })).not.toBeChecked()
     })
 
     it('keeps edits when switching tabs', async () => {
       renderScreen()
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
       await userEvent.type(screen.getByLabelText('Charges'), 'Theft (M1)')
 
       await openCourt('Hamilton County Common Pleas')
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
 
       expect(screen.getByLabelText('Charges')).toHaveValue('Theft (M1)')
     })
@@ -261,13 +262,13 @@ describe('ApplicationsScreen', () => {
     it('keeps edits when going Back to Client Info and returning', async () => {
       renderScreen()
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
       await userEvent.type(screen.getByLabelText('Charges'), 'Theft (M1)')
 
       await userEvent.click(screen.getByRole('button', { name: 'Back' }))
       await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
       await openCourt('Hamilton County Municipal Court')
-      await userEvent.click(screen.getByRole('tab', { name: /Application 2/ }))
+      await userEvent.click(screen.getByRole('tab', { name: /C-21-CRB-000000/ }))
 
       expect(screen.getByLabelText('Charges')).toHaveValue('Theft (M1)')
     })
@@ -278,6 +279,28 @@ describe('ApplicationsScreen', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
       expect(screen.getByRole('heading', { level: 1, name: 'Sign & Download' })).toBeInTheDocument()
+    })
+
+    it('numbers the tab of a case with no case number', async () => {
+      renderScreen({ cases: [municipalCase, uiCase({ ...dismissedCase, caseNumber: '' })] })
+      await openCourt('Hamilton County Municipal Court')
+
+      const tabs = within(screen.getByRole('tablist', { name: 'Applications' })).getAllByRole('tab')
+      expect(tabs[1]).toHaveAttribute('aria-label', 'C-18-CRB-000000, complete')
+      expect(tabs[2].getAttribute('aria-label')).toMatch(/^Application 2, \d+ missing$/)
+    })
+
+    it('updates the tab label when the case number is edited', async () => {
+      renderScreen()
+      await openCourt('Hamilton County Municipal Court')
+      await userEvent.click(screen.getByRole('tab', { name: /C-18-CRB-000000/ }))
+
+      const field = screen.getByLabelText('Case number')
+      await userEvent.clear(field)
+      await userEvent.type(field, 'C-18-CRB-999999')
+
+      expect(screen.getByRole('tab', { name: 'C-18-CRB-999999, complete' })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.queryByRole('tab', { name: /C-18-CRB-000000/ })).not.toBeInTheDocument()
     })
 
     it('has no form for a case outside the Hamilton County courts', () => {

@@ -84,11 +84,17 @@ export function missingByCase(cases, forms, client) {
     }))
 }
 
+// A case's tab is labelled with its case number as edited on its form (the spreadsheet's
+// for a case with no form), or numbered if it has none
+function caseTabLabel(caseNumber, index) {
+  return caseNumber?.trim() || `Application ${index + 1}`
+}
+
 function tabStatus(missing) {
   return missing === 0 ? 'is-complete' : 'has-missing'
 }
 
-// One tab per court. Inside it, a Formatted Client Information tab and one numbered tab per case.
+// One tab per court. Each court has a Formatted Client Information tab and one tab per application, labelled by case number.
 export default function ApplicationsScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
@@ -173,8 +179,8 @@ export default function ApplicationsScreen() {
         {courtCases.map((c, i) => (
           <StatusTab
             key={c.id}
-            label={i + 1}
-            name={`Application ${i + 1}`}
+            label={caseTabLabel(forms[c.id]?.caseNumber ?? c.caseNumber, i)}
+            name={caseTabLabel(forms[c.id]?.caseNumber ?? c.caseNumber, i)}
             missing={missingFields(c)}
             selected={c.id === activeTab}
             onClick={() => setActiveTab(c.id)}
