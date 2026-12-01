@@ -3,7 +3,7 @@
 
 ## 1. Quick Overview
 
-- **What it does:** A unified web app for the Ohio Justice & Policy Center (OJPC) built to serve Hamilton County. Staff can search and classify cases.(Processing: scrapes the Hamilton County Clerk site and evaluates record sealing/expungement eligibility under R.C. 2953.32 et seq., with cited reasoning), export a CHS `.xlsx` workbook, then Submission: upload it and prepare filled Common Pleas / Municipal court application PDFs. The tool does not make any legal decisions; the attorney does.
+- **What it does:** A unified web app for the Ohio Justice & Policy Center (OJPC), currently supporting Hamilton County. Processing searches the Hamilton County Clerk site, evaluates record sealing/expungement eligibility under R.C. 2953.32 et seq. with cited reasoning, and exports a CHS `.xlsx` workbook. Submission uploads that workbook and prepares Common Pleas or Municipal court application PDFs. The tool does not make legal decisions; the attorney does.
 - **Repo:** https://github.com/scala-anon/processing-OJPC-case-classification 
 - **Previous CS Team:** CSE 5911-0040, Autumn 2026, The Ohio State University. Two OJPC teams were merged into this repo (Processing and Submission).
     | Name | Role | Email |
@@ -84,52 +84,71 @@ Current layout, for reference:
 - `.github/workflows/ci.yml` - CI on pull requests
 - Database / Hosting: SQLite file only, local use. No cloud hosting or deployment exists yet.
 
-## 4. Current Status
+## 4. Handoff Status
 
-- **Working:**
-  - Case Search → validate → eligibility → CHS export (`/processing`)
-  - Stored cases (`/stored`)
-  - Law Rules ruleset editor (`/laws`)
-  - CHS spreadsheet upload (`/upload`)
-  - Client Info and Applications review (`/client-info`, `/applications`)
-  - Attorney sign-off and PDF download, per case or all as one ZIP (`/download`; Common Pleas and Municipal forms)
-  - Test suites: Python (pytest), Vitest, JUnit. CI runs JUnit and Vitest on pull requests.
+### Completed and working locally
 
-- **In Progress:**
-  - Repo reorganisation (see README "TODO: reorganise the layout")
-  
-- **Known Bugs / Limitations:**
-  - Login is a stub: any email/password is accepted (`TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx`; `frontend/src/api/auth.js` has the real fetch commented out).
-  - Submission wizard state is in memory only, so a page refresh resets it. Nothing is saved server-side.
-  - Municipal PDF has no probation questionnaire fields yet (pending a questionnaire template).
-  - Eligibility ruleset is `in_review` with no recorded attorney approval, so every answer is labelled provisional.
-  - Open legal questions (see `docs/eligibility-validation.md`): whether R.C. 2903.16 needs its own ruleset row; the degree for the repealed R.C. 2907.12; the division cites on the 16 fixed-degree offences need attorney validation.
+- **Processing:** Hamilton County case search and document retrieval; case validation and storage; eligibility explanations; ruleset viewing/editing; CHS workbook export.
+- **Submission:** CHS workbook upload; client and application review; Common Pleas and Municipal PDF generation; staff sign-off; individual downloads and Download all as a ZIP.
+- **Workflow:** Application Dashboard supports multiple client workflows, resuming saved steps, removing applications, and keeping a new application as a draft until the user continues or saves it.
+- **Tests:** Python pytest, frontend Vitest/build, and backend JUnit suites exist. CI currently runs frontend and Java tests, not the Python suite.
+- **Local setup:** The application can run locally with the Processing API, Submission API, and Vite frontend. It has not been deployed.
 
-- **Recommended Next Steps:**
-  1. Add real authentication (MR-14 is a High-priority requirement and the app currently has none).
-  2. Get the attorney validation needed to move the ruleset from `in_review` to `published` (`docs/eligibility-validation.md`).
-  3. Do the agreed repo reorganisation PR and add the Python tests to CI (CI currently only runs Java and frontend tests).
+### Not completed or deferred
 
-## 5. **Desired Features (not built):**
-  
-  **User roles and views**
-  - Separate views for paralegals and attorneys, with different screens and permissions for each role.
-  - Test the tool with all user roles, including paralegals and attorneys.
+- **Authentication and authorization:** Login is a stub; any email/password can proceed. There are no user roles or access controls.
+- **Sign-out data clearing:** Sign-out does not clear the tab's application workflows. Complete this together with real authentication so another user of the same tab cannot see the previous user's data.
+- **Deployment:** Website deployment was deferred to a separate plan that is being prepared. No production host has been selected and no deployment exists. TODO: link the plan here when it is available.
+- **Legal approval:** The ruleset remains `in_review`, without recorded attorney approval. Outputs are provisional until the open questions and rules are reviewed.
+- **Municipal questionnaire:** The Municipal form workflow has no probation questionnaire because the required questionnaire template/specification is not available.
+- **Operational work:** The agreed repository reorganization and adding Python tests to CI have not been completed.
 
-  **Review roles, approvals, and accountability**
-  - Separate paralegal verification from attorney approval, with clear statuses showing who approved a record and whether it is ready for eligibility review.
-  - Distinguish the system's eligibility assessment from the attorney's final determination.
-  - Add an attorney notes section documenting any changes to the system's assessment and the basis for the final decision.
-  - Keep a history of who accessed, edited, or approved information. *Open question:* should this history appear in the interface or stay on the back end only?
-  - Keep client notes with OJPC rather than the service provider. This affects where data is stored and hosted.
+### Known limitations
 
-  **Case information and workflow**
-  - Distinguish municipal court records from common pleas records, and make sure the displayed case number matches the correct case.
-  - Make docket links easy to find, and open them in a separate tab to reduce clicks.
-  - Transfer information directly from the spreadsheet into the application portion of the tool. Keep the current download-and-transfer option as a fallback if needed.
- 
-  **Signatures, terms, and disclosures**
-  - Explore an "/s/" signature field, and clarify the correct sign-off process for paralegals.
+- Supported court forms are Hamilton County Common Pleas and Municipal forms only.
+- Processing data uses a local SQLite database. Submission wizard data is kept in this browser tab's `sessionStorage`; it survives refreshes, but closing the tab clears it.
+- There is no hosted service, shared database, or production authentication.
+- The eligibility result is an aid for attorney review, not a legal decision; the current ruleset is provisional.
+- The Clerk scraper depends on the structure and availability of `courtclerk.org`.
+- Open legal questions are tracked in [eligibility validation](docs/eligibility-validation.md): whether R.C. 2903.16 needs its own ruleset row; the degree for repealed R.C. 2907.12; and attorney validation of division citations for the 16 fixed-degree offences.
+
+### Categorized next steps
+
+These are known handoff actions, not a verified export of every Trello card. Each action below has one category; the backlog snapshot remains pending the board link.
+
+| Category | One-line summary | Reference |
+|---|---|---|
+| feature / improvement | Add role-specific workflows, attorney approval/notes, and an audit history. | Backlog card link pending |
+| feature / improvement | Improve court-record association and docket navigation; assess direct spreadsheet-to-form transfer. | Backlog card link pending |
+| testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/eligibility-validation.md) |
+| testing | Add the Python pytest suite to CI. | [CI workflow](.github/workflows/ci.yml) |
+| deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | Deployment plan being prepared; link pending |
+| security | Implement authentication/access controls and clear saved application data on sign-out. | `TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx` |
+| other | Complete the agreed repository reorganization and update path references. | [Root README](README.md) |
+
+### Backlog snapshot — TODO
+
+TODO: add the Trello board URL, review every open backlog card, and replace this row with a snapshot containing every card exactly once. Give each card exactly one category (`feature / improvement`, `bug fix`, `testing`, `deployment / infrastructure`, `security`, or `other`), a one-line summary, and its direct link. Until then, the categorized next steps above are not a complete board snapshot.
+
+| Item | Summary | Category | Link |
+|---|---|---|---|
+| TODO | Export and classify every current Trello backlog card. | other | Trello board link pending |
+
+### Handoff review
+
+Team review and submission on Carmen are still pending and must be recorded outside this repository.
+
+### Related handoff documents
+
+- [Project README and local setup](README.md)
+- [Frontend README](frontend/README.md)
+- [Backend README](backend/README.md)
+- Deployment plan: being prepared; link pending
+- [PDF field inventory](docs/submission/PDF_FIELDS.md)
+- [Submission requirements](docs/submission/REQUIREMENTS.md)
+- [Eligibility validation](docs/eligibility-validation.md)
+- [Changing the law](docs/changing-the-law.md)
+- [Integrated Submission source](docs/submission/SOURCE.md)
 
 ## 6. Heads Up / Gotchas
 

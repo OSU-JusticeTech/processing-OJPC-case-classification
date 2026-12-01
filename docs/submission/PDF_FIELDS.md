@@ -1,7 +1,8 @@
 # Court PDF field inventory and fill proof of concept
 
-This inventory describes the exact PDFs checked into `docs/templates/`, inspected
-with PDFBox 3.0.8 and checked against rendered pages. Both files contain **one
+This inventory describes the exact PDFs checked into
+`docs/submission/templates/`, inspected with PDFBox 3.0.8 and checked against
+rendered pages. Both files contain **one
 page**, including the file named “Packet”. Every field below is on page 1.
 Names are case-sensitive, fully qualified AcroForm names used as map keys;
 tooltips/alternate names are sometimes misleading and are not the API keys.
