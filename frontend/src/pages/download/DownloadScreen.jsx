@@ -1,13 +1,13 @@
 import { useRef, useState } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import JSZip from 'jszip'
-import AppNav from '../../shared/AppNav.jsx'
-import { COURTS, FORM_TITLES, missingByCase, prefillForms } from '../applications/ApplicationsScreen.jsx'
+import { COURTS, FORM_TITLES } from '../applications/ApplicationsScreen.jsx'
 import { commonPleasFormFromCase } from '../applications/CommonPleasForm.jsx'
 import { municipalFormFromCase } from '../applications/MunicipalForm.jsx'
 import { formatDate } from '../upload/ExtractedInfo.jsx'
 import { generatePdf } from '../../api/forms.js'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import DisclaimerDialog from './DisclaimerDialog.jsx'
 import './DownloadScreen.css'
 
 // Today as YYYY-MM-DD in local time, for the date input
@@ -55,17 +55,17 @@ function DownloadIcon() {
   )
 }
 
-// Final page: the attorney signs off, then downloads each court's application PDFs.
+// Final page: the reviewer (OJPC staff) signs off, then downloads each court's application PDFs.
 // Client, cases and form edits are passed in from Review & Edit through route state.
 export default function DownloadScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
   const { client, cases } = workflow
   const forms = workflow.forms ?? {}
-  const [attorneyName, setAttorneyName] = useState(workflow.signature?.attorneyName ?? '')
+  const [reviewerName, setReviewerName] = useState(workflow.signature?.reviewerName ?? '')
   const [signedDate, setSignedDate] = useState(workflow.signature?.signedDate ?? today())
   const [confirmed, setConfirmed] = useState(false)
-  const [acknowledged, setAcknowledged] = useState(false)
+  const [showDisclaimer, setShowDisclaimer] = useState(false)
   const [downloadingId, setDownloadingId] = useState(null)
   const [downloadErrors, setDownloadErrors] = useState([])
   const downloadInProgress = useRef(false)
@@ -78,28 +78,38 @@ export default function DownloadScreen() {
   const courts = COURTS.filter(
     (court) => FORM_TITLES[court.courtForm] && cases.some((c) => c.courtForm === court.courtForm),
   )
-  const filled = attorneyName.trim() !== '' && signedDate !== ''
-  const incomplete = missingByCase(cases, workflow.forms ?? prefillForms(cases, client), client)
-    .filter((item) => item.missing > 0).length
+  const filled = reviewerName.trim() !== '' && signedDate !== ''
 
   // Pass the data back so Review & Edit keeps the edits. The forms can change there, so
-  // only the name and date are kept and the attorney signs again on returning.
+  // only the name and date are kept and the reviewer signs again on returning.
   function goToApplications() {
-    saveSignature()
+    saveSignature({ signedOff: false })
     navigate('/applications')
   }
 
+  function goToDashboard() {
+    saveSignature()
+    navigate('/dashboard')
+  }
+
+  // signedOff marks the application Done on the Dashboard
   function saveSignature(patch = {}) {
-    const signature = { attorneyName, signedDate, ...patch }
+    const signature = { reviewerName, signedDate, signedOff: confirmed, ...patch }
     setWorkflow((current) => ({ ...current, signature }))
-    if (patch.attorneyName !== undefined) setAttorneyName(patch.attorneyName)
+    if (patch.reviewerName !== undefined) setReviewerName(patch.reviewerName)
     if (patch.signedDate !== undefined) setSignedDate(patch.signedDate)
   }
 
-  // Signing again needs the acknowledgement again
+  // Signing again shows the disclaimer popup again
   function resign() {
     setConfirmed(false)
-    setAcknowledged(false)
+    saveSignature({ signedOff: false })
+  }
+
+  // Called from the disclaimer popup once the reviewer confirms it
+  function sign() {
+    setConfirmed(true)
+    saveSignature({ signedOff: true })
   }
 
   // Returns { pdf, filename }, or null after recording the case's error
@@ -108,7 +118,7 @@ export default function DownloadScreen() {
     const form = forms[caseInfo.id] ?? (isCommonPleas
       ? {
           ...commonPleasFormFromCase(caseInfo),
-          reasons: client.primaryReason ? [client.primaryReason] : [],
+          reasons: [...(client.reasons ?? [])],
           otherReason: client.otherReasonExplanation ?? '',
         }
       : municipalFormFromCase(caseInfo))
@@ -147,7 +157,7 @@ export default function DownloadScreen() {
     })
   }
 
-  // One ZIP of every case's PDF, a folder per court; browsers block or drop many separate downloads in a row
+  // One ZIP of every case's PDF, a folder per court - browsers block or drop many separate downloads in a row
   function downloadAll(selectedCases) {
     return runDownload(async () => {
       const zip = new JSZip()
@@ -168,18 +178,21 @@ export default function DownloadScreen() {
 
   return (
     <>
-      <AppNav />
     <main className="page">
       <p className="breadcrumb">Dashboard / {client.fullName} / Sign &amp; Download</p>
       <h1>Sign &amp; Download</h1>
 
       <section className="card">
-        <h2 className="card-title">Attorney Sign-off</h2>
+        <h2 className="card-title">Sign-off</h2>
+        <p className="sign-off-acknowledge">
+          By signing, I confirm I have reviewed these applications and the information is accurate and
+          complete to the best of my knowledge.
+        </p>
         {confirmed ? (
           <div className="client-info sign-off">
             <div>
-              <p className="field-label">Attorney name</p>
-              <p className="field-value">{attorneyName}</p>
+              <p className="field-label">Reviewer name</p>
+              <p className="field-value">{reviewerName}</p>
             </div>
             <div>
               <p className="field-label">Date</p>
@@ -190,12 +203,12 @@ export default function DownloadScreen() {
           <div className="client-info sign-off">
             <div>
               <p className="field-label">
-                <label htmlFor="attorney-name">Attorney name</label>
+                <label htmlFor="reviewer-name">Reviewer name</label>
               </p>
                 <input
-                  id="attorney-name"
-                  value={attorneyName}
-                  onChange={(event) => saveSignature({ attorneyName: event.target.value })}
+                  id="reviewer-name"
+                  value={reviewerName}
+                  onChange={(event) => saveSignature({ reviewerName: event.target.value })}
                 />
             </div>
             <div>
@@ -211,16 +224,6 @@ export default function DownloadScreen() {
             </div>
           </div>
         )}
-        <label className="sign-off-acknowledge">
-          <input
-            type="checkbox"
-            checked={acknowledged}
-            disabled={confirmed}
-            onChange={(e) => setAcknowledged(e.target.checked)}
-          />
-          By signing, I confirm I have reviewed these applications and the information is accurate and
-          complete to the best of my knowledge.
-        </label>
         <div className="sign-off-actions">
           {confirmed ? (
             <button type="button" className="button-back" onClick={resign}>
@@ -230,8 +233,8 @@ export default function DownloadScreen() {
             <button
               type="button"
               className="button-next"
-              disabled={!filled || !acknowledged}
-              onClick={() => setConfirmed(true)}
+              disabled={!filled}
+              onClick={() => setShowDisclaimer(true)}
             >
               Sign
             </button>
@@ -254,11 +257,6 @@ export default function DownloadScreen() {
             Download all
           </button>
         </div>
-        {incomplete > 0 && (
-          <p className="missing-note">
-            {incomplete === 1 ? '1 application has' : `${incomplete} applications have`} missing info.
-          </p>
-        )}
         {downloadErrors.length > 0 && (
           <div className="required-missing" role="alert">
             {downloadErrors.map((error, index) => <p key={index}>{error}</p>)}
@@ -303,8 +301,23 @@ export default function DownloadScreen() {
           </svg>
           Back
         </button>
+        <button type="button" className="button-next" onClick={goToDashboard}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5h3v5h5V9.5" />
+          </svg>
+          Dashboard
+        </button>
       </div>
     </main>
+    {showDisclaimer && (
+      <DisclaimerDialog
+        onConfirm={() => {
+          setShowDisclaimer(false)
+          sign()
+        }}
+        onCancel={() => setShowDisclaimer(false)}
+      />
+    )}
     </>
   )
 }

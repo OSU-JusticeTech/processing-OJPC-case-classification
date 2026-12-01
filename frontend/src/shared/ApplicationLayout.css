@@ -1,0 +1,112 @@
+.application-layout {
+  display: flex;
+  align-items: flex-start;
+  gap: 24px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+.application-sidebar {
+  position: sticky;
+  top: 24px;
+  flex: 0 0 200px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 40px;
+  padding: 12px;
+  background: var(--color-white);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.application-sidebar a,
+.application-sidebar .is-disabled {
+  padding: 8px 12px;
+  border-radius: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  text-decoration: none;
+}
+
+.application-sidebar a.application-sidebar-back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.application-sidebar-back svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.application-sidebar-name {
+  margin: 4px 0 4px;
+  padding: 8px 12px 10px;
+  border-top: 1px solid var(--color-border);
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--color-text);
+  overflow-wrap: anywhere;
+}
+
+.application-sidebar a:hover {
+  color: var(--color-navy);
+  background: var(--color-surface-subtle);
+}
+
+.application-sidebar a.is-active {
+  color: var(--color-navy);
+  background: var(--color-navy-bg);
+}
+
+.application-sidebar .is-disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.application-sidebar-hint {
+  margin: 4px 0 0;
+  padding: 8px 12px 0;
+  border-top: 1px solid var(--color-border);
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.application-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.application-content .page {
+  padding-left: 0;
+  padding-right: 0;
+}
+
+@media (max-width: 720px) {
+  .application-layout {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding: 0 16px;
+  }
+
+  .application-sidebar-name {
+    flex-basis: 100%;
+  }
+
+  .application-sidebar {
+    position: static;
+    flex-direction: row;
+    flex-wrap: wrap;
+    margin-top: 16px;
+  }
+}

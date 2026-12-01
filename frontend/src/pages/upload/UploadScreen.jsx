@@ -1,50 +1,74 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { uploadSpreadsheet } from '../../api/upload.js'
-import AppNav from '../../shared/AppNav.jsx'
 import FileDropzone from './FileDropzone.jsx'
 import ExtractedInfo from './ExtractedInfo.jsx'
 import ApplicationSummary from './ApplicationSummary.jsx'
 import { clientFromSpreadsheet } from '../client-info/clientInfo.js'
-import { useWorkflow } from '../../state/WorkflowContext.jsx'
+import { createInitialWorkflow, useWorkflow } from '../../state/WorkflowContext.jsx'
+import SaveDialog from './SaveDialog.jsx'
 import './UploadScreen.css'
 
 export default function UploadScreen() {
   const navigate = useNavigate()
-  const { workflow, setWorkflow } = useWorkflow()
+  const {
+    workflow,
+    activeSessionId,
+    setWorkflow,
+    createSession,
+    updateSession,
+    isActiveSession,
+  } = useWorkflow()
   const { fileName, data, selectedCaseIds } = workflow.upload
   const [error, setError] = useState(null)
+  // File waiting on the Replace / Start new / Cancel choice
+  const [pendingFile, setPendingFile] = useState(null)
+  // A saved application has been past this page, so its work is kept unless the user
+  // chooses to replace it. A draft (new, not yet past Upload) is simply replaced.
+  const isSavedWithData = Boolean(activeSessionId && !workflow.draft && data)
 
-  function clearUpload() {
+  function handleFileSelected(file) {
     setError(null)
-    setWorkflow((current) => ({
-      ...current,
-      upload: { fileName: null, data: null, selectedCaseIds: [] },
-      client: null,
-      cases: [],
-      forms: null,
-      signature: null,
-    }))
+    if (isSavedWithData) {
+      setPendingFile(file)
+    } else {
+      uploadFile(file, { asNewApplication: false })
+    }
   }
 
-  async function handleFileSelected(file) {
-    clearUpload()
+  function choose(asNewApplication) {
+    const file = pendingFile
+    setPendingFile(null)
+    uploadFile(file, { asNewApplication })
+  }
+
+  async function uploadFile(file, { asNewApplication }) {
+    const targetSessionId = activeSessionId
     try {
       const result = await uploadSpreadsheet(file)
       // Eligible cases start checked, but allow users to uncheck any the client isn't filing
       const selected = result.cases.filter((c) => c.eligible).map((c) => c.id)
-      setWorkflow((current) => ({
-        ...current,
+      const uploaded = {
         upload: { fileName: file.name, data: result, selectedCaseIds: selected },
         client: clientFromSpreadsheet(result.client),
-      }))
+        cases: [],
+        forms: null,
+        signature: null,
+      }
+      if (asNewApplication || !targetSessionId) {
+        createSession(
+          { ...createInitialWorkflow(), ...uploaded, draft: true },
+          { activate: isActiveSession(targetSessionId) },
+        )
+      } else if (!updateSession(targetSessionId, { ...workflow, ...uploaded })) {
+        setError('This application was removed before the upload finished.')
+      }
     } catch (err) {
       setError(err.message || 'Upload failed. Please try again.')
     }
   }
 
   function handleInvalidFile(message) {
-    clearUpload()
     setError(message)
   }
 
@@ -77,13 +101,13 @@ export default function UploadScreen() {
             caseInfo.eligibility?.toLowerCase().includes('seal') ? 'SEAL' : ''
         ),
       }))
-    setWorkflow((current) => ({ ...current, cases, forms: null, signature: null }))
+    // Moving past Upload saves the application to the Dashboard
+    setWorkflow((current) => ({ ...current, cases, forms: null, signature: null, draft: false }))
     navigate('/client-info')
   }
 
   return (
     <>
-      <AppNav />
     <main className="page upload-page">
       <p className="breadcrumb">Dashboard / New Case</p>
       <h1>Start a New Application</h1>
@@ -134,6 +158,18 @@ export default function UploadScreen() {
         </div>
       </section>
     </main>
+    {pendingFile && (
+      <SaveDialog
+        title="Replace this spreadsheet?"
+        message={`Replacing the spreadsheet for ${workflow.client?.fullName || 'this application'} discards its client information and review edits. You can also open ${pendingFile.name} as a new application instead.`}
+        onCancel={() => setPendingFile(null)}
+        choices={[
+          { label: 'Cancel', variant: 'plain', onClick: () => setPendingFile(null) },
+          { label: 'Start new application', variant: 'secondary', onClick: () => choose(true) },
+          { label: 'Replace', variant: 'danger', onClick: () => choose(false) },
+        ]}
+      />
+    )}
     </>
   )
 }

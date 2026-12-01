@@ -30,6 +30,29 @@ describe('generatePdf', () => {
     expect(client.ssn).toBe(' 900-00-1234 ')
   })
 
+  it('serializes the structured moving address into the backend address note', async () => {
+    const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
+    const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      headers: new Headers({ 'Content-Type': 'application/pdf' }),
+      blob: () => Promise.resolve(pdf),
+    })
+    const client = fullClient()
+    client.address.movingBeforeHearing = true
+    client.address.futureAddress = {
+      street: '9 Oak Ave',
+      city: 'Cincinnati',
+      state: 'OH',
+      zipCode: '45202',
+    }
+
+    await generatePdf('COMMON_PLEAS', client, {})
+
+    const request = JSON.parse(fetch.mock.calls[0][1].body)
+    expect(request.client.address.futureAddressNote).toBe('9 Oak Ave, Cincinnati, OH 45202')
+    expect(request.client.address).not.toHaveProperty('futureAddress')
+  })
+
   it.each([
     ['{"detail":"Phone number is required."}', 'Phone number is required.'],
     ['{"message":"Invalid court."}', 'Invalid court.'],

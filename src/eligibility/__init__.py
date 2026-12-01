@@ -12,17 +12,29 @@ When the two disagree, the Catala file is right and this engine is the bug.
 """
 
 from .inputs import EligibilityInputs, Missing
-from .rules import Determination, Outcome, Reason, RemedyResult, WaitingPeriod, evaluate
+from .rules import (
+    Condition,
+    ConditionStatus,
+    Determination,
+    Outcome,
+    Reason,
+    RemedyResult,
+    WaitingPeriod,
+    evaluate,
+)
 from .service import (
     ENGINE_VERSION,
     RulesetUnavailable,
     ensure_rules_ready,
     evaluate_client,
+    facts_used_from_inputs,
     select_ruleset,
 )
 
 __all__ = [
     "ENGINE_VERSION",
+    "Condition",
+    "ConditionStatus",
     "Determination",
     "EligibilityInputs",
     "Missing",
@@ -34,5 +46,6 @@ __all__ = [
     "ensure_rules_ready",
     "evaluate",
     "evaluate_client",
+    "facts_used_from_inputs",
     "select_ruleset",
 ]

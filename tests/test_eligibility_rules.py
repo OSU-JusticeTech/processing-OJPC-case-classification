@@ -27,7 +27,13 @@ from eligibility import (  # noqa: E402
     evaluate_client,
 )
 from eligibility.loader import load_charge_inputs, split_statute_code  # noqa: E402
-from eligibility.rules import WaitingPeriod, add_months_round_down, and3, or3  # noqa: E402
+from eligibility.rules import (  # noqa: E402
+    ConditionStatus,
+    WaitingPeriod,
+    add_months_round_down,
+    and3,
+    or3,
+)
 from eligibility.seed import map_charges_to_offenses  # noqa: E402
 
 AS_OF = date(2026, 10, 23)
@@ -674,6 +680,107 @@ def test_every_outcome_carries_a_citation():
             assert remedy.reasons, f"{remedy.outcome} had no reasons"
             for reason in remedy.reasons:
                 assert reason.citation, f"{reason.code} had no citation"
+
+
+# ---------------------------------------------------------------------------
+# decision-logic transparency (conditions + explanation)
+# ---------------------------------------------------------------------------
+
+
+def _by_code(conditions):
+    return {c.code: c for c in conditions}
+
+
+def test_failed_exclusion_is_a_failed_condition_with_matching_reason():
+    result = evaluate(
+        inputs(degree_raw="F1", felony_degree=1, misdemeanor_degree=0),
+        PERIODS,
+    )
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert any(r.code == "felony_degree_excluded" for r in result.seal.reasons)
+    cond = _by_code(result.seal.conditions)["felony_degree_excluded"]
+    assert cond.status is ConditionStatus.FAILED
+    assert "ineligible" in result.seal.explanation.lower()
+    # Later phases are not invented after a decisive exclusion.
+    assert "waiting_period_elapsed" not in _by_code(result.seal.conditions)
+    assert "waiting_period_not_elapsed" not in _by_code(result.seal.conditions)
+
+
+def test_cleared_exclusions_appear_as_passed_when_eligible():
+    result = evaluate(inputs(), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    by_code = _by_code(result.seal.conditions)
+    assert by_code["felony_degree_excluded"].status is ConditionStatus.PASSED
+    assert by_code["traffic_excluded"].status is ConditionStatus.PASSED
+    assert by_code["waiting_period_elapsed"].status is ConditionStatus.PASSED
+    assert "no modeled statutory bar" in result.seal.explanation.lower()
+    assert result.seal.as_dict()["conditions"]
+    assert result.seal.as_dict()["explanation"]
+
+
+def test_unknown_exclusion_is_not_treated_as_failed():
+    result = evaluate(
+        inputs(victim_under_13_in_offense_circumstances=None),
+        PERIODS,
+    )
+    cond = _by_code(result.seal.conditions)["under_13_excluded"]
+    assert cond.status is ConditionStatus.UNKNOWN
+    assert cond.status is not ConditionStatus.FAILED
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    assert "could not be determined" in result.seal.explanation.lower()
+
+
+def test_waiting_period_not_elapsed_is_failed_condition():
+    result = evaluate(inputs(final_discharge_date=date(2026, 1, 1)), PERIODS)
+    assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert result.seal.earliest_date is not None
+    cond = _by_code(result.seal.conditions)["waiting_period_not_elapsed"]
+    assert cond.status is ConditionStatus.FAILED
+    assert "not yet eligible" in result.seal.explanation.lower()
+
+
+def test_non_conviction_scope_condition():
+    result = evaluate(inputs(outcome="acquitted"), PERIODS)
+    assert result.seal.outcome is Outcome.NEEDS_REVIEW
+    cond = result.seal.conditions[0]
+    assert cond.code == "not_a_conviction"
+    assert cond.status is ConditionStatus.NOT_APPLICABLE
+    assert cond.phase == "scope"
+    assert "not a conviction" in result.seal.explanation.lower()
+
+
+def test_sealing_only_not_applicable_on_seal_remedy():
+    result = evaluate(inputs(), PERIODS)
+    seal_cond = _by_code(result.seal.conditions)["sealing_only_category"]
+    assert seal_cond.status is ConditionStatus.NOT_APPLICABLE
+    expunge_cond = _by_code(result.expunge.conditions)["sealing_only_category"]
+    assert expunge_cond.status is ConditionStatus.PASSED
+
+
+def test_explanation_matches_outcome_for_each_remedy():
+    cases = (
+        inputs(),
+        inputs(degree_raw="F1", felony_degree=1, misdemeanor_degree=0),
+        inputs(final_discharge_date=date(2026, 1, 1)),
+        inputs(victim_under_13_in_offense_circumstances=None),
+        inputs(outcome="dismissed"),
+    )
+    for case in cases:
+        result = evaluate(case, PERIODS)
+        for remedy in (result.seal, result.expunge):
+            assert remedy.explanation
+            if remedy.outcome is Outcome.LIKELY_ELIGIBLE:
+                assert "no modeled statutory bar" in remedy.explanation.lower()
+            elif remedy.outcome is Outcome.LIKELY_INELIGIBLE and remedy.earliest_date:
+                assert "not yet eligible" in remedy.explanation.lower()
+            elif remedy.outcome is Outcome.LIKELY_INELIGIBLE:
+                assert "ineligible" in remedy.explanation.lower()
+            else:
+                assert (
+                    "could not be determined" in remedy.explanation.lower()
+                    or "requires review" in remedy.explanation.lower()
+                    or "not a conviction" in remedy.explanation.lower()
+                )
 
 
 # ---------------------------------------------------------------------------

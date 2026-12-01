@@ -73,7 +73,7 @@ export function fullClient(overrides = {}) {
     },
     residentialHistory: ['Cincinnati, OH', 'Dayton, OH'],
     employment: { isEmployed: true, currentEmployer: 'Example Co.', incomeSourcesIfUnemployed: '' },
-    primaryReason: 'EMPLOYMENT',
+    reasons: ['EMPLOYMENT'],
     otherReasonExplanation: '',
     ...overrides,
   }

@@ -9,7 +9,7 @@ After login (bypassed for the MVP), users land on **Case Search** (`/processing`
 The shared nav reaches every screen:
 
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
-- **Submission** (Submission Team): Upload Spreadsheet → Client Info → Applications → Download
+- **Submission** (Submission Team): Application Dashboard → Upload Spreadsheet → Client Info → Applications → Download
 
 API calls go through the Vite proxy:
 
@@ -60,13 +60,18 @@ handy for UI work without Java installed.
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
+| `/dashboard` | `pages/dashboard/` | Application Dashboard: start, resume, or remove saved workflows |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
-| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet |
+| `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
-| `/download` | `pages/download/` | Attorney sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
+| `/download` | `pages/download/` | Staff sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
-spreadsheet has been uploaded. Wizard state is in memory only, so a refresh resets it.
+spreadsheet has been uploaded. Multiple client workflows are kept separately in
+`sessionStorage` for this browser tab, so refreshes resume each case. A new
+application stays a hidden draft until the user clicks Next or saves it from the
+leave prompt. Closing the tab clears all cases; sign-out does not clear them yet
+(see TODO below).
 
 ## Testing
 
@@ -103,6 +108,7 @@ frontend/
       processing/             Case Search wizard steps + eligibility panel
       stored/                 stored cases
       laws/                   ruleset editor
+      dashboard/              saved application workflow dashboard
       upload/                 dropzone, extracted info, application summary
       client-info/            client form + spreadsheet → client mapping
       applications/           Common Pleas / Municipal form review
@@ -127,9 +133,16 @@ frontend/
 Per MR-14: **no real client data in this repo or in any AI tool.** Use synthetic or
 de-identified data only for development and testing.
 
-## Not Yet Built
+## Troubleshooting
 
-- Real authentication — Sign In skips the credential check (`TODO(auth)`); `src/api/auth.js`
-  has the `fetch()` ready for a backend `POST /api/auth/login`
-- Persisting wizard state across refreshes
-- Dashboard and Clients list screens from the mockups (`docs/submission/mockups/`)
+**The Dashboard shows old or unexpected applications after pulling new changes.**
+Applications are saved in the browser tab's `sessionStorage`, which survives page
+refreshes, so a tab opened before the change still holds data in the old format (for
+example, blank "Untitled" applications). Close the tab completely and open the app in
+a new tab to start with an empty session. Alternatively, in DevTools go to
+**Application → Session Storage**, select the app's origin, and delete the
+`ojpc.submission.sessions` key, then refresh.
+
+## TODO (Before Handoff)
+
+- Clear every saved application on sign-out. Sign-out currently leaves them in the tab's `sessionStorage`, so the next person to sign in on that tab can see them. Must be done once real login authentication is in (`TODO(auth)`); clear both the in-memory sessions in `WorkflowProvider` and `sessionStorage` (`clearSessionData()` in `src/state/sessionData.js` only does the latter)

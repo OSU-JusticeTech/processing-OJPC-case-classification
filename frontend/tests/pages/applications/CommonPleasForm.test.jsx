@@ -40,8 +40,8 @@ describe('commonPleasMissing', () => {
     expect(commonPleasMissing({ ...completeForm, [field]: ' ' })).toEqual([field])
   })
 
-  it('lists reasons when none is checked', () => {
-    expect(commonPleasMissing({ ...completeForm, reasons: [] })).toEqual(['reasons'])
+  it('does not list reasons when none is checked', () => {
+    expect(commonPleasMissing({ ...completeForm, reasons: [] })).toEqual([])
   })
 
   it('lists the explanation only when Other is checked', () => {
@@ -96,8 +96,9 @@ describe('CommonPleasForm', () => {
   it('tags missing fields in amber without blocking anything', () => {
     renderForm({ ...completeForm, caseNumber: '', reasons: [] })
 
-    expect(screen.getAllByText('Missing')).toHaveLength(2)
+    expect(screen.getAllByText('Missing')).toHaveLength(1)
     expect(screen.getByLabelText('Case number').closest('.field-missing')).not.toBeNull()
+    expect(screen.getByText('Reasons for requesting this sealing/expungement').closest('fieldset')).not.toHaveClass('field-missing')
     expect(screen.getByLabelText('Charges').closest('.field-missing')).toBeNull()
   })
 

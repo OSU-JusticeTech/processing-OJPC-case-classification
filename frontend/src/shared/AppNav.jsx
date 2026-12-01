@@ -1,10 +1,24 @@
-import { NavLink, useNavigate } from 'react-router-dom'
+import { useEffect } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../pages/auth/AuthContext.jsx'
+import { useOptionalWorkflow } from '../state/WorkflowContext.jsx'
 import './AppNav.css'
 
-export default function AppNav() {
+// Wizard steps a case can be resumed on. The Dashboard and processing screens
+// are not recorded, so resuming a case always lands on one of its own steps.
+export const APPLICATION_STEP_PATHS = ['/upload', '/client-info', '/applications', '/download']
+const APPLICATION_PATHS = ['/dashboard', ...APPLICATION_STEP_PATHS]
+
+export default function AppNav({ onApplicationClick }) {
   const { user, logout } = useAuth()
+  const sessionManager = useOptionalWorkflow()
   const navigate = useNavigate()
+  const { pathname } = useLocation()
+  const inApplication = APPLICATION_PATHS.includes(pathname)
+
+  useEffect(() => {
+    if (APPLICATION_STEP_PATHS.includes(pathname)) sessionManager?.setSessionPath(pathname)
+  }, [pathname])
 
   function handleSignOut() {
     logout()
@@ -28,17 +42,8 @@ export default function AppNav() {
           <NavLink to="/laws" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
             Law Rules
           </NavLink>
-          <NavLink to="/upload" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Upload Spreadsheet
-          </NavLink>
-          <NavLink to="/client-info" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Client Info
-          </NavLink>
-          <NavLink to="/applications" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Applications
-          </NavLink>
-          <NavLink to="/download" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Download
+          <NavLink to="/dashboard" className={inApplication ? 'is-active' : undefined} onClick={onApplicationClick}>
+            Application
           </NavLink>
         </nav>
         <div className="app-nav-user">
