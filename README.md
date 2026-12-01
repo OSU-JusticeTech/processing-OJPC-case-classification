@@ -103,6 +103,7 @@ py -3 -m testing_cli
 | `/login` | Sign in | Stub — credentials not checked |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
 | `/stored` | Browse stored cases | Working |
+| `/dashboard` | Application Dashboard | Working — start, resume, and remove saved applications |
 | `/laws` | Eligibility ruleset editor | Working |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
@@ -110,10 +111,12 @@ py -3 -m testing_cli
 | `/download` | Staff sign-off, then PDF download | Working (needs Submission API) |
 
 Submission wizard state (upload → client info → applications → download) and
-multiple client cases live in this tab's `sessionStorage`; refreshes resume the
-active case. Closing the tab clears them; sign-out does not clear them yet (see
-the TODO in [`frontend/README.md`](frontend/README.md)). Each download posts the reviewed data to `POST /api/forms`, which returns
-the filled Common Pleas or Municipal PDF; nothing is stored server-side.
+multiple client workflows live in this tab's `sessionStorage`. The dashboard
+lists saved workflows so staff can start, resume, or remove an application;
+refreshes resume the active workflow. Closing the tab clears them; sign-out does
+not clear them yet (see the TODO in [`frontend/README.md`](frontend/README.md)).
+Each download posts the reviewed data to `POST /api/forms`, which returns the
+filled Common Pleas or Municipal PDF; nothing is stored server-side.
 `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
 `dev` profile (see [`backend/README.md`](backend/README.md)).

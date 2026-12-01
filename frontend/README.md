@@ -9,7 +9,7 @@ After login (bypassed for the MVP), users land on **Case Search** (`/processing`
 The shared nav reaches every screen:
 
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
-- **Submission** (Submission Team): Upload Spreadsheet → Client Info → Applications → Download
+- **Submission** (Submission Team): Application Dashboard → Upload Spreadsheet → Client Info → Applications → Download
 
 API calls go through the Vite proxy:
 
@@ -60,6 +60,7 @@ handy for UI work without Java installed.
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
+| `/dashboard` | `pages/dashboard/` | Application Dashboard: start, resume, or remove saved workflows |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
 | `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
@@ -107,6 +108,7 @@ frontend/
       processing/             Case Search wizard steps + eligibility panel
       stored/                 stored cases
       laws/                   ruleset editor
+      dashboard/              saved application workflow dashboard
       upload/                 dropzone, extracted info, application summary
       client-info/            client form + spreadsheet → client mapping
       applications/           Common Pleas / Municipal form review
