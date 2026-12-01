@@ -42,6 +42,16 @@ The Vite dev server (http://localhost:5173) proxies `/api/*` (except `/api/proce
 
 > Leave `VITE_API_URL` empty (or unset) in `frontend/.env` so API calls use relative `/api/...` paths and go through the proxy. Pointing it at `http://localhost:8080` bypasses the proxy and the browser will block the requests (CORS).
 
+## Endpoints
+
+| Method & path | Profile | Purpose |
+|---|---|---|
+| `GET /api/health` | all | Health check, returns `{"status":"ok"}` |
+| `POST /api/upload` | all | Parse a CHS `.xlsx` into client + cases (see below) |
+| `POST /api/forms` | all | Fill one court's PDF from reviewed data (see below) |
+| `GET /api/pdf-demo/common-pleas`, `GET /api/pdf-demo/municipal` | `dev` only | Synthetic filled PDFs (see below) |
+| `POST /api/cases/preview` | `dev` only | Echoes a `CaseRequest` back, for checking request binding |
+
 ## CHS spreadsheet upload
 
 `POST /api/upload` accepts one `.xlsx` file as multipart form data under the `file` field. The workbook is parsed in memory and is not saved.

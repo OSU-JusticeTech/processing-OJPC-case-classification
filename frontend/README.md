@@ -9,13 +9,13 @@ After login (bypassed for the MVP), users land on **Case Search** (`/processing`
 The shared nav reaches every screen:
 
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
-- **Submission** (Submission Team): Application Dashboard → Upload Spreadsheet → Client Info → Applications → Download
+- **Submission** (Submission Team, the **Application** nav link): Application Dashboard → Upload Spreadsheet → Client Info → Review & Edit → Sign & Download
 
 API calls go through the Vite proxy:
 
 - `/api/processing/*` → Processing FastAPI on `:8000` (case search, documents,
   validation, eligibility, CHS export, rulesets)
-- every other `/api/*` → Submission Spring Boot on `:8080` (`POST /api/upload`)
+- every other `/api/*` → Submission Spring Boot on `:8080` (`POST /api/upload`, `POST /api/forms`)
 
 Leave `VITE_API_URL` unset so calls use relative paths and go through the proxy.
 
@@ -63,8 +63,8 @@ handy for UI work without Java installed.
 | `/dashboard` | `pages/dashboard/` | Application Dashboard: start, resume, or remove saved workflows |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |
-| `/applications` | `pages/applications/` | Per-court form review (Common Pleas, Municipal); every field optional, missing ones marked amber |
-| `/download` | `pages/download/` | Staff sign-off, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
+| `/applications` | `pages/applications/` | Review & Edit: One tab per court (Common Pleas, Municipal), shows a Formatted Client Information tab and one tab per application, labelled by case number (or "Application N" if the case has none); every field optional, missing ones marked amber with a count |
+| `/download` | `pages/download/` | Sign & Download: staff sign-off, confirmed in a disclaimer popup, then a PDF per case or Download all as one ZIP, via `POST /api/forms` (MR-17) |
 
 `/client-info`, `/applications`, and `/download` redirect to `/upload` when no
 spreadsheet has been uploaded. Multiple client workflows are kept separately in
@@ -102,6 +102,7 @@ frontend/
       processing.js           Case Search: search, lookup, documents, validate, eligibility, export
       laws.js                 Law Rules: rulesets and draft edits
       upload.js               uploadSpreadsheet() — POST /api/upload, maps the response for the UI
+      forms.js                POST /api/forms — fetches a filled court PDF for one case
       mocks/uploadMock.js     synthetic upload response used in `--mode mock`
     pages/
       auth/                   login screen + AuthContext
@@ -111,10 +112,12 @@ frontend/
       dashboard/              saved application workflow dashboard
       upload/                 dropzone, extracted info, application summary
       client-info/            client form + spreadsheet → client mapping
-      applications/           Common Pleas / Municipal form review
-      download/               sign-off and download
+      applications/           Review & Edit: Common Pleas / Municipal forms
+      download/               Sign & Download, disclaimer popup
     shared/AppNav.jsx         shared top navigation
-    state/WorkflowContext.jsx Submission wizard state
+    shared/ApplicationLayout.jsx  Submission wizard step bar + leave/save prompt
+    state/WorkflowContext.jsx Submission wizard state (multiple workflows, kept in sessionStorage)
+    state/sessionData.js      session-scoped download URLs; clearSessionData()
     styles/                   global styles (index.css, colors.css, utils.css)
   tests/                      Vitest tests, mirroring src/
 ```
