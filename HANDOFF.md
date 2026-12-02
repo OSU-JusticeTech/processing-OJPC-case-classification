@@ -3,19 +3,19 @@
 
 ## 1. Quick Overview
 
-- **What it does:** A unified web app for the Ohio Justice & Policy Center (OJPC), currently supporting Hamilton County. Processing searches the Hamilton County Clerk site, evaluates record sealing/expungement eligibility under R.C. 2953.32 et seq. with cited reasoning, and exports a CHS `.xlsx` workbook. Submission uploads that workbook and prepares Common Pleas or Municipal court application PDFs. The tool does not make legal decisions; the attorney does.
+- **What it does:** A unified web app for the Ohio Justice & Policy Center (OJPC), currently supporting Hamilton County. Processing searches the Hamilton County Clerk site, evaluates record sealing/expungement eligibility under R.C. 2953.32 et seq. with cited reasoning, and exports a CHS `.xlsx` workbook. Application / Submission uploads that workbook and prepares Common Pleas or Municipal court application PDFs. The tool does not make legal decisions; the attorney does.
 - **Repo:** https://github.com/scala-anon/processing-OJPC-case-classification 
-- **Previous CS Team:** CSE 5911-0040, Autumn 2026, The Ohio State University. Two OJPC teams were merged into this repo (Processing and Submission).
+- **Previous CS Team:** CSE 5911-0040, Autumn 2026, The Ohio State University. Two OJPC teams were merged into this repo (Processing and Application).
     | Name | Role | Email |
     |---|---|---|
   | Nicholas Mamais | Processing team lead | mamais.5@osu.edu |
   | Bojan Stepanovski | Processing developer | stepanovski.1@osu.edu |
   | Luke Howard | Processing developer | howard.1862@osu.edu |
   | Jigyasa Gupta | Processing scribe/documentation | gupta.1235@osu.edu |
-  | JJ Kiratikosolrak | Submission team lead | kiratikosolrak.2@osu.edu |
-  | Camila Gutierrez | Submission developer/scribe | gutierrez.318@osu.edu |
-  | Jake Maheras | Submission developer | maheras.3@osu.edu |
-  | Tamer Khrawesh | Submission developer | khrawesh.3@osu.edu |
+  | JJ Kiratikosolrak | Application team lead, frontend developer | kiratikosolrak.2@osu.edu |
+  | Camila Gutierrez | Application developer/scribe | gutierrez.318@osu.edu |
+  | Jake Maheras | Application backend developer | maheras.3@osu.edu |
+  | Tamer Khrawesh | Application backend developer | khrawesh.3@osu.edu |
   
 - **Sponsor:** Lindsay Baruffa, Senior Attorney, Ohio Justice & Policy Center: lbaruffa@ohiojpc.org. She is also the person who grants access to real client files.
 - **Advisor:** Alan Gilbert, gilbert.719@osu.edu
@@ -30,6 +30,8 @@
   | Processing API | Python 3.11+, FastAPI, uvicorn, SQLite | 8000 |
   | Submission API | Spring Boot 4.1.1, Java 25, Apache POI, PDFBox | 8080 |
 
+  The Application side's backend is called the Submission API in the code and commands.
+
 - Node.js 24 (the version used by our automated tests on GitHub). The README doesn't specify a minimum version, so use 24 to be safe. The two backends do not share a database. They hand off through the CHS `.xlsx` file.
 
 - **Setup:** Requires Python 3.11+, Node.js, and Java 25 (Submission API only). From the repo root:
@@ -42,7 +44,7 @@
   npm run dev:all                              # starts Processing API + Submission API + UI
   ```
 
-  Open http://localhost:5173, click **Sign In** (any email/password works), then **Case Search**.
+  Open http://localhost:5173, click **Sign In** (no email/password needed), then **Case Search** to get started or **Application** if you already have a CHS spreadsheet.
 
   Script variants (run from `frontend/`):
 
@@ -68,7 +70,7 @@
   - Optional, Processing API: `OJPC_DB_PATH` (default `data/ojpc.sqlite`), `OJPC_REQUIRE_PUBLISHED_RULESET=1` (refuses to give eligibility answers until a ruleset is `published`)
   - Leave `VITE_API_URL` unset so the browser uses the Vite proxy.
   - Any real client files (SQLite DB, blue sheets, CHS spreadsheets) live in `data/` (gitignored, never committed). OJPC typically stores client files in their SharePoint behind a login, with a VPN required offsite.
-  - There are no logins or accounts in the app itself yet (auth is bypassed).
+  - There are no logins or accounts in the app itself yet (auth is bypassed) - More details in the Microsoft Authentication section.
 
 ## 3. Where Everything Lives
 
@@ -89,50 +91,87 @@ Current layout, for reference:
 ### Completed and working locally
 
 - **Processing:** Hamilton County case search and document retrieval; case validation and storage; eligibility explanations; ruleset viewing/editing; CHS workbook export.
-- **Submission:** CHS workbook upload; client and application review; Common Pleas and Municipal PDF generation; staff sign-off; individual downloads and Download all as a ZIP.
-- **Workflow:** Application Dashboard supports multiple client workflows, resuming saved steps, removing applications, and keeping a new application as a draft until the user continues or saves it.
+- **Application:** CHS workbook upload; client information with format checks; Hamilton County Common Pleas and Municipal application review, with a tab per application labeled by case number; staff sign-off with an acknowledgement disclaimer (written by the law student team) that must be confirmed; Common Pleas and Municipal Court record sealing / expungement application PDF generation; individual downloads and Download all as a ZIP file.
+- **Workflow:** Application Dashboard supports multiple client workflows, resuming saved steps, removing applications, and keeping a new application as a draft until the user continues or saves it. Closing the tab clears the session. 
 - **Tests:** Python pytest, frontend Vitest/build, and backend JUnit suites exist. CI currently runs frontend and Java tests, not the Python suite.
 - **Local setup:** The application can run locally with the Processing API, Submission API, and Vite frontend. It has not been deployed.
 
 ### Not completed or deferred
 
-- **Authentication and authorization:** Login is a stub; any email/password can proceed. There are no user roles or access controls.
-- **Sign-out data clearing:** Sign-out does not clear the tab's application workflows. Complete this together with real authentication so another user of the same tab cannot see the previous user's data.
+- **Authentication and authorization:** On `main`, login is a stub; no email or password is needed. Microsoft sign-in is built on a separate branch that still needs live testing before it can be merged. See [Microsoft authentication (feature/microsoft-authentication branch)](#microsoft-authentication-featuremicrosoft-authentication-branch) below.
+- **Sign-out data clearing:** On `main`, sign-out does not clear the tab's application workflows, so the next person to use that tab can see the previous user's applications. The authentication branch fixes this.
 - **Deployment:** Website deployment was deferred to a separate plan that is being prepared. No production host has been selected and no deployment exists. TODO: link the plan here when it is available.
 - **Legal approval:** The ruleset remains `in_review`, without recorded attorney approval. Outputs are provisional until the open questions and rules are reviewed.
 - **Municipal questionnaire:** The Municipal form workflow has no probation questionnaire because the required questionnaire template/specification is not available.
 - **Operational work:** The agreed repository reorganization and adding Python tests to CI have not been completed.
 
+### Microsoft authentication (feature/microsoft-authentication branch)
+
+Real sign-in is built on the [`feature/microsoft-authentication`](https://github.com/scala-anon/processing-OJPC-case-classification/tree/feature/microsoft-authentication) branch, not on `main`. It was merged in #17 and reverted in #20 because it needs live testing with real OJPC and OSU accounts first. The full design, setup steps and test plan are in [`docs/authentication.md`](https://github.com/scala-anon/processing-OJPC-case-classification/blob/feature/microsoft-authentication/docs/authentication.md) on that branch.
+
+**What the branch adds:**
+
+- **Microsoft sign-in** for the browser app (MSAL, authorization code flow with PKCE). There is no client secret, and the app never sees Microsoft passwords.
+- **Both APIs check every request.** Processing and Submission each verify their own Microsoft access token: signature, issuer, audience, client and scope. A missing or invalid token gets 401; a valid token without access gets 403.
+- **Access rules:** anyone in the configured OJPC or OSU Microsoft directory can use the app. Personal Microsoft accounts get access only if they are added by ID to `AUTH_APPROVED_PERSONAL_USERS`. Accounts from any other organization are denied.
+- **Developer Mode** (`npm run setup:dev`, then `npm run dev:local`): a localhost-only sign-in for testing with synthetic data, without a Microsoft account.
+- **Client data cleared on sign-out.** Application drafts are kept in memory only, never in `sessionStorage`. Signing out, session expiry, an account change, refreshing or closing the tab clears them. A refresh now loses unsaved work; this is deliberate.
+- **Tests:** Python, Java and frontend tests for sign-in, token checks and sign-out clearing, all using synthetic tokens.
+
+**What is left before it can be merged:**
+
+- Confirm with OJPC IT that staff accounts use Microsoft 365 / Microsoft Entra ID, and get the OJPC and OSU directory (tenant) IDs from their administrators.
+- Register the three Microsoft Entra applications (the browser app and the two APIs) under an organizational owner, not a student's personal account, and get administrator consent where each organization requires it.
+- Once a production host is chosen, register its exact HTTPS sign-in and sign-out URLs.
+- Run the live checks listed under "Automated and live verification" in `docs/authentication.md`, using real OJPC and OSU accounts and synthetic client data.
+- Bring the branch up to date with `main`. It doesn't yet have the changes merged after the revert, such as #21 (case-number tabs).
+
+**Merge note:** because #20 reverted the earlier merge, merging the branch again will not bring the authentication code back, since Git treats those commits as already merged. Revert the revert first (`git revert 1a2bc7e`), then merge the branch's newer commits.
+
 ### Known limitations
 
-- Supported court forms are Hamilton County Common Pleas and Municipal forms only.
-- Processing data uses a local SQLite database. Submission wizard data is kept in this browser tab's `sessionStorage`; it survives refreshes, but closing the tab clears it.
-- There is no hosted service, shared database, or production authentication.
+#### Scope set by OJPC
+
+These limits were set by the OJPC sponsor. Any feature that goes beyond them needs OJPC's agreement first.
+
+- **Hamilton County only.** OJPC scoped the project to Hamilton County, so case search covers the Hamilton County Clerk site and the supported court forms are the Hamilton County Common Pleas and Municipal forms only.
+- **No data storage.** OJPC does not want the tool to use any cloud database or file storage, because they already keep client records in their own client management system and don't want a duplicate. That is why the Application side keeps workflows only in the browser session, cleared when the tab closes, and stores nothing server-side. It also rules out many features that would need saved data, such as resuming work on another day or computer, sharing applications between staff, and history or reporting.
+
+#### Legal
+
 - The eligibility result is an aid for attorney review, not a legal decision; the current ruleset is provisional.
-- The Clerk scraper depends on the structure and availability of `courtclerk.org`.
 - Open legal questions are tracked in [eligibility validation](docs/eligibility-validation.md): whether R.C. 2903.16 needs its own ruleset row; the degree for repealed R.C. 2907.12; and attorney validation of division citations for the 16 fixed-degree offences.
 
-### Categorized next steps
+#### Technical
 
-These are known handoff actions, not a verified export of every Trello card. Each action below has one category; the backlog snapshot remains pending the board link.
+- Processing data uses a local SQLite database. Application workflow data is kept in this browser tab's `sessionStorage`; it survives refreshes, but closing the tab clears it.
+- There is no hosted service, shared database, or production authentication.
+- The Clerk scraper depends on the structure and availability of `courtclerk.org`.
+
+### Categorized next steps (Backlog)
+
+**Application side:** the required features are done. Apart from authentication and deployment, the Application items in the table are nice-to-have improvements, not requirements.
+
+**Connecting Processing and Application:** the two teams worked in separate repositories until the last sprint, so the two sides are only connected through the shared UI. They still hand data to each other through the exported CHS `.xlsx` file, and the Processing output has not been fully tested on the Application side. More work is needed to connect them. Start by testing the full flow: export a CHS file from Case Search, upload it on the Application side, and check that the client and case details carry through correctly to the PDFs (see also "Link Case Search to Applications" in the table).
+
+Each item in the table has one category, and full details are on each team's Trello board: [Processing](https://trello.com/invite/b/6a95a66dc9aeb93ddcffc19d/ATTI7c69cdbd70b1ff18d1931bfa78ff0ba0447F5FF2/processing-ojpc-case-classification) and [Application](https://trello.com/invite/b/6a9774b297d80a66878c85a6/ATTIeaac17343d2ebf6d375a429e9001dba52C336853/ojpc-application-submission).
 
 | Category | One-line summary | Reference |
 |---|---|---|
+| other | Complete the agreed repository reorganization and update path references. | [Root README](README.md) |
 | feature / improvement | Add role-specific workflows, attorney approval/notes, and an audit history. | Backlog card link pending |
 | feature / improvement | Improve court-record association and docket navigation; assess direct spreadsheet-to-form transfer. | Backlog card link pending |
 | testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/eligibility-validation.md) |
 | testing | Add the Python pytest suite to CI. | [CI workflow](.github/workflows/ci.yml) |
-| deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | Deployment plan being prepared; link pending |
-| security | Implement authentication/access controls and clear saved application data on sign-out. | `TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx` |
-| other | Complete the agreed repository reorganization and update path references. | [Root README](README.md) |
-
-### Backlog snapshot — TODO
-
-TODO: add the Trello board URL, review every open backlog card, and replace this row with a snapshot containing every card exactly once. Give each card exactly one category (`feature / improvement`, `bug fix`, `testing`, `deployment / infrastructure`, `security`, or `other`), a one-line summary, and its direct link. Until then, the categorized next steps above are not a complete board snapshot.
-
-| Item | Summary | Category | Link |
-|---|---|---|---|
-| TODO | Export and classify every current Trello backlog card. | other | Trello board link pending |
+| deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | [Trello Card](https://trello.com/c/mgWdoTru) - Blocked due to authentication not implemented |
+| security | Implement authentication/access controls; finish live testing of the Microsoft authentication branch and merge it. | See [Microsoft authentication](#microsoft-authentication-featuremicrosoft-authentication-branch) and [Trello Card](https://trello.com/c/wlS5o1Zy) |
+| security | Clear Client Cases on Sign-Out: clear all applications on sign-out (done on the authentication branch). | [Backlog Trello Card](https://trello.com/c/c9zNwinI) |
+| security | Session Timeout for Client Data: clear applications after a period of inactivity. | [Backlog Trello Card](https://trello.com/c/fGCQJBdQ)  |
+| testing | Security & Accessibility Review: review data handling, keyboard and screen reader use before real client data is used. | [Backlog Trello Card](https://trello.com/c/OXlHeKxX) |
+| bug fix | Keep Sign-Off on Done Applications: don't ask for sign-off again when reopening an unchanged Done application. | [Backlog Trello Card](https://trello.com/c/8aa2spu4) |
+| feature / improvement | Sort Dashboard by Date: sort the Dashboard by created and last-updated dates. | [Backlog Trello Card](https://trello.com/c/WSlAKLxH) |
+| feature / improvement | Address Autocomplete API: autocomplete and validate addresses on Client Information. | [Backlog Trello Card](https://trello.com/c/usZOy1er) |
+| feature / improvement | Link Case Search to Applications: start an application directly from a Case Search result. | [Backlog Trello Card](https://trello.com/c/ML0u1Lsu) |
 
 ### Handoff review
 

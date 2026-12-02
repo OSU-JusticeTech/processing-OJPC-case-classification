@@ -153,7 +153,7 @@ The backend's template-to-resource packaging and endpoint contract are documente
 
 ## Deployment and future work
 
-There is no production deployment or hosting provider selected. A separate deployment plan is being prepared; TODO: link it here when available. The [handoff document](HANDOFF.md) tracks known limitations and categorized next steps; its Trello-card snapshot is explicitly pending the board link.
+There is no production deployment or hosting provider selected. A separate deployment plan is being prepared; TODO: link it here when available. The [handoff document](HANDOFF.md) tracks known limitations and categorized next steps.
 
 ## Troubleshooting
 
