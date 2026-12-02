@@ -162,6 +162,26 @@ of the Municipal ticket remains pending a questionnaire template/specification.
 The application's existing aliases, residence history, and employment/income
 questions are filled from the reviewed client data.
 
+## Updating court PDF templates and mappings
+
+Only update templates from a current, OJPC-approved court form. The source PDFs
+are in `docs/submission/templates/`; Maven packages the selected files as
+classpath resources using the entries in `pom.xml`.
+
+1. Replace or add the approved PDF and record its revision date. Do not edit the
+   source form itself.
+2. Inspect the PDF's AcroForm field names and rendered layout. Update the
+   [PDF field inventory](../docs/submission/PDF_FIELDS.md); field names are
+   case-sensitive and may not match the visible labels.
+3. Update the court-specific mappings in `CommonPleasPdfService.java` or
+   `MunicipalPdfService.java`. Update `PdfGenerationService.java` if the request
+   mapping or generation flow changes.
+4. Update the corresponding service tests under
+   `src/test/java/com/ojpc/backend/service/` using synthetic values only.
+5. Run `.\mvnw.cmd test` on Windows or `./mvnw test` on macOS/Linux. Generate
+   synthetic PDFs and visually verify fields, checkboxes, dates, and signature
+   areas against the approved form.
+
 ## PDF fill proof of concept
 
 The dev-only endpoints below remain synthetic demonstrations of the shared

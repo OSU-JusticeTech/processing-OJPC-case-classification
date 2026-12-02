@@ -123,13 +123,53 @@ py -3 -m testing_cli
 Submission wizard state (upload → client info → applications → download) and
 multiple client workflows live in this tab's `sessionStorage`. The dashboard
 lists saved workflows so staff can start, resume, or remove an application;
-refreshes resume the active workflow. Closing the tab clears them; sign-out does
-not clear them yet (see the TODO in [`frontend/README.md`](frontend/README.md)).
+refreshes resume the active workflow. A new application stays a draft until the
+user clicks Next or saves it from the leave prompt. Closing the tab clears all
+workflows; sign-out does not clear them yet (see the TODO in
+[`frontend/README.md`](frontend/README.md)).
 Each download posts the reviewed data to `POST /api/forms`, which returns the
 filled Common Pleas or Municipal PDF; nothing is stored server-side.
 `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
 `dev` profile (see [`backend/README.md`](backend/README.md)).
+
+## User guide
+
+1. Sign in. Authentication is currently bypassed; do not treat the sign-in screen as access control.
+2. In **Case Search**, search for a Hamilton County case, review the retrieved record, complete validation, and inspect the eligibility result and its reasoning.
+3. Export the reviewed case as a CHS workbook.
+4. Open **Application** in the navigation, choose **New application**, and upload the CHS workbook.
+5. Review the imported client information, then review each Common Pleas or Municipal application. Correct or complete any fields as needed.
+6. On **Sign & Download**, review the disclaimer and sign-off, then download an individual PDF or all supported PDFs as a ZIP.
+7. Use the Application Dashboard to resume or remove workflows. Workflows are scoped to this browser tab; use synthetic records unless OJPC has approved your access to real records.
+
+## Client-data handling
+
+OJPC's decision is to keep client records and case notes in its own client-management systems rather than create a second hosted client database in this tool. OJPC's files are managed in its approved storage (currently SharePoint); access is controlled by OJPC. The app is not deployed and does not provide production access control.
+
+The Submission API processes uploaded workbooks and PDF requests in memory and does not persist them server-side. The Processing API uses a local SQLite database for case-search data; the database and real working files belong in the gitignored `data/` directory and must never be committed. The UI stores in-progress Submission workflows in tab-scoped `sessionStorage`, which is cleared when the tab closes. Do not copy client data into tests, documentation, issue trackers, or third-party AI tools.
+
+## Updating court PDF templates and mappings
+
+Only use a current, OJPC-approved court form. When a court supplies a revised template:
+
+1. Replace or add the approved PDF in `docs/submission/templates/`, preserving the source form and recording its revision date.
+2. Re-inspect the AcroForm field names and rendered layout; update the [PDF field inventory](docs/submission/PDF_FIELDS.md). Field names are case-sensitive and can differ from their visible labels.
+3. Update the matching mapping in `backend/src/main/java/com/ojpc/backend/service/CommonPleasPdfService.java` or `MunicipalPdfService.java`. Check `PdfGenerationService.java` if the request/response behavior also changes.
+4. Confirm the resource include/path in `backend/pom.xml`, then update the corresponding service tests under `backend/src/test/java/com/ojpc/backend/service/` using synthetic values only.
+5. Run `.\mvnw.cmd test` from `backend/`, generate synthetic PDFs, and visually verify each field, checkbox, date, and signature area against the approved form before shipping.
+
+The backend's template-to-resource packaging and endpoint contract are documented in the [backend README](backend/README.md). Never use real client values to test template mappings.
+
+## Deployment and future work
+
+There is no production deployment or hosting provider selected. A separate deployment plan is being prepared; TODO: link it here when available. The [handoff document](HANDOFF.md) tracks known limitations and categorized next steps.
+
+## Troubleshooting
+
+- **Upload returns 502:** start the Submission API with `npm run dev:all`.
+- **Java startup/version error:** verify Java 25 with `.\mvnw.cmd -v`.
+- **Old or unexpected applications after an update:** close the app tab completely and open a new one. Alternatively, delete `ojpc.submission.sessions` under DevTools → Application → Session Storage for the app's origin. See the [frontend troubleshooting notes](frontend/README.md#troubleshooting).
 
 ---
 
