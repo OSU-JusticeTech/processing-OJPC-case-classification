@@ -49,7 +49,7 @@ cd frontend
 npm install
 
 # First time only — Submission backend env
-copy ..\backend\.env.example ..\backend\.env
+copy ..\submission-api\.env.example ..\submission-api\.env
 
 # All three: Processing API + Submission API + Vite UI
 npm run dev:all
@@ -61,7 +61,7 @@ macOS / Linux equivalent:
 python3 -m pip install -r processing/requirements.txt
 cd frontend
 npm install
-cp ../backend/.env.example ../backend/.env   # first time only
+cp ../submission-api/.env.example ../submission-api/.env   # first time only
 npm run dev:all
 ```
 
@@ -89,7 +89,7 @@ $env:PYTHONPATH = "processing/src"
 py -3 -m uvicorn api.server:app --app-dir processing/src --reload --port 8000
 
 # Submission API (Java 25)
-cd backend
+cd submission-api
 .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
 
 # UI
@@ -131,7 +131,7 @@ Each download posts the reviewed data to `POST /api/forms`, which returns the
 filled Common Pleas or Municipal PDF; nothing is stored server-side.
 `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
-`dev` profile (see [`backend/README.md`](backend/README.md)).
+`dev` profile (see [`submission-api/README.md`](submission-api/README.md)).
 
 ## User guide
 
@@ -153,13 +153,13 @@ The Submission API processes uploaded workbooks and PDF requests in memory and d
 
 Only use a current, OJPC-approved court form. When a court supplies a revised template:
 
-1. Replace or add the approved PDF in `docs/submission/templates/`, preserving the source form and recording its revision date.
+1. Replace or add the approved PDF in `submission-api/src/main/resources/pdf-templates/`, preserving the source form and recording its revision date.
 2. Re-inspect the AcroForm field names and rendered layout; update the [PDF field inventory](docs/submission/PDF_FIELDS.md). Field names are case-sensitive and can differ from their visible labels.
-3. Update the matching mapping in `backend/src/main/java/com/ojpc/backend/service/CommonPleasPdfService.java` or `MunicipalPdfService.java`. Check `PdfGenerationService.java` if the request/response behavior also changes.
-4. Confirm the resource include/path in `backend/pom.xml`, then update the corresponding service tests under `backend/src/test/java/com/ojpc/backend/service/` using synthetic values only.
-5. Run `.\mvnw.cmd test` from `backend/`, generate synthetic PDFs, and visually verify each field, checkbox, date, and signature area against the approved form before shipping.
+3. Update the matching mapping in `submission-api/src/main/java/com/ojpc/backend/service/CommonPleasPdfService.java` or `MunicipalPdfService.java`. Check `PdfGenerationService.java` if the request/response behavior also changes.
+4. Update the corresponding service tests under `submission-api/src/test/java/com/ojpc/backend/service/` using synthetic values only. No `pom.xml` change is needed: templates now live in `src/main/resources/`, so standard resource packaging picks them up. Keep the filename stable, or update the constant in the matching service.
+5. Run `.\mvnw.cmd test` from `submission-api/`, generate synthetic PDFs, and visually verify each field, checkbox, date, and signature area against the approved form before shipping.
 
-The backend's template-to-resource packaging and endpoint contract are documented in the [backend README](backend/README.md). Never use real client values to test template mappings.
+The Submission API's template-to-resource packaging and endpoint contract are documented in the [Submission API README](submission-api/README.md). Never use real client values to test template mappings.
 
 ## Deployment and future work
 
@@ -186,7 +186,7 @@ npm run test:run
 npm run build        # catches syntax errors the dev server can hide
 
 # Submission (Java 25)
-cd backend
+cd submission-api
 .\mvnw.cmd test
 ```
 
@@ -196,7 +196,8 @@ cd backend
 
 ```
 frontend/            Unified React UI
-backend/             Submission Spring Boot API (upload parsing, PDF filling)
+submission-api/      Submission Spring Boot API (upload parsing, PDF filling)
+  src/main/resources/pdf-templates/   blank court PDFs, packaged onto the classpath
 processing/          Processing Python service, self-contained
   src/api/           FastAPI app exposing /api/processing/*
   src/db/            schema, migrations, ingest
@@ -207,19 +208,24 @@ processing/          Processing Python service, self-contained
   src/workflow.py    shared search/store/view helpers
   tests/             pytest suite, grouped to mirror src/
   tests/golden/      golden-suite eligibility cases (synthetic only)
+  scripts/           Processing API launcher, demo data seeding
   requirements.txt   Processing Python dependencies
-scripts/             helpers (Processing API launcher, demo data seeding)
-docs/                Processing docs (eligibility, changing the law)
-docs/submission/     Submission docs, CHS + court PDF templates, samples, mockups
+docs/processing/     Processing docs (eligibility validation, changing the law)
+docs/submission/     Submission docs, blank CHS templates, samples, mockups, diagrams
 data/                local working files and SQLite DB (never committed)
 .github/workflows/   CI: pytest + golden suite + no-client-data + JUnit + Vitest + build
 ```
 
-### TODO: reorganise the layout
+Each of the three services owns its own directory, and nothing reaches across
+into another's. The Submission API packages its court PDFs from its own
+`src/main/resources/`, the Processing service keeps its launcher and seed
+scripts beside its code, and `docs/` is split by the team that owns each
+document.
 
-The layout grew out of two repos being combined. The **Processing half is done**
-(moves and path fixes only, no behaviour changes); the remaining items touch paths
-the Submission team owns and need their agreement before anyone moves them.
+### Layout history
+
+The layout grew out of two repos being combined, and was consolidated in two
+passes. Both are complete; this is kept as a record of what moved and why.
 
 - [x] Give the Processing service its own top-level folder: `processing/`
       (`src/`, `tests/`, `requirements.txt`). Root-level `src/` and `tests/` read
@@ -228,17 +234,22 @@ the Submission team owns and need their agreement before anyone moves them.
       `decision_logic/`, `Excel/ExcelWriter.py` is `export/excel_writer.py`, and
       the loose modules are grouped into `api/`, `export/` and `workflow.py`.
 - [x] Update everything that hard-coded the old Processing paths: `PYTHONPATH`,
-      `scripts/run-processing-api.js`, `scripts/seed_demo_data.py`, the golden-suite
-      and fixture paths, CI, and these READMEs.
+      the API launcher, the seed scripts, the golden-suite and fixture paths,
+      CI, and these READMEs.
 - [x] Add the Python test suite to CI (`unit-tests` and `golden-suite`).
-- [ ] Rename `backend/` to `submission-api/` for symmetry. **Submission team's call.**
-- [ ] Move the court PDF templates out of `docs/submission/templates/` into
-      `submission-api/src/main/resources/pdf-templates/`, so the build no longer
-      reaches into `docs/` (see `backend/pom.xml`). **Submission team's call.**
-- [ ] Split docs evenly: `docs/processing/` and `docs/submission/`.
-- [ ] Decide where `scripts/` belongs. It stayed at the root because
-      `frontend/package.json` invokes `../scripts/run-processing-api.js`, so moving
-      it under `processing/` means editing a file both teams share.
+- [x] Rename `backend/` to `submission-api/` for symmetry with `processing/`.
+      The Java package stays `com.ojpc.backend`; only the directory moved.
+- [x] Move the court PDF templates into
+      `submission-api/src/main/resources/pdf-templates/`. The Maven build no
+      longer reaches into `docs/` for them, and the classpath prefix the PDF
+      services load is unchanged. The blank CHS spreadsheet templates stay in
+      `docs/submission/templates/` — they are reference documents, not build
+      inputs.
+- [x] Split docs by owning team: `docs/processing/` and `docs/submission/`.
+- [x] Move `scripts/` under `processing/`. Everything in it was Processing's
+      (the API launcher and the demo seeds), so root-level `scripts/` implied
+      a shared ownership that never existed. `frontend/package.json` now calls
+      `../processing/scripts/run-processing-api.js`.
 
 ---
 

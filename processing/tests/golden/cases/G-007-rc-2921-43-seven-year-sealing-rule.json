@@ -4,7 +4,7 @@
   "legal_validation": {
     "confirmed_by": null,
     "confirmed_on": null,
-    "derivation": "R.C. 2921.43(D) makes this a first degree misdemeanour, which is worth noting because the seven-year rule keyed to the section attaches to a misdemeanour. R.C. 2953.32(B)(1)(a)(iii) sets seven years where the record includes a 2921.43 conviction, displacing the ordinary period through the provisos in (i) and (ii), so sealing opens 2027-06-01. OJPC's answer to question 9 is that the seven-year rule is sealing only and expungement takes the ordinary offence-level period, which for a misdemeanour is one year under (B)(1)(b), opening 2021-06-01. NOTE: this follows OJPC against the literal text of (B)(1)(b)(iii), and is the tension flagged in docs/eligibility-validation.md. If OJPC reverses that answer, this fixture is the one that must change."
+    "derivation": "R.C. 2921.43(D) makes this a first degree misdemeanour, which is worth noting because the seven-year rule keyed to the section attaches to a misdemeanour. R.C. 2953.32(B)(1)(a)(iii) sets seven years where the record includes a 2921.43 conviction, displacing the ordinary period through the provisos in (i) and (ii), so sealing opens 2027-06-01. OJPC's answer to question 9 is that the seven-year rule is sealing only and expungement takes the ordinary offence-level period, which for a misdemeanour is one year under (B)(1)(b), opening 2021-06-01. NOTE: this follows OJPC against the literal text of (B)(1)(b)(iii), and is the tension flagged in docs/processing/eligibility-validation.md. If OJPC reverses that answer, this fixture is the one that must change."
   },
   "ruleset_version": "2025-10",
   "as_of_date": "2026-06-01",

@@ -23,7 +23,7 @@ Current pieces:
   R.C. 2953.32 et seq. with cited reasoning; `loader.py` loads a versioned ruleset from the
   DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `overrides.py`
   stores lawyer manual outcomes (append-only, engine result preserved); `seed/` holds the
-  committed ruleset JSON. See `docs/changing-the-law.md`.
+  committed ruleset JSON. See `docs/processing/changing-the-law.md`.
 - Reviewer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`
   and `.../overrides/clear`. Stale when case inputs or the automatic outcome change after the
   override was saved. Both routes require `overridden_by` and reject a blank one, so an

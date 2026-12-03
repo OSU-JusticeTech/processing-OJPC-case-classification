@@ -5,8 +5,9 @@
 const { spawn } = require('child_process')
 const path = require('path')
 
-const root = path.resolve(__dirname, '..')
-const src = path.join(root, 'processing', 'src')
+// This file lives at processing/scripts/, so the Processing service root is
+// one level up and src/ sits beside this directory.
+const src = path.resolve(__dirname, '..', 'src')
 const isWin = process.platform === 'win32'
 const py = isWin ? 'py' : 'python3'
 const args = isWin

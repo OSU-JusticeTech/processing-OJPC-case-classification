@@ -10,8 +10,8 @@ excluded by degree, excluded by traffic chapter, sealing-only, waiting period
 pending, unknown degree, an unmapped statute, a non-conviction, and a
 discretionary clump that produces the two-scenario view.
 
-    python3 scripts/seed_demo_data.py            # writes data/demo.sqlite
-    python3 scripts/seed_demo_data.py --reset    # wipe demo rows first
+    python3 processing/scripts/seed_demo_data.py            # writes data/demo.sqlite
+    python3 processing/scripts/seed_demo_data.py --reset    # wipe demo rows first
 
 Point the API at the same file: OJPC_DB_PATH=data/demo.sqlite
 """
@@ -24,8 +24,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+# This file lives at processing/scripts/, so parents[1] is the processing/ root.
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "processing" / "src"
+SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 

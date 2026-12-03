@@ -43,7 +43,7 @@ Fixtures live in `cases/`, one JSON file per record, run by `test_golden_suite.p
 currently returns and calling it expected makes the suite circular: it would lock in a bug as
 correct and could never catch one. Write down what the law says should happen, then run it. If
 the engine disagrees, one of you is wrong and that is the whole value of the exercise. Both
-findings recorded in `docs/eligibility-validation.md` on 2026-10-28 came out of a fixture
+findings recorded in `docs/processing/eligibility-validation.md` on 2026-10-28 came out of a fixture
 disagreeing with the code.
 
 Record where the expectation came from in `legal_validation.derivation`, citing divisions. That

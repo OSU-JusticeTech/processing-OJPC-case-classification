@@ -17,14 +17,24 @@ here.
 
 ## What is here
 
+Split by the team that owns each document.
+
+**`processing/`** — Processing Team docs:
+
 - **`changing-the-law.md`** — how a statutory change gets into the tool, from the Law Rules tab
   through the exported seed file to attorney sign-off. Start here when Ohio amends R.C. 2953.32.
 - **`eligibility-validation.md`** — what has been checked against the statute, what has not, and
   the open legal questions. The record of where the encoding is known to be uncertain.
-- **`submission/`** — Submission Team docs, blank CHS templates, court PDF templates, and the
-  integrated source SHA (`SOURCE.md`). Spring Boot packages the court PDFs from
-  `submission/templates/`. Also holds the requirements list (`REQUIREMENTS.md`), the court PDF
-  field inventory (`PDF_FIELDS.md`), block diagrams, and UI mockups.
+
+**`submission/`** — Submission Team docs: the requirements list (`REQUIREMENTS.md`), the court
+PDF field inventory (`PDF_FIELDS.md`), the integrated source SHA (`SOURCE.md`), blank CHS
+spreadsheet templates (`templates/`), synthetic sample workbooks (`samples/`), block diagrams
+and UI mockups.
+
+The blank **court** PDFs are deliberately not here. They are build inputs, not reference
+documents, so they live in `submission-api/src/main/resources/pdf-templates/` and Maven packages
+them straight onto the classpath. Keeping them under `docs/` meant the Spring Boot build reached
+across the tree to compile.
 
 ## No client data
 
