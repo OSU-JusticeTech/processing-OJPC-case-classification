@@ -1,6 +1,6 @@
 import { mockUploadResponse } from './mocks/uploadMock.js'
 
-const API_URL = import.meta.env.VITE_API_URL ?? ''
+import { SUBMISSION_API_URL as API_URL } from './baseUrls.js'
 
 // The spreadsheet's court column is free text, e.g. "HamCo CP", "HamCo Muni",
 // "Hamilton County Municipal Court"

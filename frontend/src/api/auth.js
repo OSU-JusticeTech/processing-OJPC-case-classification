@@ -1,4 +1,7 @@
-const API_URL = import.meta.env.VITE_API_URL ?? ''
+// /api/auth/* does not match the dev proxy's /api/processing rule, so it
+// routes to the Submission API like /api/upload and /api/forms do. Revisit
+// when real sign-in lands: PR #17 put auth on both APIs.
+import { SUBMISSION_API_URL as API_URL } from './baseUrls.js'
 
 // Stub until POST /api/auth/login is implemented
 export async function login(email, password) {

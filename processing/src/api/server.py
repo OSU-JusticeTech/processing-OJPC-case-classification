@@ -101,6 +101,35 @@ def _require_published() -> bool:
     return os.environ.get("OJPC_REQUIRE_PUBLISHED_RULESET", "0") == "1"
 
 
+# The Vite dev server's two spellings. Deployed, the UI is served from some
+# other origin, so hardcoding these would reject every real request.
+DEV_ALLOWED_ORIGINS = (
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+)
+
+
+def _allowed_origins() -> list[str]:
+    """Origins permitted to call this API, from OJPC_ALLOWED_ORIGINS.
+
+    Comma-separated, no wildcard: `allow_credentials=True` plus `*` is
+    rejected by browsers, so a wildcard here would read as configured and
+    still fail every credentialed request. Unset falls back to the dev
+    origins, which keeps `npm run dev:all` working with no env file.
+    """
+    raw = os.environ.get("OJPC_ALLOWED_ORIGINS", "").strip()
+    if not raw:
+        return list(DEV_ALLOWED_ORIGINS)
+    origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
+    if "*" in origins:
+        raise RuntimeError(
+            "OJPC_ALLOWED_ORIGINS cannot be '*': the API sends credentials, "
+            "and browsers reject a wildcard origin on credentialed requests. "
+            "List the UI's origin explicitly."
+        )
+    return origins or list(DEV_ALLOWED_ORIGINS)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global _connection, _client_id
@@ -129,10 +158,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-    ],
+    allow_origins=_allowed_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],

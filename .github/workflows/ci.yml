@@ -113,10 +113,15 @@ jobs:
       - name: Reject credential files
         run: |
           set -euo pipefail
+          # Match at any depth. The previous version passed the patterns as
+          # git pathspecs, and '.env' / '.env.*' as pathspecs anchor to the
+          # repo root, so backend/.env or processing/.env were invisible to
+          # this check -- exactly where per-service config actually lives.
+          # Listing every tracked file and filtering here removes the
+          # anchoring. Verified against planted files at both depths.
           bad=$(git ls-files \
-                  '.env' '.env.*' '*.pem' '*.key' '*.p12' '*.pfx' \
-                  'credentials.json' 'secrets.json' '.netrc' \
-                | grep -vxF '.env.example' || true)
+                | grep -E '(^|/)(\.env($|\..*)|credentials\.json|secrets\.json|\.netrc)$|\.(pem|key|p12|pfx)$' \
+                | grep -vE '(^|/)\.env\.example$' || true)
           if [ -n "$bad" ]; then
             echo "::error::Credential files committed:"
             echo "$bad"
