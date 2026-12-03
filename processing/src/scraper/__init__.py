@@ -3,12 +3,12 @@
 from .hamilton_clerk import (
     ALL_COURTS,
     PARSER_NAME,
-    SEARCH_URL,
     SOURCE_BASE_URL,
     SOURCE_NAME,
     CaseSearchResult,
     ParsedConviction,
     build_search_params,
+    clerk_base_url,
     detect_courts,
     extract_convictions,
     extract_statute_code,
@@ -18,17 +18,18 @@ from .hamilton_clerk import (
     parse_disposition,
     result_to_dict,
     search_case_by_number,
+    search_url,
 )
 
 __all__ = [
     "ALL_COURTS",
     "PARSER_NAME",
-    "SEARCH_URL",
     "SOURCE_BASE_URL",
     "SOURCE_NAME",
     "CaseSearchResult",
     "ParsedConviction",
     "build_search_params",
+    "clerk_base_url",
     "detect_courts",
     "extract_convictions",
     "extract_statute_code",
@@ -38,4 +39,5 @@ __all__ = [
     "parse_disposition",
     "result_to_dict",
     "search_case_by_number",
+    "search_url",
 ]

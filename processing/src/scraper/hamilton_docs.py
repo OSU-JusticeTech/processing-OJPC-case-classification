@@ -15,13 +15,21 @@ from bs4 import BeautifulSoup
 
 from scraper.hamilton_clerk import (
     DEFAULT_HEADERS,
-    SEARCH_URL,
     build_search_params,
+    clerk_base_url,
     normalize_case_number,
+    search_url,
 )
 
-DOC_LIST_URL = "https://www.courtclerk.org/data/case_summary.php"
-DOC_STREAM_URL = "https://www.courtclerk.org/data/image_view_stream.php"
+
+def doc_list_url() -> str:
+    """Case summary page; the documents table lives on ?sec=doc."""
+    return f"{clerk_base_url()}/data/case_summary.php"
+
+
+def doc_stream_url() -> str:
+    """Endpoint that streams one document's PDF bytes."""
+    return f"{clerk_base_url()}/data/image_view_stream.php"
 
 
 @dataclass(frozen=True)
@@ -60,16 +68,16 @@ def list_case_documents(
 
     try:
         # Establish cookies the same way a browser search would.
-        session.get(SEARCH_URL, timeout=timeout)
+        session.get(search_url(), timeout=timeout)
         params: dict[str, str] = {
             "sec": "doc",
             "casenumber": case_number,
         }
         for court in courts:
             params[court] = "on"
-        url = f"{DOC_LIST_URL}?{urlencode(params)}"
+        url = f"{doc_list_url()}?{urlencode(params)}"
         response = session.get(
-            url, headers={"Referer": SEARCH_URL}, timeout=timeout
+            url, headers={"Referer": search_url()}, timeout=timeout
         )
         if response.status_code != 200:
             return []
@@ -156,7 +164,7 @@ def fetch_document_bytes(
         session.headers.update(DEFAULT_HEADERS)
 
     try:
-        session.get(SEARCH_URL, timeout=timeout)
+        session.get(search_url(), timeout=timeout)
         data = {
             "case_number": meta.case_number,
             "path_link": meta.path_link,
@@ -169,9 +177,9 @@ def fetch_document_bytes(
         if meta.doc_token:
             data["doc_token"] = meta.doc_token
         response = session.post(
-            DOC_STREAM_URL,
+            doc_stream_url(),
             data=data,
-            headers={"Referer": DOC_LIST_URL},
+            headers={"Referer": doc_list_url()},
             timeout=timeout,
         )
         if response.status_code != 200 or not response.content:
