@@ -141,7 +141,7 @@ class EligibilityInputs:
     # cannot both be read literally, and OJPC has confirmed in writing that
     # neither they nor other practitioners know which governs. A boolean would
     # force this engine to pick a reading; counts let it report that the
-    # readings diverge. See docs/eligibility-validation.md.
+    # readings diverge. See docs/processing/eligibility-validation.md.
     felony_count: Optional[int] = None
     third_degree_felony_count: Optional[int] = None
     total_conviction_count: Optional[int] = None
@@ -236,7 +236,7 @@ class EligibilityInputs:
         # reviewer's. R.C. 2953.33 needs different facts anyway (dismissal
         # with or without prejudice, statute-of-limitations expiry, the no-bill
         # report date), so these prompts would not be reusable once it is
-        # implemented. See docs/eligibility-validation.md.
+        # implemented. See docs/processing/eligibility-validation.md.
         # The law team added a gate in front of the out-of-scope stop: a
         # non-conviction is only out of scope once it is settled that the same
         # act produced nothing else. One act can carry several counts with

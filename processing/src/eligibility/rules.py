@@ -542,7 +542,7 @@ def _sealing_only_exception(inputs: EligibilityInputs) -> Optional[bool]:
     # (A)(2)(a) is R.C. 2919.25 itself. Whether a municipal ordinance
     # substantially similar to it is also sealing-only is a question the law
     # team has not been asked, so the municipal input deliberately does not
-    # reach here; it governs (A)(1)(g) only. See docs/eligibility-validation.md.
+    # reach here; it governs (A)(1)(g) only. See docs/processing/eligibility-validation.md.
     m_degree = inputs.misdemeanor_degree
     dv_m3_m4 = (
         None

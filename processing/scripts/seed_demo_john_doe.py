@@ -8,9 +8,9 @@ deliberately barred, pending or incomplete. This script is the opposite: one
 client, two cases, every fact already answered, and both charges coming out
 LIKELY ELIGIBLE for sealing and for expungement. Nothing to fill in on stage.
 
-    python3 scripts/seed_demo_john_doe.py            # writes data/demo.sqlite
-    python3 scripts/seed_demo_john_doe.py --reset    # wipe John Doe's rows first
-    python3 scripts/seed_demo_john_doe.py --verify   # print the determinations
+    python3 processing/scripts/seed_demo_john_doe.py            # writes data/demo.sqlite
+    python3 processing/scripts/seed_demo_john_doe.py --reset    # wipe John Doe's rows first
+    python3 processing/scripts/seed_demo_john_doe.py --verify   # print the determinations
 
 Run the API against it with both variables set:
 
@@ -47,8 +47,9 @@ import sqlite3
 import sys
 from pathlib import Path
 
+# This file lives at processing/scripts/, so parents[1] is the processing/ root.
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "processing" / "src"
+SRC = ROOT / "src"
 if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 

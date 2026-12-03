@@ -56,8 +56,9 @@ jobs:
       - name: Reject documents and databases outside the allowed locations
         run: |
           set -euo pipefail
-          # Allowed: golden fixtures, and the Submission team's blank court
-          # forms, diagrams and mockups, which carry no client fields.
+          # Allowed: golden fixtures, the blank court PDFs the Submission API
+          # packages, and the Submission team's blank CHS forms, diagrams and
+          # mockups. None of these carry client fields.
           #
           # The two sample workbooks are pinned by name rather than allowing
           # docs/submission/samples/ as a directory. Both are synthetic (the
@@ -68,6 +69,7 @@ jobs:
                   '*.doc' '*.docx' '*.pdf' \
                   '*.db' '*.sqlite' '*.sqlite3' \
                 | grep -vE '^processing/tests/golden/' \
+                | grep -vE '^submission-api/src/main/resources/pdf-templates/' \
                 | grep -vE '^docs/submission/(templates|diagrams|mockups)/' \
                 | grep -vxF 'docs/submission/samples/CHS sample.xlsx' \
                 | grep -vxF 'docs/submission/samples/example CHS.xlsx' \
@@ -292,7 +294,7 @@ jobs:
     timeout-minutes: 25
     defaults:
       run:
-        working-directory: backend
+        working-directory: submission-api
 
     steps:
       - name: Check out code
@@ -304,7 +306,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-          cache-dependency-path: backend/pom.xml
+          cache-dependency-path: submission-api/pom.xml
 
       - name: Run JUnit tests
         run: ./mvnw --batch-mode --no-transfer-progress test

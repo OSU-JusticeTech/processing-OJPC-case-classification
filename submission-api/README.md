@@ -11,14 +11,14 @@ Requires Java 25 and Node.js (plus Python 3.11+ for the Processing API that `dev
 **Quick start: everything in one terminal** (from `frontend/`):
 
 ```bash
-cp ../backend/.env.example ../backend/.env           # first time only
+cp ../submission-api/.env.example ../submission-api/.env           # first time only
 npm install                                           # first time only
 npm run dev:all
 ```
 
 This starts the Processing API (`processing`, blue), this backend (`submission`, magenta), and the frontend (`web`, green) together; Ctrl+C stops all three. `npm run dev:submission` starts just this backend and the frontend. To run them separately instead:
 
-**Backend** (from `backend/`):
+**Backend** (from `submission-api/`):
 
 ```bash
 cp .env.example .env                                  # first time only; edit values if needed
@@ -165,8 +165,10 @@ questions are filled from the reviewed client data.
 ## Updating court PDF templates and mappings
 
 Only update templates from a current, OJPC-approved court form. The source PDFs
-are in `docs/submission/templates/`; Maven packages the selected files as
-classpath resources using the entries in `pom.xml`.
+are in `src/main/resources/pdf-templates/`, so standard Maven resource packaging
+puts them on the classpath under that same prefix. No `pom.xml` entry is needed
+per template; keep the filename stable or update the constant in the matching
+service.
 
 1. Replace or add the approved PDF and record its revision date. Do not edit the
    source form itself.
@@ -203,7 +205,7 @@ in memory; `curl -o` saves the downloaded examples on your machine.
 `PdfFormService.fill(InputStream, Map<String, String>)` is the shared PDFBox
 implementation. `CourtFormDemoService` supplies the court-specific template and
 example map. Future court workflows can call the same fill service with their
-own maps. The original templates in `docs/submission/templates/` are packaged as
+own maps. The templates in `src/main/resources/pdf-templates/` are packaged as
 classpath resources during the Maven build.
 
 The [complete PDF field inventory](../docs/submission/PDF_FIELDS.md) documents all **67
@@ -211,7 +213,7 @@ fields**, including `fill_3`, `Text3`, `undefined`, checkbox export values, date
 pairings, and misplaced Common Pleas attorney/signature widgets. Those misplaced
 widgets are left untouched by the demo.
 
-Run backend checks from `backend/` with Java 25:
+Run backend checks from `submission-api/` with Java 25:
 
 ```bash
 ./mvnw test
@@ -242,4 +244,4 @@ winget install EclipseAdoptium.Temurin.25.JDK
 
 ## Configuration
 
-The `dev` profile (`src/main/resources/application-dev.properties`) reads settings from environment variables, falling back to a `.env` file in `backend/`. Every setting is listed in [`.env.example`](.env.example). `.env` is gitignored — never commit it or put real secrets/client data in it.
+The `dev` profile (`src/main/resources/application-dev.properties`) reads settings from environment variables, falling back to a `.env` file in `submission-api/`. Every setting is listed in [`.env.example`](.env.example). `.env` is gitignored — never commit it or put real secrets/client data in it.

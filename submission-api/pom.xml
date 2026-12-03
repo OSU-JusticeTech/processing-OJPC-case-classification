@@ -74,18 +74,13 @@
 
 	<build>
 		<resources>
+			<!-- The court PDFs now live in src/main/resources/pdf-templates/, so
+			     standard resource packaging puts them on the classpath at the
+			     same pdf-templates/ prefix the PDF services load them from. The
+			     build no longer reaches into ../docs to find them. Filtering
+			     stays off by default, which binaries require. -->
 			<resource>
 				<directory>src/main/resources</directory>
-			</resource>
-			<!-- Package the checked-in originals without maintaining duplicate PDFs. -->
-			<resource>
-				<directory>${project.basedir}/../docs/submission/templates</directory>
-				<targetPath>pdf-templates</targetPath>
-				<filtering>false</filtering>
-				<includes>
-					<include>HamCo Common Pleas Sealing and Expungement Packet.pdf</include>
-					<include>HamCo Municipal Court Sealing Expungement.pdf</include>
-				</includes>
 			</resource>
 		</resources>
 		<plugins>

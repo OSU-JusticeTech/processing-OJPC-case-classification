@@ -101,7 +101,7 @@ charge as clear when the statute may bar it.
 Four flags in the current ruleset are not named in R.C. 2901.01(A)(9)(a) and have deliberately
 **not** been removed, because R.C. 2901.01(A)(9)(c) can still reach them on the facts of the
 case. They are recorded in `processing/tests/eligibility/test_ruleset_against_statute.py` and
-`docs/eligibility-validation.md` and are a question for the law students, not a unilateral edit.
+`docs/processing/eligibility-validation.md` and are a question for the law students, not a unilateral edit.
 
 The `needs_fact_check` marker on a flag is the middle ground: the tool asks a question rather
 than barring the charge. That is how the R.C. 2950.01 extended definition is handled, where an

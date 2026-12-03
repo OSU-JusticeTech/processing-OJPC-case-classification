@@ -55,8 +55,8 @@ and shares MR-08, MR-12 through MR-15 with the backend — see
 ```bash
 npm install
 npm run dev                 # Vite UI on http://localhost:5173
-npm run dev:processing-api  # Processing FastAPI on :8000 (scripts/run-processing-api.js)
-npm run dev:backend         # Submission Spring Boot on :8080 (needs Java 25)
+npm run dev:processing-api  # Processing FastAPI on :8000 (processing/scripts/run-processing-api.js)
+npm run dev:submission-api         # Submission Spring Boot on :8080 (needs Java 25)
 npm run dev:all             # both APIs + UI (Ctrl+C stops all)
 npm run dev:processing      # Processing API + UI
 npm run dev:submission      # Spring Boot + UI

@@ -40,7 +40,7 @@
   pip install -r processing/requirements.txt   # Windows: py -3 -m pip install -r processing\requirements.txt
   cd frontend
   npm install
-  cp ../backend/.env.example ../backend/.env   # first time only (Windows: copy)
+  cp ../submission-api/.env.example ../submission-api/.env   # first time only (Windows: copy)
   npm run dev:all                              # starts Processing API + Submission API + UI
   ```
 
@@ -58,15 +58,15 @@
 
   Run the pieces separately (see root `README.md`):
   - Processing API: from repo root, `PYTHONPATH=processing/src python3 -m uvicorn api.server:app --app-dir processing/src --reload --port 8000`
-  - Submission API: from `backend/`, `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`
+  - Submission API: from `submission-api/`, `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`
 
   Run tests:
   - Python: `PYTHONPATH=processing/src python3 -m pytest processing/tests -q`
   - Frontend: `cd frontend && npm run test:run && npm run build`
-  - Java: `cd backend && ./mvnw test`
+  - Java: `cd submission-api && ./mvnw test`
 
 - **API Keys / Accounts:** No third-party API keys are needed. The only environment variables are:
-  - `backend/.env` (copy from `backend/.env.example`): `SERVER_PORT=8080`, `MAX_UPLOAD_SIZE=10MB`
+  - `submission-api/.env` (copy from `submission-api/.env.example`): `SERVER_PORT=8080`, `MAX_UPLOAD_SIZE=10MB`
   - Optional, Processing API: `OJPC_DB_PATH` (default `data/ojpc.sqlite`), `OJPC_REQUIRE_PUBLISHED_RULESET=1` (refuses to give eligibility answers until a ruleset is `published`)
   - Leave `VITE_API_URL` unset so the browser uses the Vite proxy.
   - Any real client files (SQLite DB, blue sheets, CHS spreadsheets) live in `data/` (gitignored, never committed). OJPC typically stores client files in their SharePoint behind a login, with a VPN required offsite.
@@ -77,10 +77,10 @@
 Current layout, for reference:
 
 - `frontend/` - React UI for both workflows
-- `backend/` - Submission Spring Boot API (CHS upload parsing, PDF filling)
-- `processing/` - Self-contained Processing Python service: `src/` (FastAPI app, SQLite DB, scraper, eligibility engine, Catala spec), `tests/` and `tests/golden/` (test suite and eligibility regression cases, synthetic only), `requirements.txt`
-- `docs/` - Technical docs; `docs/submission/` holds requirements, court PDF templates, blank CHS templates, mockups and diagrams
-- `scripts/` - Processing API launcher, demo data seeding
+- `submission-api/` - Submission Spring Boot API (CHS upload parsing, PDF filling)
+- `processing/` - Self-contained Processing Python service: `src/` (FastAPI app, SQLite DB, scraper, eligibility engine, Catala spec), `tests/` and `tests/golden/` (test suite and eligibility regression cases, synthetic only), `scripts/` (API launcher, demo seeds), `requirements.txt`
+- `docs/processing/` - Processing docs (eligibility validation, changing the law)
+- `docs/submission/` - Submission requirements, PDF field inventory, blank CHS templates, samples, mockups and diagrams. The blank court PDFs are not here: they are build inputs and live in `submission-api/src/main/resources/pdf-templates/`.
 - `data/` - Local-only confidential files (gitignored)
 - `.github/workflows/ci.yml` - CI on pull requests: `no-client-data`, `unit-tests`, `golden-suite`, `catala-spec`, `backend-tests`, `frontend-tests`
 - Database / Hosting: SQLite file only, local use. No cloud hosting or deployment exists yet.
@@ -139,7 +139,7 @@ These limits were set by the OJPC sponsor. Any feature that goes beyond them nee
 #### Legal
 
 - The eligibility result is an aid for attorney review, not a legal decision; the current ruleset is provisional.
-- Open legal questions are tracked in [eligibility validation](docs/eligibility-validation.md): whether R.C. 2903.16 needs its own ruleset row; the degree for repealed R.C. 2907.12; and attorney validation of division citations for the 16 fixed-degree offences.
+- Open legal questions are tracked in [eligibility validation](docs/processing/eligibility-validation.md): whether R.C. 2903.16 needs its own ruleset row; the degree for repealed R.C. 2907.12; and attorney validation of division citations for the 16 fixed-degree offences.
 
 #### Technical
 
@@ -157,10 +157,9 @@ Each item in the table has one category, and full details are on each team's Tre
 
 | Category | One-line summary | Reference |
 |---|---|---|
-| other | Finish the repository reorganization. The Processing half is done (it lives in `processing/`); the remaining items are Submission-owned: rename `backend/` to `submission-api/`, move court PDF templates out of `docs/submission/templates/`, split `docs/`, and decide where `scripts/` belongs. | [Root README](README.md#todo-reorganise-the-layout) |
 | feature / improvement | Add role-specific workflows, attorney approval/notes, and an audit history. | Backlog card link pending |
 | feature / improvement | Improve court-record association and docket navigation; assess direct spreadsheet-to-form transfer. | Backlog card link pending |
-| testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/eligibility-validation.md) |
+| testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/processing/eligibility-validation.md) |
 | deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | [Trello Card](https://trello.com/c/mgWdoTru) - Blocked due to authentication not implemented |
 | security | Implement authentication/access controls; finish live testing of the Microsoft authentication branch and merge it. | See [Microsoft authentication](#microsoft-authentication-featuremicrosoft-authentication-branch) and [Trello Card](https://trello.com/c/wlS5o1Zy) |
 | security | Clear Client Cases on Sign-Out: clear all applications on sign-out (done on the authentication branch). | [Backlog Trello Card](https://trello.com/c/c9zNwinI) |
@@ -179,12 +178,12 @@ Team review and submission on Carmen are still pending and must be recorded outs
 
 - [Project README and local setup](README.md)
 - [Frontend README](frontend/README.md)
-- [Backend README](backend/README.md)
+- [Backend README](submission-api/README.md)
 - Deployment plan: being prepared; link pending
 - [PDF field inventory](docs/submission/PDF_FIELDS.md)
 - [Submission requirements](docs/submission/REQUIREMENTS.md)
-- [Eligibility validation](docs/eligibility-validation.md)
-- [Changing the law](docs/changing-the-law.md)
+- [Eligibility validation](docs/processing/eligibility-validation.md)
+- [Changing the law](docs/processing/changing-the-law.md)
 - [Integrated Submission source](docs/submission/SOURCE.md)
 
 ## 6. Heads Up / Gotchas
@@ -195,5 +194,5 @@ Team review and submission on Carmen are still pending and must be recorded outs
 - **Port 8080 already in use** means an old backend is still running. Stop it with (Ctrl+C).
 - **Never commit client data.** `data/` is gitignored. Use `git status` rather than `git add -A`. Agent configs (`.cursor/`, `.claude/`, `AGENTS.md`) are gitignored. Do not paste client data into any AI tool. Use only synthetic fixtures in `processing/tests/golden/` and public Clerk demo case numbers. The `no-client-data` CI job enforces this, but it is a backstop, not a substitute for checking.
 - **The Clerk scraper depends on courtclerk.org** (`processing/src/scraper/hamilton_clerk.py`, `hamilton_docs.py`). If the site's HTML changes, scraping breaks. Test fixtures live in `processing/tests/scraper/fixtures/clerk/`.
-- **Ruleset edits:** Only `draft` rulesets are editable on the Law Rules tab. The bundled `in_review` ruleset is reloaded from `processing/src/eligibility/seed/ruleset_2025_10.json` on every restart, so browser edits to it would vanish. Export the seed file and open a PR instead (`docs/changing-the-law.md`).
+- **Ruleset edits:** Only `draft` rulesets are editable on the Law Rules tab. The bundled `in_review` ruleset is reloaded from `processing/src/eligibility/seed/ruleset_2025_10.json` on every restart, so browser edits to it would vanish. Export the seed file and open a PR instead (`docs/processing/changing-the-law.md`).
 - **Golden suite rule:** Never edit an expected outcome to make a failing test pass. Either the code is wrong or the law changed. Find out which first (`processing/tests/golden/README.md`).
