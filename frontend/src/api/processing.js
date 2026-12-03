@@ -1,4 +1,4 @@
-const API_URL = import.meta.env.VITE_API_URL ?? ''
+import { PROCESSING_API_URL as API_URL } from './baseUrls.js'
 
 /**
  * Pull a readable message out of a failed response.

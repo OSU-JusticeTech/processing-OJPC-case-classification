@@ -1,6 +1,6 @@
 import { readError } from './processing.js'
+import { PROCESSING_API_URL as API_URL } from './baseUrls.js'
 
-const API_URL = import.meta.env.VITE_API_URL ?? ''
 const BASE = `${API_URL}/api/processing/rulesets`
 
 async function send(url, { method = 'GET', body } = {}) {

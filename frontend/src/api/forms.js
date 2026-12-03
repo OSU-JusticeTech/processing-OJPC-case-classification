@@ -1,6 +1,6 @@
 import { cleanLines, formatFutureAddress } from '../pages/client-info/clientInfo.js'
 
-const API_URL = import.meta.env.VITE_API_URL ?? ''
+import { SUBMISSION_API_URL as API_URL } from './baseUrls.js'
 
 function trimFields(fields) {
   return Object.fromEntries(Object.entries(fields).map(([key, value]) => [

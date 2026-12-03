@@ -7,6 +7,7 @@ print or write to the database; persistence lives in db.ingest.
 from __future__ import annotations
 
 import hashlib
+import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -16,10 +17,36 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 
-SEARCH_URL = "https://www.courtclerk.org/records-search/case-number-search/"
 PARSER_NAME = "hamilton_clerk"
 SOURCE_NAME = "Hamilton County Clerk"
 SOURCE_BASE_URL = "https://www.courtclerk.org"
+
+
+def clerk_base_url() -> str:
+    """Base URL for the Clerk site. Defaults to the real one.
+
+    Read per call rather than at import so a test or a demo can set it
+    without reimporting the module.
+
+    Override with OJPC_CLERK_BASE_URL to point the scraper at a local server
+    serving saved fixture pages. Two reasons that is worth having: the
+    retrieval path can be exercised without depending on courtclerk.org
+    being up and unchanged, and a demo or screen recording can show real
+    retrieval without putting a real person's case caption and documents on
+    screen. The Clerk's records are public, but a recording is not the same
+    as a records search, and the fixtures are de-identified.
+    """
+    # A set-but-empty value is how a shell or compose file exports a variable
+    # it has no value for. Taking it literally would build relative URLs and
+    # fail somewhere far from the cause, so treat it as unset.
+    configured = os.environ.get("OJPC_CLERK_BASE_URL", "").strip().rstrip("/")
+    return configured or SOURCE_BASE_URL
+
+
+def search_url() -> str:
+    """Case-number search page."""
+    return f"{clerk_base_url()}/records-search/case-number-search/"
+
 
 # Form checkbox names on the case-number search page
 ALL_COURTS = {
@@ -367,8 +394,10 @@ def search_case_by_number(
     if owns_session:
         session.headers.update(DEFAULT_HEADERS)
 
+    base_search_url = search_url()
+
     try:
-        response = session.get(SEARCH_URL, timeout=timeout)
+        response = session.get(base_search_url, timeout=timeout)
         if response.status_code != 200:
             return _build_result(
                 case_number=case_number,
@@ -391,9 +420,9 @@ def search_case_by_number(
                 message="Could not find the case-number search form.",
             )
 
-        action = urljoin(SEARCH_URL, form.get("action") or "")
+        action = urljoin(base_search_url, form.get("action") or "")
         method = (form.get("method") or "get").lower()
-        request_headers = {"Referer": SEARCH_URL}
+        request_headers = {"Referer": base_search_url}
 
         if method == "post":
             result = session.post(
