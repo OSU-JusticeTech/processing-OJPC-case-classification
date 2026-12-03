@@ -1,5 +1,5 @@
 // Mock data for frontend testing, so the backend doesn't need to be running.
-// Match backend data shape in submission-api/src/main/dto/UploadResponse.java
+// Match backend data shape in submission/src/main/dto/UploadResponse.java
 // MOCK: stands in for POST /api/upload until the real endpoint exists.
 // Synthetic data only, no real client information.
 //

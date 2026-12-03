@@ -32,7 +32,7 @@ spreadsheet templates (`templates/`), synthetic sample workbooks (`samples/`), b
 and UI mockups.
 
 The blank **court** PDFs are deliberately not here. They are build inputs, not reference
-documents, so they live in `submission-api/src/main/resources/pdf-templates/` and Maven packages
+documents, so they live in `submission/src/main/resources/pdf-templates/` and Maven packages
 them straight onto the classpath. Keeping them under `docs/` meant the Spring Boot build reached
 across the tree to compile.
 

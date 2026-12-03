@@ -1,7 +1,7 @@
 # Court PDF field inventory and fill proof of concept
 
 This inventory describes the exact PDFs checked into
-`submission-api/src/main/resources/pdf-templates/`, inspected with PDFBox 3.0.8 and checked against
+`submission/src/main/resources/pdf-templates/`, inspected with PDFBox 3.0.8 and checked against
 rendered pages. Both files contain **one
 page**, including the file named “Packet”. Every field below is on page 1.
 Names are case-sensitive, fully qualified AcroForm names used as map keys;
@@ -177,11 +177,11 @@ It does not silently discard an unrecognized map key. Text values must be
 supported by the template font; arbitrary Unicode may require an embedded font.
 Callers own the input stream and must close it.
 
-Templates live in `submission-api/src/main/resources/pdf-templates/`, so standard
+Templates live in `submission/src/main/resources/pdf-templates/`, so standard
 Maven resource packaging puts them on the classpath under the same
 `pdf-templates/` prefix the services load them from.
 Classpath streams work both in local development and inside the packaged JAR.
-See the [Submission API README](../../submission-api/README.md#municipal-pdf-generation) for the
+See the [Submission API README](../../submission/README.md#municipal-pdf-generation) for the
 unified PDF endpoint and how optional fields are filled.
 
 PDFBox implementation references: [3.0 loading and AcroForm migration guide](https://pdfbox.apache.org/3.0/migration.html)
