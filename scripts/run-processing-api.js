@@ -6,12 +6,12 @@ const { spawn } = require('child_process')
 const path = require('path')
 
 const root = path.resolve(__dirname, '..')
-const src = path.join(root, 'src')
+const src = path.join(root, 'processing', 'src')
 const isWin = process.platform === 'win32'
 const py = isWin ? 'py' : 'python3'
 const args = isWin
-  ? ['-3', '-m', 'uvicorn', 'api_server:app', '--reload', '--port', '8000']
-  : ['-m', 'uvicorn', 'api_server:app', '--reload', '--port', '8000']
+  ? ['-3', '-m', 'uvicorn', 'api.server:app', '--reload', '--port', '8000']
+  : ['-m', 'uvicorn', 'api.server:app', '--reload', '--port', '8000']
 
 const child = spawn(py, args, {
   cwd: src,

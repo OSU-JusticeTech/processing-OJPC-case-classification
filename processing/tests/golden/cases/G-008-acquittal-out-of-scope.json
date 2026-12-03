@@ -1,0 +1,66 @@
+{
+  "id": "G-008",
+  "description": "An acquittal. R.C. 2953.32 does not govern it, so the tool declines rather than answering, and asks nothing of the reviewer.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.32 governs convictions. Sealing after a not guilty finding runs under R.C. 2953.33, which is a separate section with different rules and is not implemented. The honest answer is therefore that no determination is available, not that the person is ineligible. The single outstanding item is ours to build, not a question a reviewer can answer, which is why none of 2953.32's own inputs are requested here. Updated after the law team's review of the decision diagram: an acquittal is only out of scope once it is settled that the same act produced nothing else. A conviction on a sibling count would keep the charge inside R.C. 2953.32, so the fixture now answers that gate with 'no' to reach the out-of-scope stop. Left unanswered, or answered yes, the charge goes to attorney review instead \u2014 see G-012."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-008 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-008",
+      "charges": [
+        {
+          "key": "acquitted_theft",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "acquitted",
+          "disposition_date": "2018-06-25",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "acquitted_theft",
+      "fact_name": "same_act_other_disposition",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "acquitted_theft": {
+      "missing_facts": [
+        "non_conviction_path"
+      ],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "not_a_conviction"
+        ],
+        "citations": [
+          "R.C. 2953.32; cf. R.C. 2953.33"
+        ]
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "not_a_conviction"
+        ],
+        "citations": [
+          "R.C. 2953.32; cf. R.C. 2953.33"
+        ]
+      }
+    }
+  }
+}

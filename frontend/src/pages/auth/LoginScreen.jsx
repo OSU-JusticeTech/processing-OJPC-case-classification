@@ -1,22 +1,36 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useAuth } from './AuthContext.jsx'
+import DisclaimerModal from './DisclaimerModal.jsx'
 import './LoginScreen.css'
 
 export default function LoginScreen() {
-  const { isAuthenticating, authError } = useAuth()
+  const { login, isAuthenticating, authError } = useAuth()
   const navigate = useNavigate()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [showDisclaimer, setShowDisclaimer] = useState(false)
 
-  function handleSubmit(e) {
+  // TODO(auth): credentials are still not checked. api/auth.js is a stub that
+  // accepts any non-empty pair; swapping in a real POST /api/auth/login is the
+  // remaining work. What this does do is record who is signed in, which is not
+  // cosmetic: eligibility overrides are attributed to that email, and the
+  // override controls stay disabled without one. Skipping login entirely left
+  // a signed-in-looking session with no identity behind it.
+  async function handleSubmit(e) {
     e.preventDefault()
-    // TODO(auth): login is bypassed for the MVP. To restore it, pull `login`
-    // from useAuth(), make this async, and add:
-    //   try { await login(email, password) } catch { return }
+    try {
+      await login(email, password)
+    } catch {
+      // authError is already on screen; stay on the form.
+      return
+    }
     // Case Search is the landing page; Upload / form-fill stay on the shared nav.
-    // After login, Processing/Classification is the landing page; Upload remains
-    // available from the app nav for the Submission workflow.
+    // After login, the disclaimer must be accepted before entering the app.
+    setShowDisclaimer(true)
+  }
+
+  function handleAgree() {
     navigate('/processing')
   }
 
@@ -70,6 +84,7 @@ export default function LoginScreen() {
           Contact your administrator if you need access.
         </p>
       </div>
+      {showDisclaimer && <DisclaimerModal onAgree={handleAgree} />}
     </div>
   )
 }

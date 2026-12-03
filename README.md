@@ -44,7 +44,7 @@ make sure `JAVA_HOME` points at it (`.\mvnw.cmd -v` must report Java 25).
 
 ```powershell
 # From repo root
-py -3 -m pip install -r requirements.txt
+py -3 -m pip install -r processing\requirements.txt
 cd frontend
 npm install
 
@@ -58,7 +58,7 @@ npm run dev:all
 macOS / Linux equivalent:
 
 ```bash
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r processing/requirements.txt
 cd frontend
 npm install
 cp ../backend/.env.example ../backend/.env   # first time only
@@ -85,8 +85,8 @@ Without the Submission API running, **Upload Spreadsheet fails** (the proxy retu
 
 ```powershell
 # Processing API (from repo root)
-$env:PYTHONPATH = "src"
-py -3 -m uvicorn api_server:app --app-dir src --reload --port 8000
+$env:PYTHONPATH = "processing/src"
+py -3 -m uvicorn api.server:app --app-dir processing/src --reload --port 8000
 
 # Submission API (Java 25)
 cd backend
@@ -100,8 +100,8 @@ npm run dev
 Optional headless Processing smoke test (same search/store path as the API):
 
 ```powershell
-$env:PYTHONPATH = "src"
-py -3 -m testing_cli
+$env:PYTHONPATH = "processing/src"
+py -3 -m cli
 ```
 
 ---
@@ -112,7 +112,7 @@ py -3 -m testing_cli
 |---|---|---|
 | `/login` | Sign in | Stub — credentials not checked |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
-| `/stored` | Browse stored cases | Working |
+| `/stored` | Browse stored cases; lawyer eligibility overrides via decision logic | Working |
 | `/dashboard` | Application Dashboard | Working — start, resume, and remove saved applications |
 | `/laws` | Eligibility ruleset editor | Working |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
@@ -177,8 +177,8 @@ There is no production deployment or hosting provider selected. A separate deplo
 
 ```powershell
 # Processing (Python)
-$env:PYTHONPATH = "src"
-py -3 -m pytest tests -q
+$env:PYTHONPATH = "processing/src"
+py -3 -m pytest processing/tests -q
 
 # Frontend
 cd frontend
@@ -197,40 +197,56 @@ cd backend
 ```
 frontend/            Unified React UI
 backend/             Submission Spring Boot API (upload parsing, PDF filling)
-src/                 Processing Python (API, DB, scraper, eligibility engine)
+processing/          Processing Python service, self-contained
+  src/api/           FastAPI app exposing /api/processing/*
+  src/db/            schema, migrations, ingest
+  src/eligibility/   the rules engine and its versioned ruleset
+  src/scraper/       Hamilton County Clerk of Courts
+  src/export/        CHS workbook output
+  src/decision_logic/  normative Catala spec
+  src/workflow.py    shared search/store/view helpers
+  tests/             pytest suite, grouped to mirror src/
+  tests/golden/      golden-suite eligibility cases (synthetic only)
+  requirements.txt   Processing Python dependencies
 scripts/             helpers (Processing API launcher, demo data seeding)
-tests/               Processing pytest suite
-tests/golden/        golden-suite eligibility cases (synthetic only)
 docs/                Processing docs (eligibility, changing the law)
 docs/submission/     Submission docs, CHS + court PDF templates, samples, mockups
 data/                local working files and SQLite DB (never committed)
-.github/workflows/   CI: JUnit + Vitest on pull requests
+.github/workflows/   CI: pytest + golden suite + no-client-data + JUnit + Vitest + build
 ```
 
 ### TODO: reorganise the layout
 
-The layout grew out of two repos being combined and should be cleaned up in its own
-PR, agreed by both teams (moves and path fixes only, no behaviour changes):
+The layout grew out of two repos being combined. The **Processing half is done**
+(moves and path fixes only, no behaviour changes); the remaining items touch paths
+the Submission team owns and need their agreement before anyone moves them.
 
-- [ ] Give each backend its own top-level folder, e.g. `processing-api/` (Python
-      `src/`, `tests/`, `requirements.txt`, `scripts/`) and `submission-api/`
-      (rename of `backend/`). Root-level `src/` and `tests/` read as "the whole app".
+- [x] Give the Processing service its own top-level folder: `processing/`
+      (`src/`, `tests/`, `requirements.txt`). Root-level `src/` and `tests/` read
+      as "the whole app", which they never were.
+- [x] Use one naming style in the Python package — `Decision_Logic/` is now
+      `decision_logic/`, `Excel/ExcelWriter.py` is `export/excel_writer.py`, and
+      the loose modules are grouped into `api/`, `export/` and `workflow.py`.
+- [x] Update everything that hard-coded the old Processing paths: `PYTHONPATH`,
+      `scripts/run-processing-api.js`, `scripts/seed_demo_data.py`, the golden-suite
+      and fixture paths, CI, and these READMEs.
+- [x] Add the Python test suite to CI (`unit-tests` and `golden-suite`).
+- [ ] Rename `backend/` to `submission-api/` for symmetry. **Submission team's call.**
 - [ ] Move the court PDF templates out of `docs/submission/templates/` into
       `submission-api/src/main/resources/pdf-templates/`, so the build no longer
-      reaches into `docs/` (see `backend/pom.xml`).
+      reaches into `docs/` (see `backend/pom.xml`). **Submission team's call.**
 - [ ] Split docs evenly: `docs/processing/` and `docs/submission/`.
-- [ ] Use one naming style in the Python package (`Decision_Logic/`, `Excel/` vs
-      `eligibility/`, `db/`).
-- [ ] Update everything that hard-codes the old paths: `PYTHONPATH=src`,
-      `scripts/run-processing-api.js`, the `dev:*` scripts in `frontend/package.json`,
-      the Vite proxy, test fixture paths, CI, and these READMEs.
-- [ ] Add the Python test suite to CI.
+- [ ] Decide where `scripts/` belongs. It stayed at the root because
+      `frontend/package.json` invokes `../scripts/run-processing-api.js`, so moving
+      it under `processing/` means editing a file both teams share.
 
 ---
 
 ## Confidentiality
 
-This repository is private and covered by attorney-client confidentiality.
+This repository is public. The client work it supports is covered by attorney-client
+confidentiality, so nothing confidential may ever enter it — not in files, not in
+commit messages, not in history.
 
 **No client data goes in it.** Keep real files in `data/` (gitignored). Use synthetic
 fixtures and public Clerk demo case numbers only.

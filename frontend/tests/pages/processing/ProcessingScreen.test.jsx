@@ -60,16 +60,7 @@ const criminalPayload = {
         disposition_date: '2020-01-15',
         outcome: 'dismissed',
         eligible: true,
-        notes: 'Eligible (prototype)',
-        eligibility: {
-          eligible: true,
-          label: 'Eligible (prototype)',
-          summary: 'Prototype assessment: non-conviction disposition.',
-          steps: [
-            { condition: 'Disposition outcome recorded', result: 'dismissed' },
-          ],
-          engine: 'prototype_v1',
-        },
+        notes: '',
       },
     ],
   },

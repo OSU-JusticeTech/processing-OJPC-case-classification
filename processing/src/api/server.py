@@ -1,0 +1,1129 @@
+"""HTTP API for the Processing/Classification UI.
+
+Wraps workflow (same path as the temporary CLI). Run from repo root:
+
+    PYTHONPATH=processing/src py -3.11 -m uvicorn api.server:app --reload --port 8000
+
+The React frontend proxies /api/processing/* here during development.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import sys
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from pydantic import BaseModel, ConfigDict, Field
+
+_SRC = Path(__file__).resolve().parent
+if str(_SRC) not in sys.path:
+    sys.path.insert(0, str(_SRC))
+
+from db.connection import DEFAULT_DB_PATH
+from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
+from eligibility import rules_admin
+from eligibility.inputs import DEGREE_MAP
+from eligibility.overrides import (
+    OverrideError,
+    clear_override,
+    current_override,
+    set_override,
+)
+from eligibility.seed import map_charges_to_offenses
+from workflow import (
+    export_case_chs_xlsx,
+    get_cases_from_db,
+    list_stored_cases,
+    open_workflow_db,
+    resolve_case_for_ui,
+    save_validation,
+    search_and_store_case,
+)
+from scraper.hamilton_docs import (
+    CourtDocumentMeta,
+    document_meta_to_dict,
+    fetch_document_bytes,
+    list_case_documents,
+)
+
+_connection: sqlite3.Connection | None = None
+_client_id: int | None = None
+# Session-level document cache for this API process (doc_id -> (bytes, content_type, meta)).
+_document_cache: dict[str, tuple[bytes, str]] = {}
+_document_meta: dict[str, CourtDocumentMeta] = {}
+
+# Facts a reviewer may record from the UI, grouped by how their value is
+# validated. These names and the facts.fact_name CHECK are kept in step: a
+# name the endpoint accepts but no rule consults would report an answer as
+# recorded while changing no determination, which is worse than refusing it.
+BOOLEAN_FACTS = frozenset(
+    {
+        "victim_under_13",
+        "registry_subject",
+        "pending_charges_elsewhere",
+        "sexual_motivation",
+        # The three the law team added when they reviewed the decision diagram.
+        # All attorney findings, so the UI must be able to post them: leaving
+        # them out would make the engine ask three questions with no way to
+        # answer, which is the exact drift the allowlist test exists to catch.
+        "traffic_exception",
+        "municipal_dv_similarity",
+        "same_act_other_disposition",
+    }
+)
+DATE_FACTS = frozenset({"registry_end_date"})
+# Facts whose value is one of a fixed set of codes rather than a boolean or a
+# date. 'degree' takes the charges.degree enum: the attorney reads it off the
+# judgment of conviction, so the tool never has to reconstruct a degree from
+# the underlying facts of the offence.
+ENUM_FACTS: dict[str, frozenset[str]] = {"degree": frozenset(DEGREE_MAP)}
+
+
+def _db_path() -> str:
+    return os.environ.get("OJPC_DB_PATH", str(DEFAULT_DB_PATH))
+
+
+def _require_published() -> bool:
+    """Whether only an attorney-approved ruleset may produce answers.
+
+    Defaults to off so development and demos work against the seeded
+    in_review ruleset. The payload always reports which ruleset was used and
+    whether legal validation is still pending, so this never hides itself.
+    """
+    return os.environ.get("OJPC_REQUIRE_PUBLISHED_RULESET", "0") == "1"
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    global _connection, _client_id
+    # FastAPI may run sync endpoints on worker threads; allow shared use.
+    _connection, _client_id = open_workflow_db(
+        _db_path(), check_same_thread=False
+    )
+    # Layer the rules tables and seed the bundled ruleset. Idempotent.
+    ensure_rules_ready(_connection)
+    try:
+        yield
+    finally:
+        if _connection is not None:
+            _connection.close()
+            _connection = None
+            _client_id = None
+        _document_cache.clear()
+        _document_meta.clear()
+
+
+app = FastAPI(
+    title="OJPC Processing API",
+    description="Case search, storage, and retrieval for the Processing team UI.",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+class SearchRequest(BaseModel):
+    case_number: str = Field(..., min_length=1)
+    force_refresh: bool = False
+
+
+class ChargeUpdate(BaseModel):
+    id: int
+    count_number: int | None = None
+    raw_offense_text: str = ""
+    raw_statute_code: str | None = None
+    degree: str | None = None
+    outcome: str | None = None
+    disposition_raw: str | None = None
+    disposition_date: str | None = None
+    sentence: str | None = None
+    final_discharge_date: str | None = None
+    restitution_owed: bool | None = None
+    money_owed: bool | None = None
+    eligible: bool | None = None
+    notes: str | None = None
+
+
+class FactInput(BaseModel):
+    """One reviewer-supplied fact, as submitted alongside a validation.
+
+    Same shape as FactRequest minus `recorded_by`, which the validation
+    endpoint takes from the signature instead of the caller.
+    """
+
+    fact_name: str = Field(..., min_length=1)
+    value: str | None = None
+    charge_id: int | None = None
+    status: str = Field("staff_confirmed")
+    source_note: str | None = None
+
+
+class ValidationSaveRequest(BaseModel):
+    case_id: int
+    client: dict[str, Any]
+    case: dict[str, Any]
+    charges: list[ChargeUpdate] = Field(default_factory=list)
+    signed_by: str | None = None
+    # Facts the docket cannot supply, collected on the validation screen. The
+    # engine reports these as missing_facts until a human answers them, so they
+    # are gathered at the same moment the reviewer signs.
+    facts: list[FactInput] = Field(default_factory=list)
+    as_of_date: str | None = None
+
+
+class ExportRequest(BaseModel):
+    case_id: int
+    signed_by: str | None = None
+
+
+class FactRequest(BaseModel):
+    """One reviewer-supplied fact the docket cannot provide.
+
+    Facts are append-only; the current_facts view takes the latest row. That
+    keeps provenance for every answer instead of overwriting it.
+    """
+
+    fact_name: str = Field(..., min_length=1)
+    value: str | None = None
+    charge_id: int | None = None
+    status: str = Field("staff_confirmed")
+    source_note: str | None = None
+    recorded_by: str = Field("ui")
+
+
+class OverrideRequest(BaseModel):
+    """Manual reviewer outcome for one charge + remedy (+ scenario).
+
+    `overridden_by` is required and comes from the caller, the same way
+    `signed_by` and `recorded_by` do: there is no authenticated principal to
+    read it from, and an override nobody is named on is not reviewable. It is
+    therefore an assertion by the client, not a verified identity - see the
+    note in ../README.md.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    charge_id: int
+    remedy: Literal["seal", "expunge"]
+    scenario: Literal["default", "clumped", "not_clumped"] = "default"
+    overridden_outcome: Literal[
+        "likely_eligible", "likely_ineligible", "needs_review"
+    ]
+    reason: str = Field(..., min_length=3)
+    overridden_by: str = Field(..., min_length=1)
+
+
+class DraftRequest(BaseModel):
+    """Start an editable draft from an existing ruleset."""
+
+    source_version: str = Field(..., min_length=1)
+    new_version: str = Field(..., min_length=1)
+    effective_from: str = Field(..., min_length=1)
+    source_citation: str | None = None
+    notes: str | None = None
+
+
+class RulesetMetaRequest(BaseModel):
+    """A draft's own fields. Only the ones sent are changed."""
+
+    effective_from: str | None = None
+    source_citation: str | None = None
+    notes: str | None = None
+
+
+class DegreeRequest(BaseModel):
+    """The degree a draft assigns one statute.
+
+    `degree=None` is a real value meaning the statute has not been read yet,
+    which is not the same as 'unclassified' (read, and fixes no degree). So it
+    cannot be distinguished from an omitted field, and the UI always sends it.
+    """
+
+    section: str = Field(..., min_length=1)
+    subsection: str = ""
+    degree: str | None = None
+    degree_citation: str | None = None
+    degree_note: str | None = None
+    edited_by: str = Field("ui")
+
+
+class FlagRequest(BaseModel):
+    """One statute-identity flag on a draft. `present=False` removes it."""
+
+    section: str = Field(..., min_length=1)
+    subsection: str = ""
+    flag: str = Field(..., min_length=1)
+    present: bool = True
+    needs_fact_check: bool = False
+    note: str | None = None
+
+
+class WaitingPeriodRequest(BaseModel):
+    remedy: str = Field(..., min_length=1)
+    level: str = Field(..., min_length=1)
+    months: int = Field(..., ge=0)
+    measured_from: str = Field("discharge")
+    citation: str | None = None
+
+
+def _require_db() -> tuple[sqlite3.Connection, int]:
+    if _connection is None or _client_id is None:
+        raise HTTPException(status_code=503, detail="Database is not initialized.")
+    return _connection, _client_id
+
+
+def _client_for_case(connection: sqlite3.Connection, case_id: int) -> int:
+    """The client who owns this case.
+
+    Not the session's demo client. Case lookup by number is deliberately not
+    client-scoped (find_cases_by_number), so a case opened in the UI may belong
+    to a client other than the one ensure_demo_client returns — every seeded
+    case does. Evaluating the session client in that situation silently returns
+    an empty assessment, because the charges hang off a different client_id.
+    The record-level counts in R.C. 2953.32(A)(3) also have to be computed over
+    the owning client's whole record to be correct.
+    """
+    row = connection.execute(
+        "SELECT client_id FROM cases WHERE id = ?", (case_id,)
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No case {case_id}.")
+    return int(row[0])
+
+
+def _client_for_charge(connection: sqlite3.Connection, charge_id: int) -> int:
+    """The client who owns the case this charge sits on.
+
+    Same reasoning as _client_for_case, one level down. A reviewer answering
+    "was the victim under 13?" on a stored case is answering it about that
+    case's client, who is usually not the session's demo client. Recording the
+    answer against the session client would be worse than the 404 it currently
+    raises: the fact would land on a client row the engine never reads for this
+    charge, so the question would come back unanswered with no sign that
+    anything went wrong.
+    """
+    row = connection.execute(
+        """
+        SELECT ca.client_id FROM charges ch
+        JOIN cases ca ON ca.id = ch.case_id
+        WHERE ch.id = ?
+        """,
+        (charge_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"No charge {charge_id}.")
+    return int(row[0])
+
+
+def _check_fact(
+    connection: sqlite3.Connection,
+    client_id: int,
+    fact: FactInput | FactRequest,
+) -> None:
+    """Reject a fact the schema would not accept, with a usable message.
+
+    Mirrors the facts.fact_name / status CHECK constraints so the UI gets a
+    400 naming the problem instead of an opaque IntegrityError.
+    """
+    accepted = BOOLEAN_FACTS | DATE_FACTS | set(ENUM_FACTS)
+    if fact.fact_name not in accepted:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unsupported fact_name {fact.fact_name!r}. "
+            f"Expected one of: {', '.join(sorted(accepted))}.",
+        )
+    if fact.status not in {"scraped", "staff_confirmed", "client_reported", "unknown"}:
+        raise HTTPException(status_code=400, detail=f"Invalid status {fact.status!r}.")
+    if fact.status != "unknown" and fact.value is None:
+        raise HTTPException(
+            status_code=400,
+            detail="value is required unless status is 'unknown'.",
+        )
+    if fact.fact_name in DATE_FACTS and fact.value is not None:
+        try:
+            date.fromisoformat(fact.value)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{fact.fact_name} must be an ISO-8601 date.",
+            ) from exc
+    if fact.fact_name in ENUM_FACTS and fact.value is not None:
+        allowed = ENUM_FACTS[fact.fact_name]
+        if fact.value not in allowed:
+            raise HTTPException(
+                status_code=400,
+                detail=f"{fact.fact_name} must be one of: "
+                f"{', '.join(sorted(allowed))}.",
+            )
+    # A degree is a property of one charge, and the whole point of collecting
+    # it is that this charge's degree is unknown. Letting it be recorded
+    # client-level would apply one judgment of conviction to every charge on
+    # the record.
+    if fact.fact_name == "degree" and fact.charge_id is None:
+        raise HTTPException(
+            status_code=400,
+            detail="degree must name a charge_id; it is a per-charge finding.",
+        )
+
+    if fact.charge_id is not None:
+        owned = connection.execute(
+            """
+            SELECT 1 FROM charges ch JOIN cases ca ON ca.id = ch.case_id
+            WHERE ch.id = ? AND ca.client_id = ?
+            """,
+            (fact.charge_id, client_id),
+        ).fetchone()
+        if owned is None:
+            raise HTTPException(
+                status_code=404, detail=f"No charge {fact.charge_id} for this client."
+            )
+
+
+def _insert_fact(
+    connection: sqlite3.Connection,
+    client_id: int,
+    fact: FactInput | FactRequest,
+    recorded_by: str,
+) -> None:
+    """Append one fact. Append-only: current_facts takes the latest row."""
+    connection.execute(
+        """
+        INSERT INTO facts
+            (client_id, charge_id, fact_name, value, status, source_note, recorded_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            client_id,
+            fact.charge_id,
+            fact.fact_name,
+            fact.value,
+            fact.status,
+            fact.source_note,
+            recorded_by,
+        ),
+    )
+
+
+@app.get("/api/processing/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/processing/cases")
+def list_cases() -> dict[str, Any]:
+    connection, _ = _require_db()
+    return {"cases": list_stored_cases(connection)}
+
+
+@app.get("/api/processing/cases/lookup")
+def lookup_case(
+    case_number: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    trimmed = case_number.strip()
+    stored = get_cases_from_db(connection, trimmed)
+    if not stored:
+        raise HTTPException(
+            status_code=404,
+            detail=f"No case found in the database for {trimmed!r}.",
+        )
+    return {
+        "case_number": trimmed,
+        "stored_cases": stored,
+        "case": stored[0],
+    }
+
+
+@app.post("/api/processing/search")
+def search_case(body: SearchRequest) -> dict[str, Any]:
+    connection, client_id = _require_db()
+    trimmed = body.case_number.strip()
+    if not trimmed:
+        raise HTTPException(status_code=400, detail="Case number is required.")
+
+    try:
+        if body.force_refresh:
+            payload = search_and_store_case(
+                connection,
+                client_id=client_id,
+                case_number=trimmed,
+                timeout=45,
+            )
+        else:
+            payload = resolve_case_for_ui(
+                connection,
+                client_id=client_id,
+                case_number=trimmed,
+                timeout=45,
+            )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 - surface scraper/DB failures to UI
+        raise HTTPException(
+            status_code=502,
+            detail=f"Search or store failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    # Newly ingested charges need statute mapping before they can be evaluated.
+    # Harmless on the stored-case path, where nothing new was ingested.
+    map_charges_to_offenses(connection)
+    return payload
+
+
+@app.get("/api/processing/eligibility")
+def eligibility(
+    case_number: str | None = Query(None),
+    as_of_date: str | None = Query(None, description="ISO date; defaults to today"),
+    ruleset_version: str | None = Query(None),
+) -> dict[str, Any]:
+    """Evaluate sealing/expungement eligibility for stored convictions.
+
+    Scoped to one case when `case_number` is given, otherwise the whole
+    client record — the felony count in R.C. 2953.32(A)(1)(i) is a
+    record-level question, so it is always computed across every case.
+    """
+    connection, client_id = _require_db()
+
+    case_id: int | None = None
+    if case_number:
+        trimmed = case_number.strip()
+        rows = connection.execute(
+            "SELECT id, client_id FROM cases WHERE case_number = ? ORDER BY id LIMIT 1",
+            (trimmed,),
+        ).fetchone()
+        if rows is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No case stored for {trimmed!r}. Search for it first.",
+            )
+        case_id = int(rows[0])
+        # Evaluate the client who owns the case, not the session demo client.
+        # See _client_for_case.
+        client_id = int(rows[1])
+
+    parsed_as_of: date | None = None
+    if as_of_date:
+        try:
+            parsed_as_of = date.fromisoformat(as_of_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="as_of_date must be ISO-8601 (YYYY-MM-DD)."
+            ) from exc
+
+    try:
+        return evaluate_client(
+            connection,
+            client_id=client_id,
+            as_of_date=parsed_as_of,
+            ruleset_version=ruleset_version,
+            require_published=_require_published(),
+            case_id=case_id,
+            run_by="api",
+        )
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+@app.post("/api/processing/facts")
+def record_fact(body: FactRequest) -> dict[str, Any]:
+    """Record a reviewer-supplied fact, then re-evaluate.
+
+    This is the loop the sponsor asked for: the engine names what it is
+    missing, a human supplies it, and the determination updates with that
+    answer's provenance recorded.
+    """
+    connection, client_id = _require_db()
+
+    # The fact belongs to whoever owns the charge, and so does the
+    # re-evaluation. A client-level fact (no charge_id) has nothing to resolve
+    # against, so it stays with the session client.
+    if body.charge_id is not None:
+        client_id = _client_for_charge(connection, body.charge_id)
+
+    _check_fact(connection, client_id, body)
+    _insert_fact(connection, client_id, body, body.recorded_by)
+    connection.commit()
+
+    return evaluate_client(
+        connection,
+        client_id=client_id,
+        require_published=_require_published(),
+        run_by="api",
+    )
+
+
+def _determination_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """The engine's result for one charge/remedy/scenario, plus its charge entry."""
+    entry = next(
+        (c for c in payload.get("charges") or [] if c.get("charge_id") == charge_id),
+        None,
+    )
+    if entry is None:
+        raise HTTPException(status_code=404, detail=f"No charge {charge_id} in evaluation.")
+    if scenario == "default":
+        determination = entry.get("default") or {}
+    else:
+        determination = (entry.get("scenarios") or {}).get(scenario) or {}
+    return determination.get(remedy) or {}, entry
+
+
+def _engine_reasons_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> dict[str, Any]:
+    """What the engine concluded and why, for the override record.
+
+    Stored on the override row so the file can always show what the attorney
+    disagreed with. Re-running the engine later cannot reconstruct this: the
+    ruleset is chosen by date and the facts may have moved on.
+    """
+    result, entry = _determination_from_payload(
+        payload, charge_id=charge_id, remedy=remedy, scenario=scenario
+    )
+    ruleset = payload.get("ruleset") or {}
+    return {
+        "outcome": result.get("outcome"),
+        "earliest_date": result.get("earliest_date"),
+        "explanation": result.get("explanation"),
+        "reasons": result.get("reasons") or [],
+        "conditions": result.get("conditions") or [],
+        "facts_used": entry.get("facts_used") or [],
+        "missing_facts": entry.get("missing_facts") or [],
+        "ruleset_version": ruleset.get("version"),
+        "ruleset_status": ruleset.get("status"),
+        "engine_version": payload.get("engine_version"),
+        "spec": payload.get("spec"),
+        "as_of_date": payload.get("as_of_date"),
+    }
+
+
+def _engine_outcome_from_payload(
+    payload: dict[str, Any], *, charge_id: int, remedy: str, scenario: str
+) -> str:
+    result, _ = _determination_from_payload(
+        payload, charge_id=charge_id, remedy=remedy, scenario=scenario
+    )
+    outcome = result.get("outcome")
+    if outcome not in ("likely_eligible", "likely_ineligible", "needs_review"):
+        raise HTTPException(
+            status_code=409,
+            detail="Could not resolve the automatic engine outcome for this remedy.",
+        )
+    return outcome
+
+
+@app.post("/api/processing/eligibility/overrides")
+def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
+    """Save a manual reviewer outcome for one charge/remedy without changing rules."""
+    connection, _ = _require_db()
+    client_id = _client_for_charge(connection, body.charge_id)
+
+    try:
+        payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            persist=False,
+            run_by="api",
+        )
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    engine_outcome = _engine_outcome_from_payload(
+        payload,
+        charge_id=body.charge_id,
+        remedy=body.remedy,
+        scenario=body.scenario,
+    )
+    try:
+        set_override(
+            connection,
+            charge_id=body.charge_id,
+            remedy=body.remedy,
+            scenario=body.scenario,
+            overridden_outcome=body.overridden_outcome,
+            reason=body.reason,
+            overridden_by=body.overridden_by,
+            engine_outcome=engine_outcome,
+            input_sha256=payload.get("input_sha256"),
+            engine_reasons=_engine_reasons_from_payload(
+                payload,
+                charge_id=body.charge_id,
+                remedy=body.remedy,
+                scenario=body.scenario,
+            ),
+        )
+    except OverrideError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return evaluate_client(
+        connection,
+        client_id=client_id,
+        require_published=_require_published(),
+        run_by="api",
+    )
+
+
+class ClearOverrideRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    charge_id: int
+    remedy: Literal["seal", "expunge"]
+    scenario: Literal["default", "clumped", "not_clumped"] = "default"
+    reason: str | None = None
+    # Clearing is itself an append-only override row, so it needs an author too.
+    overridden_by: str = Field(..., min_length=1)
+
+
+@app.post("/api/processing/eligibility/overrides/clear")
+def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
+    """Remove an active override and return to the automatic engine outcome."""
+    connection, _ = _require_db()
+    client_id = _client_for_charge(connection, body.charge_id)
+
+    try:
+        payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            persist=False,
+            run_by="api",
+        )
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    engine_outcome = _engine_outcome_from_payload(
+        payload,
+        charge_id=body.charge_id,
+        remedy=body.remedy,
+        scenario=body.scenario,
+    )
+    try:
+        clear_override(
+            connection,
+            charge_id=body.charge_id,
+            remedy=body.remedy,
+            scenario=body.scenario,
+            reason=body.reason or "Override removed; return to automatic result.",
+            overridden_by=body.overridden_by,
+            engine_outcome=engine_outcome,
+            input_sha256=payload.get("input_sha256"),
+        )
+    except OverrideError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    return evaluate_client(
+        connection,
+        client_id=client_id,
+        require_published=_require_published(),
+        run_by="api",
+    )
+
+
+@app.get("/api/processing/cases/documents")
+def case_documents(
+    case_number: str = Query(..., min_length=1),
+) -> dict[str, Any]:
+    trimmed = case_number.strip()
+    try:
+        docs = list_case_documents(trimmed, timeout=45)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Could not load court documents: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    for meta in docs:
+        _document_meta[meta.doc_id] = meta
+
+    return {
+        "case_number": trimmed,
+        "documents": [document_meta_to_dict(d) for d in docs],
+    }
+
+
+@app.get("/api/processing/cases/documents/{doc_id}")
+def get_document(doc_id: str) -> Response:
+    if doc_id in _document_cache:
+        content, content_type = _document_cache[doc_id]
+        return Response(
+            content=content,
+            media_type=content_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Document-Cache": "HIT",
+            },
+        )
+
+    meta = _document_meta.get(doc_id)
+    if meta is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "Document metadata was not found. "
+                "Reload the court documents list and try again."
+            ),
+        )
+    if not meta.available:
+        raise HTTPException(
+            status_code=403,
+            detail=meta.unavailable_reason or "Document is not available.",
+        )
+
+    try:
+        content, content_type = fetch_document_bytes(meta, timeout=90)
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=502,
+            detail=f"Document download failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    _document_cache[doc_id] = (content, content_type)
+    return Response(
+        content=content,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "private, max-age=3600",
+            "X-Document-Cache": "MISS",
+        },
+    )
+
+
+@app.post("/api/processing/cases/validate")
+def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
+    """Save the reviewer's validation, then run eligibility on what they signed.
+
+    The run happens here rather than on the summary screen so the determination
+    is tied to the exact signed inputs: the reviewer confirms the facts, signs,
+    and the engine evaluates that state in the same request. evaluate_client
+    records the input hash, so the verdict shown stays reproducible.
+    """
+    connection, _ = _require_db()
+    client_id = _client_for_case(connection, body.case_id)
+
+    # Validate every fact before writing anything, so a bad one cannot leave
+    # the validation half-saved.
+    for fact in body.facts:
+        _check_fact(connection, client_id, fact)
+
+    parsed_as_of: date | None = None
+    if body.as_of_date:
+        try:
+            parsed_as_of = date.fromisoformat(body.as_of_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=400, detail="as_of_date must be ISO-8601 (YYYY-MM-DD)."
+            ) from exc
+
+    try:
+        case = save_validation(
+            connection,
+            case_id=body.case_id,
+            client=body.client,
+            case_fields=body.case,
+            charges=[c.model_dump() for c in body.charges],
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail=f"Could not save validation: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    recorded_by = body.signed_by or "ui"
+    for fact in body.facts:
+        _insert_fact(connection, client_id, fact, recorded_by)
+    if body.facts:
+        connection.commit()
+
+    # Charges edited on the validation screen may now carry a statute code that
+    # maps to a ruleset offense, which gates the violence / sexually-oriented
+    # classification.
+    map_charges_to_offenses(connection)
+
+    # The validation is committed at this point. An evaluation failure must not
+    # discard it, so the error is reported alongside the saved case instead of
+    # replacing the response with a 4xx/5xx.
+    eligibility_payload: dict[str, Any] | None = None
+    eligibility_error: str | None = None
+    try:
+        eligibility_payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            as_of_date=parsed_as_of,
+            require_published=_require_published(),
+            case_id=body.case_id,
+            run_by=recorded_by,
+        )
+    except RulesetUnavailable as exc:
+        eligibility_error = str(exc)
+    except Exception as exc:  # noqa: BLE001 - surface engine failures to the UI
+        eligibility_error = f"{type(exc).__name__}: {exc}"
+
+    return {
+        "case": case,
+        "signed_by": body.signed_by,
+        "notice": "Validation saved.",
+        "eligibility": eligibility_payload,
+        "eligibility_error": eligibility_error,
+    }
+
+
+def _active_overrides_for_case(
+    connection: sqlite3.Connection, case_id: int
+) -> list[dict[str, Any]]:
+    """Charges on this case whose latest override row is still a `set`.
+
+    A cleared override is not active, so clearing one unblocks the export
+    without any extra step.
+    """
+    charges = connection.execute(
+        "SELECT id FROM charges WHERE case_id = ? ORDER BY count_number, id",
+        (case_id,),
+    ).fetchall()
+
+    found: list[dict[str, Any]] = []
+    for row in charges:
+        charge_id = int(row["id"])
+        for remedy in ("seal", "expunge"):
+            for scenario in ("default", "clumped", "not_clumped"):
+                active = current_override(
+                    connection,
+                    charge_id=charge_id,
+                    remedy=remedy,
+                    scenario=scenario,
+                )
+                if active:
+                    found.append(
+                        {
+                            "charge_id": charge_id,
+                            "remedy": remedy,
+                            "scenario": scenario,
+                            "overridden_outcome": active["overridden_outcome"],
+                            "overridden_by": active["overridden_by"],
+                        }
+                    )
+    return found
+
+
+@app.post("/api/processing/cases/export")
+def export_case(body: ExportRequest) -> Response:
+    connection, _ = _require_db()
+
+    # The workbook is built from `evaluation_results`, which records what the
+    # engine decided and knows nothing about overrides. Exporting a case with
+    # an active override therefore hands the Submission team the engine's
+    # answer and silently drops the attorney's, and the Submission side picks
+    # the filing by matching words in that cell. Rather than ship an artifact
+    # that contradicts the screen, refuse, and say which charge is holding it.
+    blocking = _active_overrides_for_case(connection, body.case_id)
+    if blocking:
+        listed = ", ".join(
+            f"charge {o['charge_id']} ({o['remedy']} -> {o['overridden_outcome']}"
+            f", by {o['overridden_by']})"
+            for o in blocking
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This case has an attorney override the CHS workbook cannot yet "
+                "carry, so exporting it would send the Submission team the "
+                f"automatic result instead of the override: {listed}. "
+                "The override and the engine's reasoning at the time are saved "
+                "on the record. Remove the override to export the automatic "
+                "determination, or export once the workbook carries overrides."
+            ),
+        )
+
+    try:
+        content = export_case_chs_xlsx(
+            connection,
+            case_id=body.case_id,
+            signed_by=body.signed_by,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(
+            status_code=500,
+            detail=f"Export failed: {type(exc).__name__}: {exc}",
+        ) from exc
+
+    filename = f"CHS_case_{body.case_id}.xlsx"
+    return Response(
+        content=content,
+        media_type=(
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        ),
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+# ---------------------------------------------------------------------------
+# Law rules: read any ruleset, edit a draft, export the seed file to commit.
+# See eligibility/rules_admin.py for why only a draft is writable.
+# ---------------------------------------------------------------------------
+
+
+def _admin_error(exc: rules_admin.RulesetAdminError) -> HTTPException:
+    """400 for a malformed request, 409 for a target that is not writable.
+
+    The distinction matters to the UI: a 400 means fix the input, and a 409
+    means the ruleset itself is the problem and the remedy is to start a draft.
+    """
+    status = 409 if isinstance(exc, rules_admin.RulesetNotEditable) else 400
+    return HTTPException(status_code=status, detail=str(exc))
+
+
+@app.get("/api/processing/rulesets")
+def list_rulesets() -> dict[str, Any]:
+    connection, _ = _require_db()
+    return {
+        "rulesets": rules_admin.list_rulesets(connection),
+        "degrees": list(rules_admin.DEGREES),
+        "flags": list(rules_admin.FLAGS),
+        "remedies": list(rules_admin.REMEDIES),
+        "levels": list(rules_admin.LEVELS),
+        "measured_from": list(rules_admin.MEASURED_FROM),
+    }
+
+
+@app.get("/api/processing/rulesets/{version}")
+def get_ruleset(version: str) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.ruleset_detail(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.post("/api/processing/rulesets")
+def create_ruleset_draft(body: DraftRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.create_draft(
+            connection,
+            source_version=body.source_version,
+            new_version=body.new_version,
+            effective_from=body.effective_from,
+            source_citation=body.source_citation,
+            notes=body.notes,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.patch("/api/processing/rulesets/{version}")
+def patch_ruleset_meta(version: str, body: RulesetMetaRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.update_ruleset_meta(
+            connection,
+            version=version,
+            effective_from=body.effective_from,
+            source_citation=body.source_citation,
+            notes=body.notes,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.delete("/api/processing/rulesets/{version}")
+def delete_ruleset_draft(version: str) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        rules_admin.discard_draft(connection, version=version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+    return {"discarded": version}
+
+
+@app.put("/api/processing/rulesets/{version}/degree")
+def put_offense_degree(version: str, body: DegreeRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_offense_degree(
+            connection,
+            version=version,
+            section=body.section,
+            subsection=body.subsection,
+            degree=body.degree,
+            degree_citation=body.degree_citation,
+            degree_note=body.degree_note,
+            edited_by=body.edited_by,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.put("/api/processing/rulesets/{version}/flag")
+def put_offense_flag(version: str, body: FlagRequest) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_offense_flag(
+            connection,
+            version=version,
+            section=body.section,
+            subsection=body.subsection,
+            flag=body.flag,
+            present=body.present,
+            needs_fact_check=body.needs_fact_check,
+            note=body.note,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.put("/api/processing/rulesets/{version}/waiting-period")
+def put_waiting_period(
+    version: str, body: WaitingPeriodRequest
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        return rules_admin.set_waiting_period(
+            connection,
+            version=version,
+            remedy=body.remedy,
+            level=body.level,
+            months=body.months,
+            measured_from=body.measured_from,
+            citation=body.citation,
+        )
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+
+@app.get("/api/processing/rulesets/{version}/export")
+def export_ruleset_seed(version: str) -> Response:
+    """The seed JSON to commit. This file, not the browser, is the audit trail."""
+    connection, _ = _require_db()
+    try:
+        seed = rules_admin.export_seed(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+
+    filename = f"ruleset_{version.replace('-', '_').replace('.', '_')}.json"
+    return Response(
+        content=json.dumps(seed, indent=1, ensure_ascii=False) + "\n",
+        media_type="application/json",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

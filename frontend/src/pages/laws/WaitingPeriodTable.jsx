@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+
+import { useEffect, useRef, useState } from 'react'
 import {
   LEVEL_LABEL,
   MEASURED_FROM_LABEL,
@@ -25,35 +26,37 @@ export default function WaitingPeriodTable({
       <p className="hint">
         How long after final discharge each level has to wait. R.C.
         2953.32(B)(1)(a) for sealing, (B)(1)(b) for expungement.
+        {editable &&
+          ' Type the length in months. The line under the box shows the same length in years.'}
       </p>
-      <div className="laws-scroll">
-        <table className="case-table">
-          <thead>
-            <tr>
-              <th>Remedy</th>
-              <th>Level</th>
-              <th>Months</th>
-              <th>Measured from</th>
-              <th>Citation</th>
-              {editable && <th aria-label="Save" />}
-            </tr>
-          </thead>
-          <tbody>
-            {periods.map((period) => (
-              <PeriodRow
-                key={`${period.remedy}-${period.level}`}
-                period={period}
-                editable={editable}
-                measuredFromOptions={measuredFromOptions}
-                onSave={onSave}
-                busy={busy}
-              />
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ul className="laws-periods">
+        {periods.map((period) => (
+          <PeriodRow
+            key={`${period.remedy}-${period.level}`}
+            period={period}
+            editable={editable}
+            measuredFromOptions={measuredFromOptions}
+            onSave={onSave}
+            busy={busy}
+          />
+        ))}
+      </ul>
     </section>
   )
+}
+
+/** Whole months, shown as years when that is easier to read. */
+function monthsAside(value) {
+  if (!/^\d+$/.test(value)) return 'Use a whole number, such as 12 or 36.'
+  const months = Number(value)
+  if (months === 0) return 'No waiting period'
+  const years = Math.floor(months / 12)
+  const rest = months % 12
+  if (years === 0) return rest === 1 ? '1 month' : `${rest} months`
+  if (rest === 0) return years === 1 ? '1 year' : `${years} years`
+  const yearText = years === 1 ? '1 year' : `${years} years`
+  const monthText = rest === 1 ? '1 month' : `${rest} months`
+  return `${yearText} and ${monthText}`
 }
 
 function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
@@ -61,81 +64,79 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
   const [measuredFrom, setMeasuredFrom] = useState(period.measured_from)
   const [citation, setCitation] = useState(period.citation ?? '')
 
-  // A save returns the whole ruleset, so the row has to re-sync or it would
-  // keep showing the value typed into it even after a failed save.
+  // Track the last server values. Unchanged values after a refused save
+  // must not overwrite the user's edits.
+  const lastServerValues = useRef({
+    months: period.months,
+    measuredFrom: period.measured_from,
+    citation: period.citation ?? '',
+  })
+
   useEffect(() => {
-    setMonths(String(period.months))
-    setMeasuredFrom(period.measured_from)
-    setCitation(period.citation ?? '')
+    const next = {
+      months: period.months,
+      measuredFrom: period.measured_from,
+      citation: period.citation ?? '',
+    }
+
+    const previous = lastServerValues.current
+
+    if (
+      next.months !== previous.months ||
+      next.measuredFrom !== previous.measuredFrom ||
+      next.citation !== previous.citation
+    ) {
+      setMonths(String(next.months))
+      setMeasuredFrom(next.measuredFrom)
+      setCitation(next.citation)
+      lastServerValues.current = next
+    }
   }, [period.months, period.measured_from, period.citation])
+
+  const monthsValue = /^\d+$/.test(months) ? Number(months) : null
 
   const dirty =
     months !== String(period.months) ||
     measuredFrom !== period.measured_from ||
     citation !== (period.citation ?? '')
 
-  if (!editable) {
-    return (
-      <tr>
-        <td>{REMEDY_LABEL[period.remedy] ?? period.remedy}</td>
-        <td>{LEVEL_LABEL[period.level] ?? period.level}</td>
-        <td>{monthsLabel(period.months)}</td>
-        <td>
-          {MEASURED_FROM_LABEL[period.measured_from] ?? period.measured_from}
-        </td>
-        <td>{period.citation || '—'}</td>
-      </tr>
-    )
-  }
-
   const label = `${REMEDY_LABEL[period.remedy] ?? period.remedy}, ${
     LEVEL_LABEL[period.level] ?? period.level
   }`
 
+  if (!editable) {
+    return (
+      <li className="laws-period">
+        <h3 className="laws-period-title">{label}</h3>
+        <dl className="laws-period-fields">
+          <div>
+            <dt>Months</dt>
+            <dd>{monthsLabel(period.months)}</dd>
+          </div>
+          <div>
+            <dt>Measured from</dt>
+            <dd>
+              {MEASURED_FROM_LABEL[period.measured_from] ?? period.measured_from}
+            </dd>
+          </div>
+          <div className="laws-period-citation">
+            <dt>Citation</dt>
+            <dd>{period.citation || '—'}</dd>
+          </div>
+        </dl>
+      </li>
+    )
+  }
+
   return (
-    <tr className={dirty ? 'laws-row is-dirty' : 'laws-row'}>
-      <td>{REMEDY_LABEL[period.remedy] ?? period.remedy}</td>
-      <td>{LEVEL_LABEL[period.level] ?? period.level}</td>
-      <td>
-        <input
-          type="number"
-          min="0"
-          className="laws-months"
-          aria-label={`Months, ${label}`}
-          value={months}
-          onChange={(e) => setMonths(e.target.value)}
-        />
-      </td>
-      <td>
-        <select
-          aria-label={`Measured from, ${label}`}
-          value={measuredFrom}
-          onChange={(e) => setMeasuredFrom(e.target.value)}
-        >
-          {measuredFromOptions.map((option) => (
-            <option key={option} value={option}>
-              {MEASURED_FROM_LABEL[option] ?? option}
-            </option>
-          ))}
-        </select>
-      </td>
-      <td>
-        <input
-          type="text"
-          aria-label={`Citation, ${label}`}
-          value={citation}
-          onChange={(e) => setCitation(e.target.value)}
-          placeholder="R.C. 2953.32(B)(1)(a)"
-        />
-      </td>
-      <td>
+    <li className={dirty ? 'laws-period is-dirty' : 'laws-period'}>
+      <div className="laws-period-head">
+        <h3 className="laws-period-title">{label}</h3>
         <button
           type="button"
           className="button-secondary"
-          // Every row's button reads "Save", so the name has to carry the row
-          // it belongs to or the table is unusable from a screen reader.
           aria-label={`Save ${label}`}
-          disabled={!dirty || busy}
+          disabled={!dirty || busy || monthsValue === null}
           onClick={() =>
             onSave({
               remedy: period.remedy,
@@ -148,7 +149,46 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
         >
           Save
         </button>
-      </td>
-    </tr>
+      </div>
+      <div className="laws-period-fields">
+        <label>
+          Months
+          <span className="visually-hidden">, {label}</span>
+          <input
+            type="number"
+            min="0"
+            className="laws-months"
+            autoComplete="off"
+            value={months}
+            onChange={(e) => setMonths(e.target.value)}
+          />
+          <span className="laws-period-aside">{monthsAside(months)}</span>
+        </label>
+        <label>
+          Measured from
+          <span className="visually-hidden">, {label}</span>
+          <select
+            value={measuredFrom}
+            onChange={(e) => setMeasuredFrom(e.target.value)}
+          >
+            {measuredFromOptions.map((option) => (
+              <option key={option} value={option}>
+                {MEASURED_FROM_LABEL[option] ?? option}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="laws-period-citation">
+          Citation
+          <span className="visually-hidden">, {label}</span>
+          <input
+            type="text"
+            value={citation}
+            onChange={(e) => setCitation(e.target.value)}
+            placeholder="R.C. 2953.32(B)(1)(a)"
+          />
+        </label>
+      </div>
+    </li>
   )
 }

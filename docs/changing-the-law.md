@@ -24,7 +24,7 @@ Three things, all stored as data rather than written into code:
 3. **The waiting periods.** R.C. 2953.32(B)(1)(a) for sealing, (B)(1)(b) for expungement, in
    months because (B)(1)(a) sets six months for a minor misdemeanour.
 
-All three live in `src/eligibility/seed/ruleset_2025_10.json` and get loaded into the
+All three live in `processing/src/eligibility/seed/ruleset_2025_10.json` and get loaded into the
 `rulesets`, `offenses`, `offense_flags`, `waiting_periods` and `ruleset_offense_degrees` tables
 on startup.
 
@@ -55,12 +55,12 @@ next deploy is worse than one the screen declines to make.
    them.
 2. **Make the change** on the draft. Degrees, flags and waiting periods are all editable, and
    each save returns the whole ruleset so the screen cannot show a stale row next to a saved one.
-3. **Export the seed file** and save it into `src/eligibility/seed/`.
+3. **Export the seed file** and save it into `processing/src/eligibility/seed/`.
 4. **Open a pull request** with that file. Its diff is the audit trail: it shows exactly which
    classifications moved.
 5. **The golden suite runs** and reports which cases the change affected. Expected outcomes that
    legitimately move get updated in the same pull request, with an explanation of what makes the
-   new answer correct. See `tests/golden/README.md`.
+   new answer correct. See `processing/tests/golden/README.md`.
 6. **The law students check the rules against the statute** and OJPC reviews the outcomes. A
    green suite only proves the engine agrees with what we encoded.
 7. **Promotion to `published`** happens after attorney sign-off. That is a deliberate act and
@@ -83,7 +83,7 @@ in and out of the enumerations.
 
 The export is what collapses the override back onto the shared row, by way of the seed file and
 an ordinary reseed. There is a test for that round trip
-(`tests/test_rules_admin.py::test_the_export_round_trips_through_the_seeder`), because an export
+(`processing/tests/eligibility/test_rules_admin.py::test_the_export_round_trips_through_the_seeder`), because an export
 the seeder cannot read would break the promotion path exactly where the change is supposed to
 become the audit trail.
 
@@ -100,7 +100,7 @@ charge as clear when the statute may bar it.
 
 Four flags in the current ruleset are not named in R.C. 2901.01(A)(9)(a) and have deliberately
 **not** been removed, because R.C. 2901.01(A)(9)(c) can still reach them on the facts of the
-case. They are recorded in `tests/test_ruleset_against_statute.py` and
+case. They are recorded in `processing/tests/eligibility/test_ruleset_against_statute.py` and
 `docs/eligibility-validation.md` and are a question for the law students, not a unilateral edit.
 
 The `needs_fact_check` marker on a flag is the middle ground: the tool asks a question rather

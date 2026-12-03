@@ -1,0 +1,58 @@
+{
+  "id": "G-012",
+  "description": "A dismissed count from a case whose other count ended in a conviction. The same act produced two dispositions, so the charge goes to attorney review rather than being closed as out of scope.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "Added after the law team marked up the decision diagram on 2026-11-16. They put a gate in front of the out-of-scope stop: a non-conviction is only out of scope once it is settled that the same act produced nothing else. One act routinely carries several counts, and a conviction on a sibling count keeps the charge inside R.C. 2953.32 rather than sending it to R.C. 2953.33. Closing it out on the disposition alone would lose a chargeable case. This fixture is the control for G-008: there the gate is answered 'no' and the charge reaches the out-of-scope stop; here it is answered 'yes' and the charge is referred for review instead. The reason code has to change with it, so an explanation that still said 'not a conviction, see 2953.33' would fail."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-012 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-012",
+      "charges": [
+        {
+          "key": "dismissed_count",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "dismissed",
+          "disposition_date": "2018-06-25",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "dismissed_count",
+      "fact_name": "same_act_other_disposition",
+      "value": "true"
+    }
+  ],
+  "expected": {
+    "dismissed_count": {
+      "missing_facts": ["same_act_disposition_review"],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": ["same_act_multiple_dispositions"],
+        "reason_codes_absent": ["not_a_conviction"],
+        "citations": ["R.C. 2953.32; cf. R.C. 2953.33"]
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": ["same_act_multiple_dispositions"],
+        "reason_codes_absent": ["not_a_conviction"],
+        "citations": ["R.C. 2953.32; cf. R.C. 2953.33"]
+      }
+    }
+  }
+}

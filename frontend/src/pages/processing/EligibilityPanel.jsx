@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { recordFact } from '../../api/processing.js'
+import { useAuth } from '../auth/AuthContext.jsx'
 import DecisionLogicModal from './DecisionLogicModal.jsx'
 import { SUMMARY_LABEL, outcomeLabel } from './eligibilityLabels.js'
 import './EligibilityPanel.css'
@@ -26,13 +27,55 @@ const FACT_PROMPTS = {
     scope: 'charge',
     type: 'date',
   },
+  // Asked only where the ruleset says the statute alone does not settle
+  // classification under R.C. 2950.01. The question is what the court record
+  // says, not what the reviewer concludes about the conduct.
+  sexual_motivation: {
+    question:
+      'Do the court records expressly establish sexual motivation or a qualifying victim age?',
+    scope: 'charge',
+  },
+  // The degree the judgment of conviction fixes. A select rather than free
+  // text so an answer cannot arrive in a form the rules cannot read.
+  degree: {
+    question: 'What offence degree does the judgment of conviction state?',
+    scope: 'charge',
+    type: 'select',
+    options: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM'],
+  },
+  // The three the law team added when they reviewed the decision diagram. All
+  // of them are attorney findings rather than paralegal data entry, so the
+  // wording asks for the conclusion the attorney reached, not for the reviewer
+  // to make the call themselves. Without an entry here the engine would raise
+  // a gap the screen renders as a data task nobody can close.
+  traffic_exception: {
+    question:
+      'Has the R.C. 2953.16(B) traffic exception been ruled out for this charge?',
+    scope: 'charge',
+  },
+  municipal_dv_similarity: {
+    question:
+      'Is this municipal ordinance substantially similar to R.C. 2919.25 (domestic violence)?',
+    scope: 'charge',
+  },
+  same_act_other_disposition: {
+    question:
+      'Did the same act also produce a different disposition on another count?',
+    scope: 'charge',
+  },
 }
 
 function Outcome({ result }) {
-  const label = outcomeLabel(result.outcome, result.earliest_date)
+  const override = result.override
+  const displayOutcome = override?.overridden_outcome || result.outcome
+  const label = outcomeLabel(
+    displayOutcome,
+    override ? null : result.earliest_date,
+  )
   return (
-    <span className={`verdict verdict--${result.outcome.replace(/_/g, '-')}`}>
+    <span className={`verdict verdict--${String(displayOutcome || '').replace(/_/g, '-')}`}>
       {label}
+      {override ? ' · Manual' : ''}
     </span>
   )
 }
@@ -52,13 +95,23 @@ function Reasons({ result }) {
 }
 
 function RemedyBlock({ title, result, onViewLogic }) {
+  const override = result.override
   return (
-    <div className="remedy">
+    <div className={`remedy${override ? ' remedy--overridden' : ''}`}>
       <div className="remedy-head">
         <h4 className="remedy-title">{title}</h4>
         <Outcome result={result} />
       </div>
-      {result.earliest_date && (
+      {override && (
+        <p className="remedy-override-note">
+          Manual override · automatic was{' '}
+          <strong>
+            {outcomeLabel(result.outcome, result.earliest_date)}
+          </strong>
+          {override.stale ? ' · needs review (case changed)' : ''}
+        </p>
+      )}
+      {!override && result.earliest_date && (
         <p className="remedy-date">
           Earliest date: <strong>{result.earliest_date}</strong>
         </p>
@@ -81,6 +134,7 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
   const [busyField, setBusyField] = useState(null)
   const [error, setError] = useState(null)
   const [dateDrafts, setDateDrafts] = useState({})
+  const [choiceDrafts, setChoiceDrafts] = useState({})
 
   async function submit(factName, value) {
     const prompt = FACT_PROMPTS[factName]
@@ -158,6 +212,35 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
                     Save
                   </button>
                 </div>
+              ) : prompt?.type === 'select' ? (
+                <div className="gap-actions">
+                  <select
+                    aria-label={prompt.question}
+                    value={choiceDrafts[gap.field] || ''}
+                    disabled={disabled || busy}
+                    onChange={(e) =>
+                      setChoiceDrafts((prev) => ({
+                        ...prev,
+                        [gap.field]: e.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">Select…</option>
+                    {prompt.options.map((option) => (
+                      <option key={option} value={option}>
+                        {option}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    disabled={disabled || busy || !choiceDrafts[gap.field]}
+                    onClick={() => submit(gap.field, choiceDrafts[gap.field])}
+                  >
+                    Save
+                  </button>
+                </div>
               ) : prompt ? (
                 <div className="gap-actions">
                   <button
@@ -208,7 +291,11 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
             R.C. {entry.statute || '—'}
             {entry.degree ? ` · ${entry.degree}` : ''}
             {entry.degree && entry.degree_source !== 'docket' && (
-              <span className="degree-source"> (from statute)</span>
+              <span className="degree-source">
+                {entry.degree_source === 'reviewer'
+                  ? ' (entered from the judgment)'
+                  : ' (from statute)'}
+              </span>
             )}
           </p>
           <p className="charge-meta">
@@ -249,6 +336,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'seal',
                     result: scenarios.clumped.seal,
                     scenarioTitle: 'If grouped as one conviction',
+                    scenarioKey: 'clumped',
                   })
                 }
               />
@@ -261,6 +349,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'expunge',
                     result: scenarios.clumped.expunge,
                     scenarioTitle: 'If grouped as one conviction',
+                    scenarioKey: 'clumped',
                   })
                 }
               />
@@ -276,6 +365,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'seal',
                     result: scenarios.not_clumped.seal,
                     scenarioTitle: 'If counted separately',
+                    scenarioKey: 'not_clumped',
                   })
                 }
               />
@@ -288,6 +378,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                     remedyKey: 'expunge',
                     result: scenarios.not_clumped.expunge,
                     scenarioTitle: 'If counted separately',
+                    scenarioKey: 'not_clumped',
                   })
                 }
               />
@@ -305,6 +396,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                 remedyKey: 'seal',
                 result: entry.default.seal,
                 scenarioTitle: null,
+                scenarioKey: 'default',
               })
             }
           />
@@ -317,6 +409,7 @@ function ChargeCard({ entry, onResolved, disabled, readOnly, onViewLogic }) {
                 remedyKey: 'expunge',
                 result: entry.default.expunge,
                 scenarioTitle: null,
+                scenarioKey: 'default',
               })
             }
           />
@@ -341,6 +434,13 @@ export default function EligibilityPanel({
   readOnly = false,
 }) {
   const [decisionView, setDecisionView] = useState(null)
+  const { user } = useAuth()
+  // Whoever is signed in is who the override is recorded against. There is no
+  // lawyer role to check against yet, so this is attribution, not permission:
+  // it answers "who decided this", which is what a reviewer reading the record
+  // back needs. The modal refuses to save without it.
+  const overriddenBy = (user?.email || '').trim()
+  const canOverride = !readOnly
 
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
@@ -355,6 +455,37 @@ export default function EligibilityPanel({
   }
 
   const { summary, ruleset, charges } = payload
+
+  function handleOverrideSaved(nextPayload) {
+    onRefresh?.(nextPayload)
+    if (!decisionView || !nextPayload?.charges) {
+      setDecisionView(null)
+      return
+    }
+    const entry = nextPayload.charges.find(
+      (c) => c.charge_id === decisionView.entry.charge_id,
+    )
+    if (!entry) {
+      setDecisionView(null)
+      return
+    }
+    const scenarioKey = decisionView.scenarioKey || 'default'
+    let result
+    if (scenarioKey === 'default') {
+      result = entry.default?.[decisionView.remedyKey]
+    } else {
+      result = entry.scenarios?.[scenarioKey]?.[decisionView.remedyKey]
+    }
+    if (!result) {
+      setDecisionView(null)
+      return
+    }
+    setDecisionView({
+      ...decisionView,
+      entry,
+      result,
+    })
+  }
 
   return (
     <section className="card">
@@ -391,7 +522,11 @@ export default function EligibilityPanel({
         />
       </div>
       <p className="hint summary-note">
-        Counted per remedy, so each charge contributes two determinations.
+        Counted per remedy, so each charge contributes two determinations
+        {payload.summary_includes_overrides
+          ? ' (includes manual overrides where present)'
+          : ''}
+        .
       </p>
 
       {payload.law_basis && <p className="hint">{payload.law_basis}</p>}
@@ -427,6 +562,10 @@ export default function EligibilityPanel({
         remedyKey={decisionView?.remedyKey}
         result={decisionView?.result}
         scenarioTitle={decisionView?.scenarioTitle}
+        scenarioKey={decisionView?.scenarioKey || 'default'}
+        allowOverride={canOverride}
+        overriddenBy={overriddenBy}
+        onOverrideSaved={handleOverrideSaved}
       />
     </section>
   )
