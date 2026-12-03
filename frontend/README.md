@@ -11,6 +11,25 @@ The shared nav reaches every screen:
 - **Processing** (Processing Team): Case Search, Stored, Law Rules
 - **Submission** (Submission Team, the **Application** nav link): Application Dashboard → Upload Spreadsheet → Client Info → Review & Edit → Sign & Download
 
+### Lawyer eligibility overrides (Stored Cases)
+
+From **Stored**, open a case → **View decision logic** on a sealing or
+expungement result. The automatic outcome can be overridden (same outcome
+categories the engine uses) with a required explanation. The engine result stays
+visible; the override is saved in SQLite and reloads when the case is reopened.
+Clear the override to return to the automatic result. If facts change after an
+override, the UI marks it stale.
+
+Every override records who made it: the modal sends the signed-in user's email
+as `overridden_by`, and the API rejects a blank one, so the override controls
+are disabled until someone is signed in. The identity comes from the stub login
+and is kept in this tab's `sessionStorage` so a refresh does not lose it.
+
+**It is attribution, not permission.** The name is whatever the client asserts,
+and overriding is not restricted to lawyers — the permission check this shipped
+with depended on the reverted Microsoft sign-in work. Gate it once there is real
+sign-in.
+
 API calls go through the Vite proxy:
 
 - `/api/processing/*` → Processing FastAPI on `:8000` (case search, documents,
@@ -36,8 +55,8 @@ and shares MR-08, MR-12 through MR-15 with the backend — see
 ```bash
 npm install
 npm run dev                 # Vite UI on http://localhost:5173
-npm run dev:processing-api  # Processing FastAPI on :8000 (scripts/run-processing-api.js)
-npm run dev:backend         # Submission Spring Boot on :8080 (needs Java 25)
+npm run dev:processing-api  # Processing FastAPI on :8000 (processing/scripts/run-processing-api.js)
+npm run dev:submission-api         # Submission Spring Boot on :8080 (needs Java 25)
 npm run dev:all             # both APIs + UI (Ctrl+C stops all)
 npm run dev:processing      # Processing API + UI
 npm run dev:submission      # Spring Boot + UI
@@ -58,7 +77,7 @@ handy for UI work without Java installed.
 |---|---|---|
 | `/login` | `pages/auth/` | Sign In skips the credential check (`TODO(auth)` in `LoginScreen.jsx`) |
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
-| `/stored` | `pages/stored/` | Stored cases from the Processing DB |
+| `/stored` | `pages/stored/` | Stored cases from the Processing DB (lookup restores saved edits, facts, overrides) |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
 | `/dashboard` | `pages/dashboard/` | Application Dashboard: start, resume, or remove saved workflows |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |

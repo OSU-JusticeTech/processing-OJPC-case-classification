@@ -194,6 +194,15 @@ yarn-error.log*
 .pnpm-debug.log*
 
 # =============================================================================
+# Catala
+# =============================================================================
+# clerk copies its runtime and standard library into _build/ and writes
+# generated backend code to _target/. Both are build output; the .catala_en
+# spec is the source of record.
+_build/
+_target/
+
+# =============================================================================
 # Editors and OS
 # =============================================================================
 .vscode/

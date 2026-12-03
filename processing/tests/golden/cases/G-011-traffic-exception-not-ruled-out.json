@@ -1,0 +1,68 @@
+{
+  "id": "G-011",
+  "description": "The same OVI as G-002, with the R.C. 2953.16(B) exception unanswered. Being caught by (A)(1)(a) is not a bar on its own, so the tool asks rather than answering.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "Added after the law team marked up the decision diagram on 2026-11-16. Their reading is that a charge sitting in one of the (A)(1)(a) traffic chapters is caught by the division but not yet barred: the R.C. 2953.16(B) exception has to be ruled out first, and that is an attorney finding, not something the docket or the scraper can supply. The engine therefore may not report likely_ineligible off an unanswered question. This fixture is the control for G-002: identical record, one fact withheld, and the verdict has to move from likely_ineligible to needs_review with the exception named as the outstanding item. Without this pairing a regression that quietly defaulted the exception to 'ruled out' would still pass G-002."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-011 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-011",
+      "case_category": "traffic",
+      "charges": [
+        {
+          "key": "ovi",
+          "count_number": 1,
+          "raw_offense_text": "OVI 4511-19A1A ORCN",
+          "statute": "4511-19A1A",
+          "degree": "M1",
+          "outcome": "convicted",
+          "disposition_date": "2014-11-03",
+          "final_discharge_date": "2015-01-15",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "ovi",
+      "fact_name": "victim_under_13",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "ovi": {
+      "degree": "M1",
+      "degree_source": "docket",
+      "missing_facts": [
+        "traffic_exception"
+      ],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": "2016-01-15",
+        "reason_codes_absent": [
+          "traffic_excluded"
+        ]
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": "2016-01-15",
+        "reason_codes_absent": [
+          "traffic_excluded"
+        ]
+      }
+    }
+  }
+}

@@ -1,4 +1,11 @@
-import { render, screen, waitFor } from '@testing-library/react'
+// EligibilityPanel calls useAuth, which throws outside an AuthProvider. These
+// tests render the panel directly, so stand in for the provider rather than
+// wrapping every case.
+vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
+  useAuth: () => ({ user: null, isAuthenticating: false, authError: null }),
+}))
+
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import EligibilityPanel from '../../../src/pages/processing/EligibilityPanel.jsx'
 
@@ -145,7 +152,10 @@ describe('EligibilityPanel', () => {
     dialog = screen.getByRole('dialog', { name: /decision logic/i })
     expect(dialog).toHaveTextContent(/Charge 22/)
     expect(dialog).toHaveTextContent(/ineligible for sealing/i)
-    expect(screen.getByText('Not satisfied')).toBeInTheDocument()
+    // Scoped to the path: the modal repeats anything that did not pass in its
+    // overview section, so an unscoped query matches twice.
+    const path = within(screen.getByRole('region', { name: /decision path/i }))
+    expect(path.getByText('Not satisfied')).toBeInTheDocument()
   })
 
   it('renders nothing without a payload', () => {
@@ -404,6 +414,9 @@ describe('EligibilityPanel', () => {
   })
 
   it('labels a non-answerable gap as a data task rather than a yes/no', () => {
+    // An unmapped statute is ours to go and map, not a question for the
+    // reviewer. Contrast the degree case below, which a reviewer can answer
+    // off the judgment of conviction.
     render(
       <EligibilityPanel
         payload={payload({
@@ -415,9 +428,9 @@ describe('EligibilityPanel', () => {
               outcome: 'convicted',
               missing_facts: [
                 {
-                  field: 'degree',
-                  prompt: 'Offence degree is unknown.',
-                  citation: 'R.C. 2953.32(A)(1)',
+                  field: 'charge_offenses',
+                  prompt: 'This charge is not mapped to a statute.',
+                  citation: 'R.C. 2901.01, 2950.01',
                 },
               ],
               default: {
@@ -433,6 +446,132 @@ describe('EligibilityPanel', () => {
     )
     expect(screen.getByText(/data task/i)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+  })
+
+  it('offers the degree enum as a select, not a yes/no or free text', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => payload(),
+    })
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 17,
+              statute: '2913.02',
+              degree: null,
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'degree',
+                  prompt: 'Offence degree is unknown.',
+                  citation: 'R.C. 2913.02(B)',
+                },
+              ],
+              default: {
+                charge_id: 17,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    expect(screen.queryByText(/data task/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Yes' })).not.toBeInTheDocument()
+
+    const select = screen.getByRole('combobox')
+    // Save stays disabled until a degree is chosen, so a blank cannot post.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.selectOptions(select, 'M1')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body.fact_name).toBe('degree')
+    expect(body.value).toBe('M1')
+    // A degree belongs to one charge; it must never post client-level.
+    expect(body.charge_id).toBe(17)
+    fetchSpy.mockRestore()
+  })
+
+  it('says an entered degree came from the judgment, not the statute', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 18,
+              statute: '2913.02',
+              degree: 'M1',
+              degree_source: 'reviewer',
+              outcome: 'convicted',
+              missing_facts: [],
+              default: {
+                charge_id: 18,
+                scenario: 'default',
+                seal: remedy('seal', 'likely_eligible'),
+                expunge: remedy('expunge', 'likely_eligible'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+    expect(screen.getByText(/entered from the judgment/i)).toBeInTheDocument()
+    expect(screen.queryByText(/from statute/i)).not.toBeInTheDocument()
+  })
+
+  it('asks about sexual motivation as a yes/no on the charge', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => payload(),
+    })
+    render(
+      <EligibilityPanel
+        payload={payload({
+          charges: [
+            {
+              charge_id: 19,
+              statute: '2903.04',
+              degree: 'F1',
+              outcome: 'convicted',
+              missing_facts: [
+                {
+                  field: 'sexual_motivation',
+                  prompt: 'Sexual motivation is not established.',
+                  citation: 'R.C. 2950.01',
+                },
+              ],
+              default: {
+                charge_id: 19,
+                scenario: 'default',
+                seal: remedy('seal', 'needs_review'),
+                expunge: remedy('expunge', 'needs_review'),
+              },
+            },
+          ],
+        })}
+      />,
+    )
+
+    // The question asks what the court records say, not what the reviewer
+    // concludes about the conduct.
+    expect(screen.getByText(/court records expressly establish/i)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'No' }))
+
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalled())
+    const body = JSON.parse(fetchSpy.mock.calls[0][1].body)
+    expect(body.fact_name).toBe('sexual_motivation')
+    expect(body.value).toBe('false')
+    expect(body.charge_id).toBe(19)
+    fetchSpy.mockRestore()
   })
 
   it('surfaces an error when recording a fact fails', async () => {

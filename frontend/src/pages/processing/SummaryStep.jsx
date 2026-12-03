@@ -42,6 +42,21 @@ export default function SummaryStep({
     (eligibility?.charges || []).map((entry) => [entry.charge_id, entry]),
   )
 
+  // The CHS workbook is built from the recorded engine evaluation and has no
+  // column for an override, and the Submission team picks the filing by
+  // reading that cell. So an override makes the workbook disagree with this
+  // screen, and the API refuses to produce one. Say so here rather than
+  // letting the reviewer find out from a failed download.
+  const overriddenCharges = (eligibility?.charges || []).flatMap((entry) =>
+    ['seal', 'expunge'].flatMap((remedy) => {
+      const scenarios = [entry.default, ...Object.values(entry.scenarios || {})]
+      return scenarios
+        .filter((s) => s?.[remedy]?.override?.active)
+        .map(() => ({ chargeId: entry.charge_id, remedy }))
+    }),
+  )
+  const exportBlocked = overriddenCharges.length > 0
+
   async function handleDownload() {
     setDownloadError(null)
     setDownloading(true)
@@ -83,6 +98,24 @@ export default function SummaryStep({
             : ''}
           .
         </p>
+      )}
+
+      {exportBlocked && (
+        <div className="banner banner--warning" role="status">
+          <strong>CHS export is on hold for this case.</strong>{' '}
+          {overriddenCharges.length === 1
+            ? 'An attorney override is recorded on '
+            : `Attorney overrides are recorded on `}
+          {overriddenCharges
+            .map((o) => `charge ${o.chargeId} (${o.remedy})`)
+            .join(', ')}
+          . The workbook can only carry the automatic determination, and the
+          Submission team reads that cell to choose the filing, so exporting now
+          would send them the result the attorney overruled. The override, its
+          reason, and the engine&rsquo;s reasoning at the time are saved on the
+          record either way. Remove the override to export the automatic
+          determination.
+        </div>
       )}
 
       {downloadError && (
@@ -193,8 +226,13 @@ export default function SummaryStep({
         <button
           type="button"
           className="button-primary"
-          disabled={downloading || !caseRecord?.id}
+          disabled={downloading || !caseRecord?.id || exportBlocked}
           onClick={handleDownload}
+          title={
+            exportBlocked
+              ? 'Blocked: an attorney override is recorded that the workbook cannot carry.'
+              : undefined
+          }
         >
           {downloading ? 'Preparing…' : 'Download'}
         </button>

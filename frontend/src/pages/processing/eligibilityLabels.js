@@ -19,7 +19,7 @@ export const OUTCOME_LABEL = {
  * value, and calling both a statutory bar is wrong in the direction that does
  * damage: it reads as "can never apply" when the answer is "not yet". The
  * earliest date separates them, because the engine computes one only where
- * nothing bars the remedy outright. Mirrors outcome_label in src/chs_export.py.
+ * nothing bars the remedy outright. Mirrors outcome_label in processing/src/export/chs.py.
  */
 export function outcomeLabel(outcome, earliestDate) {
   if (outcome === 'likely_ineligible' && earliestDate) return 'Not yet eligible'

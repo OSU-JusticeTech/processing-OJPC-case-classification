@@ -1,5 +1,9 @@
-import { useEffect } from 'react'
-import { outcomeLabel } from './eligibilityLabels.js'
+import { useCallback, useEffect, useState } from 'react'
+import {
+  clearEligibilityOverride,
+  saveEligibilityOverride,
+} from '../../api/processing.js'
+import { OUTCOME_LABEL, outcomeLabel } from './eligibilityLabels.js'
 
 const STATUS_LABEL = {
   passed: 'Passed',
@@ -12,6 +16,18 @@ const REMEDY_TITLE = {
   seal: 'Sealing',
   expunge: 'Expungement',
 }
+
+const OVERRIDE_OUTCOMES = [
+  { value: 'likely_eligible', label: OUTCOME_LABEL.likely_eligible },
+  { value: 'likely_ineligible', label: OUTCOME_LABEL.likely_ineligible },
+  { value: 'needs_review', label: OUTCOME_LABEL.needs_review },
+]
+
+// An override is a record of a human disagreeing with the engine, so it is
+// worth nothing if it cannot say who. Rather than write a placeholder, refuse
+// the edit and say what is missing.
+const NO_AUTHOR_MESSAGE =
+  'Sign in before overriding: the override is recorded against your account.'
 
 /** Engine evaluation order — matches `_evaluate_remedy` / `evaluate`. */
 const PHASE_ORDER = [
@@ -28,14 +44,6 @@ const PHASE_LABEL = {
   sealing_only: 'Sealing-only category',
   waiting_period: 'Waiting period',
   grant_condition: 'Grant conditions',
-}
-
-const PHASE_ARROW = {
-  scope: 'Next: check statutory exclusions',
-  exclusion: 'Next: sealing-only and waiting-period rules',
-  sealing_only: 'Next: waiting period',
-  waiting_period: 'Next: grant conditions',
-  grant_condition: 'Next: final determination',
 }
 
 function groupByPhase(conditions) {
@@ -55,10 +63,6 @@ function groupByPhase(conditions) {
   })).filter((group) => group.conditions.length > 0)
 }
 
-/**
- * Mark which phase settled the remedy, using the same short-circuit ideas as
- * the engine (a failed exclusion stops later phases from appearing).
- */
 function annotatePath(groups, result) {
   const failed = groups.flatMap((g) =>
     g.conditions.filter((c) => c.status === 'failed'),
@@ -103,6 +107,11 @@ function annotatePath(groups, result) {
       index: index + 1,
       role,
       isSettling,
+      // Attorneys read the path for what went wrong. A step that cleared is
+      // confirmed by its summary line alone, so its per-rule checks start
+      // folded; a step that stopped or is missing information starts open,
+      // because that is the part being double-checked.
+      startOpen: role === 'stopped' || role === 'blocked',
       summary: phaseSummary(group, role),
     }
   })
@@ -165,48 +174,59 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
             {index < steps.length - 1 && <span className="path-step-line" />}
           </div>
           <div className="path-step-body">
-            <div className="path-step-head">
-              <h4 className="path-step-title">{step.label}</h4>
-              <span className={`path-step-badge path-step-badge--${step.role}`}>
-                {step.role === 'stopped' && 'Stopped here'}
-                {step.role === 'blocked' && 'Needs information'}
-                {step.role === 'cleared' && 'Cleared'}
-                {step.role === 'skipped' && 'Does not apply'}
-              </span>
-            </div>
-            <p className="path-step-summary">{step.summary}</p>
-            <ul className="path-condition-list">
-              {step.conditions.map((condition) => (
-                <li
-                  key={`${condition.phase}-${condition.code}`}
-                  className={`path-condition path-condition--${condition.status}${
-                    condition.status === 'failed' || condition.status === 'unknown'
-                      ? ' path-condition--decisive'
-                      : ''
-                  }`}
-                >
-                  <span
-                    className={`condition-status condition-status--${condition.status}`}
-                  >
-                    {STATUS_LABEL[condition.status] || condition.status}
+            {/*
+              The whole step folds, not just its rule checks. Collapsed, it is
+              one line carrying the three things worth scanning -- which phase,
+              how it came out, and the one-sentence reason -- so a cleared step
+              costs a line instead of a block. Expanding adds the rule checks
+              underneath; nothing is dropped from the screen.
+            */}
+            <details className="path-step-fold" open={step.startOpen}>
+              <summary className="path-step-toggle">
+                <span className="path-step-head">
+                  <h4 className="path-step-title">{step.label}</h4>
+                  <span className={`path-step-badge path-step-badge--${step.role}`}>
+                    {step.role === 'stopped' && 'Stopped here'}
+                    {step.role === 'blocked' && 'Needs information'}
+                    {step.role === 'cleared' && 'Cleared'}
+                    {step.role === 'skipped' && 'Does not apply'}
                   </span>
-                  <div className="path-condition-copy">
-                    <p className="condition-description">{condition.description}</p>
-                    {condition.detail && (
-                      <p className="condition-detail">{condition.detail}</p>
-                    )}
-                    {condition.citation && (
-                      <span className="reason-citation">{condition.citation}</span>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            {index < steps.length - 1 && (
-              <p className="path-arrow" aria-hidden="true">
-                ↓ {PHASE_ARROW[step.phase] || 'Continue'}
-              </p>
-            )}
+                </span>
+                <span className="path-step-summary">{step.summary}</span>
+              </summary>
+              <ul className="path-condition-list">
+                {step.conditions.map((condition) => (
+                  <li
+                    key={`${condition.phase}-${condition.code}`}
+                    className={`path-condition path-condition--${condition.status}${
+                      condition.status === 'failed' || condition.status === 'unknown'
+                        ? ' path-condition--decisive'
+                        : ''
+                    }`}
+                  >
+                    <span
+                      className={`condition-status condition-status--${condition.status}`}
+                    >
+                      {STATUS_LABEL[condition.status] || condition.status}
+                    </span>
+                    <div className="path-condition-copy">
+                      {/*
+                        Citation first: a reviewer scanning a rule wants the
+                        section of the revised code before the prose, and the
+                        engine's longer detail line last.
+                      */}
+                      {condition.citation && (
+                        <span className="reason-citation">{condition.citation}</span>
+                      )}
+                      <p className="condition-description">{condition.description}</p>
+                      {condition.detail && (
+                        <p className="condition-detail">{condition.detail}</p>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
         </li>
       ))}
@@ -216,7 +236,7 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
         </div>
         <div className="path-step-body">
           <div className="path-step-head">
-            <h4 className="path-step-title">Final determination</h4>
+            <h4 className="path-step-title">Automatic determination</h4>
             <span
               className={`verdict verdict--${String(result.outcome || '').replace(/_/g, '-')}`}
             >
@@ -237,6 +257,246 @@ function DecisionPath({ conditions, result, outcomeLabelText }) {
   )
 }
 
+function OverridePanel({
+  entry,
+  remedyKey,
+  result,
+  scenarioKey,
+  allowOverride,
+  overriddenBy,
+  onSaved,
+  onDirtyChange,
+}) {
+  const override = result.override
+  const author = (overriddenBy || '').trim()
+  const [editing, setEditing] = useState(false)
+  const [outcome, setOutcome] = useState(
+    override?.overridden_outcome || result.outcome || 'needs_review',
+  )
+  const [reason, setReason] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState(null)
+  const [notice, setNotice] = useState(null)
+
+  useEffect(() => {
+    setEditing(false)
+    setReason('')
+    setError(null)
+    setNotice(null)
+    setOutcome(override?.overridden_outcome || result.outcome || 'needs_review')
+  }, [entry?.charge_id, remedyKey, scenarioKey, override?.id, result.outcome, override?.overridden_outcome])
+
+  useEffect(() => {
+    onDirtyChange?.(editing)
+    return () => onDirtyChange?.(false)
+  }, [editing, onDirtyChange])
+
+  if (!allowOverride && !override) return null
+
+  async function handleSave() {
+    const cleaned = reason.trim()
+    if (cleaned.length < 3) {
+      setError('Enter a short explanation (at least 3 characters) for the override.')
+      return
+    }
+    if (!author) {
+      setError(NO_AUTHOR_MESSAGE)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const payload = await saveEligibilityOverride({
+        chargeId: entry.charge_id,
+        remedy: remedyKey,
+        scenario: scenarioKey,
+        overriddenOutcome: outcome,
+        reason: cleaned,
+        overriddenBy: author,
+      })
+      setNotice('Override saved.')
+      setEditing(false)
+      setReason('')
+      onSaved?.(payload)
+    } catch (err) {
+      setError(err.message || 'Could not save the override.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleClear() {
+    if (
+      !window.confirm(
+        'Remove this manual override and return to the automatic engine result?',
+      )
+    ) {
+      return
+    }
+    if (!author) {
+      setError(NO_AUTHOR_MESSAGE)
+      return
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      const payload = await clearEligibilityOverride({
+        chargeId: entry.charge_id,
+        remedy: remedyKey,
+        scenario: scenarioKey,
+        reason: 'Override removed; return to automatic result.',
+        overriddenBy: author,
+      })
+      setNotice('Override removed. Showing the automatic result again.')
+      setEditing(false)
+      setReason('')
+      onSaved?.(payload)
+    } catch (err) {
+      setError(err.message || 'Could not remove the override.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className="decision-section" aria-labelledby="decision-override-heading">
+      <h3 id="decision-override-heading" className="decision-section-title">
+        Lawyer override
+      </h3>
+      <p className="hint">
+        This changes the recorded outcome for this charge and remedy only. It
+        does not edit the statutory rules or the automatic decision path above.
+      </p>
+
+      {override ? (
+        <div className="override-current">
+          <p className="override-badge-row">
+            <span className="override-badge">Manually overridden</span>
+            <span
+              className={`verdict verdict--${String(override.overridden_outcome || '').replace(/_/g, '-')}`}
+            >
+              {outcomeLabel(override.overridden_outcome, null)}
+            </span>
+          </p>
+          <p className="override-meta">
+            Automatic result at override:{' '}
+            <strong>
+              {outcomeLabel(override.engine_outcome_at_override, null)}
+            </strong>
+          </p>
+          <p className="override-meta">
+            By {override.overridden_by} · {override.overridden_at}
+          </p>
+          <p className="override-reason">{override.reason}</p>
+          {override.stale && (
+            <p className="banner banner--warning" role="alert">
+              {override.stale_reason ||
+                'Underlying case information changed since this override. Review before relying on it.'}
+            </p>
+          )}
+        </div>
+      ) : (
+        <p className="hint">No manual override is saved for this remedy.</p>
+      )}
+
+      {notice && (
+        <p className="banner banner--success" role="status">
+          {notice}
+        </p>
+      )}
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {allowOverride && !author && (
+        <p className="hint">{NO_AUTHOR_MESSAGE}</p>
+      )}
+
+      {allowOverride && !editing && (
+        <div className="override-actions">
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy || !author}
+            onClick={() => setEditing(true)}
+          >
+            {override ? 'Change override' : 'Override automatic result'}
+          </button>
+          {override && (
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busy || !author}
+              onClick={handleClear}
+            >
+              Remove override
+            </button>
+          )}
+        </div>
+      )}
+
+      {allowOverride && editing && (
+        <div className="override-form">
+          <label className="field-label" htmlFor="override-outcome">
+            Manual outcome
+          </label>
+          <select
+            id="override-outcome"
+            className="text-input"
+            value={outcome}
+            disabled={busy}
+            onChange={(e) => setOutcome(e.target.value)}
+          >
+            {OVERRIDE_OUTCOMES.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
+
+          <label className="field-label" htmlFor="override-reason">
+            Explanation
+          </label>
+          <textarea
+            id="override-reason"
+            className="text-input override-reason-input"
+            rows={3}
+            value={reason}
+            disabled={busy}
+            placeholder="Why is the automatic result being overridden?"
+            onChange={(e) => setReason(e.target.value)}
+          />
+
+          <div className="override-actions">
+            <button
+              type="button"
+              className="button-secondary"
+              disabled={busy}
+              onClick={() => {
+                setEditing(false)
+                setReason('')
+                setError(null)
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="button-primary"
+              disabled={busy || reason.trim().length < 3}
+              onClick={handleSave}
+            >
+              Save override
+            </button>
+          </div>
+        </div>
+      )}
+    </section>
+  )
+}
+
 /**
  * Decision-logic transparency dialog.
  *
@@ -250,19 +510,46 @@ export default function DecisionLogicModal({
   remedyKey,
   result,
   scenarioTitle = null,
+  scenarioKey = 'default',
+  allowOverride = false,
+  overriddenBy = '',
+  onOverrideSaved = null,
 }) {
+  const [overrideDirty, setOverrideDirty] = useState(false)
+
+  const requestClose = useCallback(() => {
+    if (
+      overrideDirty &&
+      !window.confirm('Discard unsaved override changes and close?')
+    ) {
+      return
+    }
+    onClose()
+  }, [onClose, overrideDirty])
+
   useEffect(() => {
     if (!open) return undefined
     function onKey(e) {
-      if (e.key === 'Escape') onClose()
+      if (e.key === 'Escape') requestClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [open, onClose])
+  }, [open, requestClose])
 
   if (!open || !entry || !result) return null
 
   const conditions = Array.isArray(result.conditions) ? result.conditions : []
+  // The overview an attorney asked for: everything the engine did not clear,
+  // in evaluation order, without walking the whole path. 'unknown' is included
+  // deliberately — a rule nobody could evaluate is not a rule that passed.
+  const stepCount = groupByPhase(conditions).length
+  const unresolved = PHASE_ORDER.flatMap((phase) =>
+    conditions.filter(
+      (c) =>
+        (PHASE_ORDER.includes(c.phase) ? c.phase : 'exclusion') === phase &&
+        (c.status === 'failed' || c.status === 'unknown'),
+    ),
+  )
   const factsUsed = Array.isArray(entry.facts_used) ? entry.facts_used : []
   const missingFacts = Array.isArray(entry.missing_facts) ? entry.missing_facts : []
   const decisiveReasons = (result.reasons || []).filter((r) => r.decisive !== false)
@@ -271,11 +558,13 @@ export default function DecisionLogicModal({
     result.waiting_period_citation ||
     result.reasons?.[0]?.citation ||
     null
-  const label = outcomeLabel(result.outcome, result.earliest_date)
+  const automaticLabel = outcomeLabel(result.outcome, result.earliest_date)
+  const override = result.override
+  const effectiveOutcome = result.effective_outcome || result.outcome
   const titleId = 'decision-logic-title'
 
   return (
-    <div className="modal-backdrop" role="presentation" onClick={onClose}>
+    <div className="modal-backdrop" role="presentation" onClick={requestClose}>
       <div
         className="modal-card modal-card--decision"
         role="dialog"
@@ -291,7 +580,7 @@ export default function DecisionLogicModal({
             type="button"
             className="icon-close"
             aria-label="Close decision logic"
-            onClick={onClose}
+            onClick={requestClose}
           >
             ×
           </button>
@@ -309,10 +598,24 @@ export default function DecisionLogicModal({
         </p>
 
         <div className="decision-outcome-row">
-          <span className={`verdict verdict--${String(result.outcome || '').replace(/_/g, '-')}`}>
-            {label}
+          <span className="decision-source-label">
+            {override ? 'Current (manual)' : 'Automatic'}
           </span>
-          {result.earliest_date && (
+          <span
+            className={`verdict verdict--${String(effectiveOutcome || '').replace(/_/g, '-')}`}
+          >
+            {outcomeLabel(
+              effectiveOutcome,
+              override ? null : result.earliest_date,
+            )}
+          </span>
+          {override && (
+            <span className="decision-source-label">
+              Automatic was:{' '}
+              <strong>{automaticLabel}</strong>
+            </span>
+          )}
+          {!override && result.earliest_date && (
             <span className="decision-earliest">
               Earliest date: <strong>{result.earliest_date}</strong>
             </span>
@@ -330,42 +633,114 @@ export default function DecisionLogicModal({
           </p>
         )}
 
-        <section className="decision-section" aria-labelledby="decision-path-heading">
-          <h3 id="decision-path-heading" className="decision-section-title">
-            Decision path
-          </h3>
-          <p className="hint path-intro">
-            Steps follow the order the eligibility engine actually ran. A
-            &ldquo;Stopped here&rdquo; step is what settled the determination;
-            later engine phases are omitted when an earlier bar already decides
-            the remedy.
-          </p>
-          <DecisionPath
-            conditions={conditions}
-            result={result}
-            outcomeLabelText={label}
-          />
-        </section>
-
-        <section className="decision-section" aria-labelledby="decision-facts-heading">
-          <h3 id="decision-facts-heading" className="decision-section-title">
-            Facts used
-          </h3>
-          {factsUsed.length === 0 ? (
-            <p className="hint">No fact snapshot was included with this evaluation.</p>
-          ) : (
-            <ul className="facts-used-list">
-              {factsUsed.map((fact) => (
-                <li key={fact.label} className="fact-used">
-                  <span className="fact-used-label">{fact.label}</span>
-                  <span className="fact-used-value">{fact.value}</span>
-                  {fact.citation && (
-                    <span className="reason-citation">{fact.citation}</span>
-                  )}
+        {unresolved.length > 0 && (
+          <section
+            className="decision-section"
+            aria-labelledby="decision-unresolved-heading"
+          >
+            <h3
+              id="decision-unresolved-heading"
+              className="decision-section-title"
+            >
+              Did not pass ({unresolved.length})
+            </h3>
+            <p className="hint path-intro">
+              Every check the engine did not clear, in the order it ran them.
+              Each one is shown in context further down.
+            </p>
+            <ul className="unresolved-list">
+              {unresolved.map((condition) => (
+                <li
+                  key={`unresolved-${condition.phase}-${condition.code}`}
+                  className={`path-condition path-condition--${condition.status} path-condition--decisive`}
+                >
+                  <span
+                    className={`condition-status condition-status--${condition.status}`}
+                  >
+                    {STATUS_LABEL[condition.status] || condition.status}
+                  </span>
+                  <div className="path-condition-copy">
+                    {condition.citation && (
+                      <span className="reason-citation">{condition.citation}</span>
+                    )}
+                    <p className="condition-description">{condition.description}</p>
+                    <p className="condition-phase-tag">
+                      {PHASE_LABEL[condition.phase] || condition.phase}
+                    </p>
+                  </div>
                 </li>
               ))}
             </ul>
-          )}
+          </section>
+        )}
+
+        {/*
+          The full path is the audit trail, not the headline. It opens by
+          default only when something did not pass, which is the case a
+          reviewer is actually checking; otherwise the verdict and the summary
+          above already answer the question and this stays out of the way.
+        */}
+        <section className="decision-section" aria-labelledby="decision-path-heading">
+          <details className="decision-fold" open={unresolved.length > 0}>
+            <summary className="decision-fold-toggle">
+              <h3 id="decision-path-heading" className="decision-section-title">
+                Decision path
+              </h3>
+              <span className="decision-fold-count">
+                {stepCount === 1 ? '1 step' : `${stepCount} steps`}
+              </span>
+            </summary>
+            <p className="hint path-intro">
+              Steps follow the order the engine ran them. A &ldquo;Stopped
+              here&rdquo; step settled the determination; later phases are
+              omitted once an earlier bar decides the remedy.
+            </p>
+            <DecisionPath
+              conditions={conditions}
+              result={result}
+              outcomeLabelText={automaticLabel}
+            />
+          </details>
+        </section>
+
+        <OverridePanel
+          entry={entry}
+          remedyKey={remedyKey}
+          result={result}
+          scenarioKey={scenarioKey}
+          allowOverride={allowOverride}
+          overriddenBy={overriddenBy}
+          onSaved={onOverrideSaved}
+          onDirtyChange={setOverrideDirty}
+        />
+
+        {/* The input snapshot: needed to audit a determination, not to read one. */}
+        <section className="decision-section" aria-labelledby="decision-facts-heading">
+          <details className="decision-fold">
+            <summary className="decision-fold-toggle">
+              <h3 id="decision-facts-heading" className="decision-section-title">
+                Facts used
+              </h3>
+              <span className="decision-fold-count">
+                {factsUsed.length === 1 ? '1 fact' : `${factsUsed.length} facts`}
+              </span>
+            </summary>
+            {factsUsed.length === 0 ? (
+              <p className="hint">No fact snapshot was included with this evaluation.</p>
+            ) : (
+              <ul className="facts-used-list">
+                {factsUsed.map((fact) => (
+                  <li key={fact.label} className="fact-used">
+                    <span className="fact-used-label">{fact.label}</span>
+                    <span className="fact-used-value">{fact.value}</span>
+                    {fact.citation && (
+                      <span className="reason-citation">{fact.citation}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </details>
         </section>
 
         {missingFacts.length > 0 && (
