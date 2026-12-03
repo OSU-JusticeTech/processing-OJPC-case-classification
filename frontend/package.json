@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "vite",
     "dev:processing-api": "node ../processing/scripts/run-processing-api.js",
-    "dev:submission-api": "node -e \"const { spawn } = require('child_process'); const cmd = process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'; const args = ['spring-boot:run', '-Dspring-boot.run.profiles=dev']; const child = spawn(cmd, args, { cwd: '../submission-api', stdio: 'inherit', shell: process.platform === 'win32' }); child.on('exit', code => process.exit(code ?? 0));\"",
+    "dev:submission-api": "node -e \"const { spawn } = require('child_process'); const cmd = process.platform === 'win32' ? 'mvnw.cmd' : './mvnw'; const args = ['spring-boot:run', '-Dspring-boot.run.profiles=dev']; const child = spawn(cmd, args, { cwd: '../submission', stdio: 'inherit', shell: process.platform === 'win32' }); child.on('exit', code => process.exit(code ?? 0));\"",
     "dev:all": "concurrently -k -n processing,submission,web -c blue,magenta,green \"npm:dev:processing-api\" \"npm:dev:submission-api\" \"npm:dev\"",
     "dev:processing": "concurrently -k -n api,web -c blue,green \"npm:dev:processing-api\" \"npm:dev\"",
     "dev:submission": "concurrently -k -n api,web -c magenta,green \"npm:dev:submission-api\" \"npm:dev\"",

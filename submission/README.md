@@ -11,14 +11,14 @@ Requires Java 25 and Node.js (plus Python 3.11+ for the Processing API that `dev
 **Quick start: everything in one terminal** (from `frontend/`):
 
 ```bash
-cp ../submission-api/.env.example ../submission-api/.env           # first time only
+cp ../submission/.env.example ../submission/.env           # first time only
 npm install                                           # first time only
 npm run dev:all
 ```
 
 This starts the Processing API (`processing`, blue), this backend (`submission`, magenta), and the frontend (`web`, green) together; Ctrl+C stops all three. `npm run dev:submission` starts just this backend and the frontend. To run them separately instead:
 
-**Backend** (from `submission-api/`):
+**Backend** (from `submission/`):
 
 ```bash
 cp .env.example .env                                  # first time only; edit values if needed
@@ -213,7 +213,7 @@ fields**, including `fill_3`, `Text3`, `undefined`, checkbox export values, date
 pairings, and misplaced Common Pleas attorney/signature widgets. Those misplaced
 widgets are left untouched by the demo.
 
-Run backend checks from `submission-api/` with Java 25:
+Run backend checks from `submission/` with Java 25:
 
 ```bash
 ./mvnw test
@@ -244,4 +244,4 @@ winget install EclipseAdoptium.Temurin.25.JDK
 
 ## Configuration
 
-The `dev` profile (`src/main/resources/application-dev.properties`) reads settings from environment variables, falling back to a `.env` file in `submission-api/`. Every setting is listed in [`.env.example`](.env.example). `.env` is gitignored — never commit it or put real secrets/client data in it.
+The `dev` profile (`src/main/resources/application-dev.properties`) reads settings from environment variables, falling back to a `.env` file in `submission/`. Every setting is listed in [`.env.example`](.env.example). `.env` is gitignored — never commit it or put real secrets/client data in it.

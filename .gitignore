@@ -36,6 +36,7 @@ scratch/
 !docs/submission/**/*.csv
 !docs/submission/**/*.xlsx
 !docs/submission/**/*.pdf
+!submission/src/main/resources/pdf-templates/*.pdf
 
 # Local databases
 *.db

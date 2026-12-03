@@ -69,7 +69,7 @@ jobs:
                   '*.doc' '*.docx' '*.pdf' \
                   '*.db' '*.sqlite' '*.sqlite3' \
                 | grep -vE '^processing/tests/golden/' \
-                | grep -vE '^submission-api/src/main/resources/pdf-templates/' \
+                | grep -vE '^submission/src/main/resources/pdf-templates/' \
                 | grep -vE '^docs/submission/(templates|diagrams|mockups)/' \
                 | grep -vxF 'docs/submission/samples/CHS sample.xlsx' \
                 | grep -vxF 'docs/submission/samples/example CHS.xlsx' \
@@ -299,7 +299,7 @@ jobs:
     timeout-minutes: 25
     defaults:
       run:
-        working-directory: submission-api
+        working-directory: submission
 
     steps:
       - name: Check out code
@@ -311,7 +311,7 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-          cache-dependency-path: submission-api/pom.xml
+          cache-dependency-path: submission/pom.xml
 
       - name: Run JUnit tests
         run: ./mvnw --batch-mode --no-transfer-progress test

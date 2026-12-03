@@ -40,11 +40,11 @@
   pip install -r processing/requirements.txt   # Windows: py -3 -m pip install -r processing\requirements.txt
   cd frontend
   npm install
-  cp ../submission-api/.env.example ../submission-api/.env   # first time only (Windows: copy)
+  cp ../submission/.env.example ../submission/.env   # first time only (Windows: copy)
   npm run dev:all                              # starts Processing API + Submission API + UI
   ```
 
-  Open http://localhost:5173, click **Sign In** (no email/password needed), then **Case Search** to get started or **Application** if you already have a CHS spreadsheet.
+  Open http://localhost:5173, enter any email and password (nothing is checked), click **Sign In**, accept the disclaimer, then **Case Search** to get started or **Application** if you already have a CHS spreadsheet.
 
   Script variants (run from `frontend/`):
 
@@ -58,16 +58,16 @@
 
   Run the pieces separately (see root `README.md`):
   - Processing API: from repo root, `PYTHONPATH=processing/src python3 -m uvicorn api.server:app --app-dir processing/src --reload --port 8000`
-  - Submission API: from `submission-api/`, `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`
+  - Submission API: from `submission/`, `./mvnw spring-boot:run -Dspring-boot.run.profiles=dev`
 
   Run tests:
   - Python: `PYTHONPATH=processing/src python3 -m pytest processing/tests -q`
   - Frontend: `cd frontend && npm run test:run && npm run build`
-  - Java: `cd submission-api && ./mvnw test`
+  - Java: `cd submission && ./mvnw test`
 
 - **API Keys / Accounts:** No third-party API keys are needed. The only environment variables are:
-  - `submission-api/.env` (copy from `submission-api/.env.example`): `SERVER_PORT=8080`, `MAX_UPLOAD_SIZE=10MB`
-  - Optional, Processing API: `OJPC_DB_PATH` (default `data/ojpc.sqlite`), `OJPC_REQUIRE_PUBLISHED_RULESET=1` (refuses to give eligibility answers until a ruleset is `published`)
+  - `submission/.env` (copy from `submission/.env.example`): `SERVER_PORT=8080`, `MAX_UPLOAD_SIZE=10MB`
+  - Optional, Processing API: `OJPC_DB_PATH` (default `processing/data/ojpc.sqlite`), `OJPC_REQUIRE_PUBLISHED_RULESET=1` (refuses to give eligibility answers until a ruleset is `published`)
   - Leave `VITE_API_URL` unset so the browser uses the Vite proxy.
   - Any real client files (SQLite DB, blue sheets, CHS spreadsheets) live in `data/` (gitignored, never committed). OJPC typically stores client files in their SharePoint behind a login, with a VPN required offsite.
   - There are no logins or accounts in the app itself yet (auth is bypassed) - More details in the Microsoft Authentication section.
@@ -77,10 +77,10 @@
 Current layout, for reference:
 
 - `frontend/` - React UI for both workflows
-- `submission-api/` - Submission Spring Boot API (CHS upload parsing, PDF filling)
+- `submission/` - Submission Spring Boot API (CHS upload parsing, PDF filling)
 - `processing/` - Self-contained Processing Python service: `src/` (FastAPI app, SQLite DB, scraper, eligibility engine, Catala spec), `tests/` and `tests/golden/` (test suite and eligibility regression cases, synthetic only), `scripts/` (API launcher, demo seeds), `requirements.txt`
 - `docs/processing/` - Processing docs (eligibility validation, changing the law)
-- `docs/submission/` - Submission requirements, PDF field inventory, blank CHS templates, samples, mockups and diagrams. The blank court PDFs are not here: they are build inputs and live in `submission-api/src/main/resources/pdf-templates/`.
+- `docs/submission/` - Submission requirements, PDF field inventory, blank CHS templates, samples, mockups and diagrams. The blank court PDFs are not here: they are build inputs and live in `submission/src/main/resources/pdf-templates/`.
 - `data/` - Local-only confidential files (gitignored)
 - `.github/workflows/ci.yml` - CI on pull requests: `no-client-data`, `unit-tests`, `golden-suite`, `catala-spec`, `backend-tests`, `frontend-tests`
 - Database / Hosting: SQLite file only, local use. No cloud hosting or deployment exists yet.
@@ -97,12 +97,11 @@ Current layout, for reference:
 
 ### Not completed or deferred
 
-- **Authentication and authorization:** On `main`, login is a stub; no email or password is needed. Microsoft sign-in is built on a separate branch that still needs live testing before it can be merged. See [Microsoft authentication (feature/microsoft-authentication branch)](#microsoft-authentication-featuremicrosoft-authentication-branch) below.
+- **Authentication and authorization:** On `main`, login is a stub; any email and password are accepted, but both must be filled in. Microsoft sign-in is built on a separate branch that still needs live testing before it can be merged. See [Microsoft authentication (feature/microsoft-authentication branch)](#microsoft-authentication-featuremicrosoft-authentication-branch) below.
 - **Sign-out data clearing:** On `main`, sign-out does not clear the tab's application workflows, so the next person to use that tab can see the previous user's applications. The authentication branch fixes this.
-- **Deployment:** Website deployment was deferred to a separate plan that is being prepared. No production host has been selected and no deployment exists. TODO: link the plan here when it is available.
+- **Deployment:** Website deployment was deferred. No production host has been selected and no deployment exists. Hosting options and costs are compared in the [Deployment and Hosting Cost Analysis](https://buckeyemailosu-my.sharepoint.com/:w:/r/personal/mamais_5_osu_edu/Documents/OJPC-case-classification/Transition%20Folder/Joint/OJPC_Cost_Analysis.docx?d=w0dd6b4198344497ab6eab6bea468677d&csf=1&web=1&e=8PH8sO) doc.
 - **Legal approval:** The ruleset remains `in_review`, without recorded attorney approval. Outputs are provisional until the open questions and rules are reviewed.
 - **Municipal questionnaire:** The Municipal form workflow has no probation questionnaire because the required questionnaire template/specification is not available.
-- **Operational work:** The agreed repository reorganization and adding Python tests to CI have not been completed.
 
 ### Microsoft authentication (feature/microsoft-authentication branch)
 
@@ -170,23 +169,19 @@ Each item in the table has one category, and full details are on each team's Tre
 | feature / improvement | Address Autocomplete API: autocomplete and validate addresses on Client Information. | [Backlog Trello Card](https://trello.com/c/usZOy1er) |
 | feature / improvement | Link Case Search to Applications: start an application directly from a Case Search result. | [Backlog Trello Card](https://trello.com/c/ML0u1Lsu) |
 
-### Handoff review
-
-Team review and submission on Carmen are still pending and must be recorded outside this repository.
-
 ### Related handoff documents
 
 - [Project README and local setup](README.md)
 - [Frontend README](frontend/README.md)
-- [Backend README](submission-api/README.md)
-- Deployment plan: being prepared; link pending
+- [Backend README](submission/README.md)
+- [Deployment and Hosting Cost Analysis](https://buckeyemailosu-my.sharepoint.com/:w:/r/personal/mamais_5_osu_edu/Documents/OJPC-case-classification/Transition%20Folder/Joint/OJPC_Cost_Analysis.docx?d=w0dd6b4198344497ab6eab6bea468677d&csf=1&web=1&e=8PH8sO)
 - [PDF field inventory](docs/submission/PDF_FIELDS.md)
 - [Submission requirements](docs/submission/REQUIREMENTS.md)
 - [Eligibility validation](docs/processing/eligibility-validation.md)
 - [Changing the law](docs/processing/changing-the-law.md)
 - [Integrated Submission source](docs/submission/SOURCE.md)
 
-## 6. Heads Up / Gotchas
+## 5. Heads Up / Gotchas
 
 - **Java 25 is required** for the Submission API. An older JDK gives `class file has wrong version` or `JAVA_HOME not found`. Check with `./mvnw -v`. On macOS/Linux you may need `chmod +x mvnw`.
 - **Upload Spreadsheet fails with a 502** if the Spring Boot API isn't running. `/api/upload` is served by Java, not Python. Use `npm run dev:all`.
