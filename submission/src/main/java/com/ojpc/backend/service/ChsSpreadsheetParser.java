@@ -18,6 +18,7 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -25,6 +26,31 @@ public class ChsSpreadsheetParser {
 
     private static final String COURT = "court";
     private static final String CASE_NUMBER = "case number";
+
+    // Header labels on the CHS summary rows. Two layouts have to be read. The
+    // blank template and the hand-filled sheets write "Client name:" with the
+    // value in the next column; the Processing export writes "Name" with the
+    // value two columns over. Matching both spellings, and scanning rightward
+    // for the value, is what lets one parser read both.
+    private static final Set<String> CLIENT_NAME_LABELS =
+            Set.of("name", "client name", "client");
+    private static final Set<String> CLIENT_DOB_LABELS =
+            Set.of("dob", "client dob", "date of birth");
+    private static final Set<String> ALIAS_LABELS =
+            Set.of("alias", "aliases", "client aliases");
+
+    // Every label that can appear on a summary row. The rightward scan stops
+    // at one of these, so an empty field reads as absent instead of swallowing
+    // the next label's text: on the blank template "Client name:" is followed
+    // by empty cells and then "Client DOB:", and without this the name would
+    // come back as the string "Client DOB:".
+    private static final Set<String> SUMMARY_LABELS = Set.of(
+            "name", "client name", "client",
+            "dob", "client dob", "date of birth",
+            "alias", "aliases", "client aliases",
+            "notes", "assessment",
+            "compiled by", "compiler name", "signed by",
+            "date", "conviction history spreadsheet");
     private final DataFormatter formatter = new DataFormatter(Locale.US);
 
     public UploadResponse parse(InputStream input) throws IOException {
@@ -189,17 +215,14 @@ public class ChsSpreadsheetParser {
                 if (text == null) {
                     continue;
                 }
-                String label = text.toLowerCase(Locale.ROOT).replace(":", "").trim();
-                if (!label.equals("client name") && !label.equals("client dob") && !label.equals("aliases")) {
-                    continue;
-                }
-                String value = cellText(row.getCell(cell.getColumnIndex() + 1));
-                if ("client name".equals(label)) {
-                    name = value;
-                } else if ("client dob".equals(label)) {
-                    dob = cellDate(row.getCell(cell.getColumnIndex() + 1));
-                } else {
-                    aliasesText = value;
+                String label = normalizeLabel(text);
+                int column = cell.getColumnIndex();
+                if (name == null && CLIENT_NAME_LABELS.contains(label)) {
+                    name = cellText(valueCellRightOf(row, column));
+                } else if (dob == null && CLIENT_DOB_LABELS.contains(label)) {
+                    dob = cellDate(valueCellRightOf(row, column));
+                } else if (aliasesText == null && ALIAS_LABELS.contains(label)) {
+                    aliasesText = cellText(valueCellRightOf(row, column));
                 }
             }
         }
@@ -210,6 +233,36 @@ public class ChsSpreadsheetParser {
                     .filter(value -> !value.isEmpty())
                     .toList();
         return new UploadResponse.Client(name, dob, aliases);
+    }
+
+    /**
+     * The value for a summary-row label: the first non-empty cell to its
+     * right, stopping at the next label.
+     *
+     * Not simply the adjacent cell. The Processing export leaves a spacer
+     * column between "Name" and the name itself, so reading column + 1
+     * returned blank and the client arrived with no identity at all, which is
+     * most of what the court forms need.
+     */
+    private Cell valueCellRightOf(Row row, int labelColumn) {
+        int lastColumn = row.getLastCellNum();
+        for (int column = labelColumn + 1; column < lastColumn; column++) {
+            Cell candidate = row.getCell(column);
+            String text = cellText(candidate);
+            if (text == null) {
+                continue;
+            }
+            return SUMMARY_LABELS.contains(normalizeLabel(text)) ? null : candidate;
+        }
+        return null;
+    }
+
+    private String normalizeLabel(String text) {
+        return text.toLowerCase(Locale.ROOT)
+                .replace(":", "")
+                .replace("?", "")
+                .trim()
+                .replaceAll("\\s+", " ");
     }
 
     private ParsedCase appendContinuation(ParsedCase current, ParsedCase continuation) {
@@ -256,17 +309,110 @@ public class ChsSpreadsheetParser {
         return value;
     }
 
+    /**
+     * Whether the sheet states that a remedy is available. Three-valued on
+     * purpose: null means the sheet does not say, which is not the same as no.
+     *
+     * The Processing export writes one cell per charge carrying both remedies,
+     * as "Seal: <verdict> [citations] | Expunge: <verdict> [citations]". This
+     * used to test the whole cell with startsWith("seal"), so every such cell
+     * read as eligible - including "Seal: Statutory bar", which is the engine
+     * saying the charge cannot be sealed at all. A barred charge presented as
+     * eligible is the one error here that could put a doomed application in
+     * front of a court, so each remedy is now read on its own.
+     */
     private Boolean parseEligibility(String value) {
-        if (value == null) {
+        if (value == null || value.isBlank()) {
             return null;
         }
         String normalized = value.toLowerCase(Locale.ROOT).trim();
-        if (normalized.startsWith("yes") || normalized.startsWith("eligible")
-                || normalized.startsWith("seal") || normalized.startsWith("expunge")) {
+
+        List<String> remedies = remedyVerdicts(normalized);
+        if (remedies.isEmpty()) {
+            return verdictOf(normalized);
+        }
+
+        boolean anyAvailable = false;
+        boolean anyUnknown = false;
+        boolean anyBarred = false;
+        for (String remedy : remedies) {
+            Boolean verdict = verdictOf(remedy);
+            if (verdict == null) {
+                anyUnknown = true;
+            } else if (verdict) {
+                anyAvailable = true;
+            } else {
+                anyBarred = true;
+            }
+        }
+        // Sealing and expungement are alternatives, so one available remedy is
+        // enough to call the charge eligible.
+        if (anyAvailable) {
             return true;
         }
-        if (normalized.startsWith("not eligible") || normalized.startsWith("no")) {
-            return false;
+        // Only answer "no" when every remedy was evaluated and every one is
+        // barred. A remedy the sheet does not state leaves the answer unknown.
+        if (anyUnknown || !anyBarred) {
+            return null;
+        }
+        return false;
+    }
+
+    /** The verdict text for each remedy named in a combined eligibility cell. */
+    private List<String> remedyVerdicts(String normalized) {
+        List<String> verdicts = new ArrayList<>();
+        for (String part : normalized.split("\\|")) {
+            String segment = part.trim();
+            int colon = segment.indexOf(':');
+            if (colon <= 0) {
+                continue;
+            }
+            String remedy = segment.substring(0, colon).trim();
+            if (remedy.equals("seal") || remedy.equals("expunge")) {
+                verdicts.add(segment.substring(colon + 1).trim());
+            }
+        }
+        return verdicts;
+    }
+
+    /**
+     * One verdict phrase to a three-valued answer.
+     *
+     * Order matters. The engine's "No statutory bar" means eligible and begins
+     * with "no", so it has to be recognized before a bare "no" is read as
+     * ineligible. The later clauses carry the hand-filled sheets, where a
+     * reviewer writes "Yes, expunge" or "No, traffic case" by hand.
+     */
+    private Boolean verdictOf(String text) {
+        if (text.contains("no statutory bar")) {
+            return Boolean.TRUE;
+        }
+        // A pending waiting period rather than a permanent bar, but the answer
+        // today is still no.
+        if (text.contains("not yet eligible")) {
+            return Boolean.FALSE;
+        }
+        if (text.contains("statutory bar")) {
+            return Boolean.FALSE;
+        }
+        if (text.contains("review required")
+                || text.contains("needs review")
+                || text.contains("not evaluated")) {
+            return null;
+        }
+        if (text.startsWith("not eligible")
+                || text.contains("ineligible")
+                || text.startsWith("cannot")) {
+            return Boolean.FALSE;
+        }
+        if (text.startsWith("yes")) {
+            return Boolean.TRUE;
+        }
+        if (text.startsWith("no")) {
+            return Boolean.FALSE;
+        }
+        if (text.startsWith("eligible")) {
+            return Boolean.TRUE;
         }
         return null;
     }
