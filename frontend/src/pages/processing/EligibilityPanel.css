@@ -13,19 +13,20 @@
    tinted treatment: those appear briefly in response to an action, where the
    fill is doing useful work. */
 .banner--warning {
-  margin: 12px 0 0;
-  padding: 2px 0 2px 12px;
-  border-left: 3px solid var(--color-warning);
+  margin: var(--spacing-04) 0 0;
+  padding: var(--spacing-01) 0 var(--spacing-01) var(--spacing-04);
+  border-left: 3px solid var(--support-warning);
   border-radius: 0;
   background: none;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   font-weight: 400;
-  line-height: 1.5;
-  color: var(--color-text-muted);
+  line-height: 20px;
+  color: var(--text-secondary);
 }
 
 .banner--warning strong {
-  font-weight: 700;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -38,42 +39,43 @@
   margin: 16px 0 0;
 }
 
+/* Carbon counter tile: the figure in display type, the status on the edge. */
 .stat {
   flex: 1 1 140px;
-  padding: 10px 14px;
-  border: 1px solid var(--color-border);
-  border-left-width: 3px;
-  border-radius: 2px;
-  background: var(--color-white);
+  padding: var(--spacing-04) var(--spacing-05);
+  border-left: 3px solid var(--border-subtle);
+  border-radius: 0;
+  background: var(--layer-02);
 }
 
 .stat-value {
   margin: 0;
-  font-size: 22px;
-  font-weight: 700;
-  line-height: 1.1;
+  font-size: 28px;
+  letter-spacing: 0;
+  font-weight: 300;
+  line-height: 36px;
   font-variant-numeric: tabular-nums;
 }
 
 .stat-label {
-  margin: 4px 0 0;
+  margin: var(--spacing-02) 0 0;
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  color: var(--text-secondary);
 }
 
 .stat--ok {
-  border-left-color: var(--color-success);
+  border-left-color: var(--support-success);
 }
 
 .stat--no {
-  border-left-color: var(--color-error);
+  border-left-color: var(--support-error);
 }
 
 .stat--review {
-  border-left-color: var(--color-warning);
+  border-left-color: var(--support-warning);
 }
 
 .summary-note {
@@ -83,10 +85,10 @@
 /* ---- one charge ---- */
 
 .charge-card {
-  margin-top: 16px;
-  padding: 16px;
-  border: 1px solid var(--color-border);
-  border-radius: 2px;
+  margin-top: var(--spacing-06);
+  padding-top: var(--spacing-06);
+  border-top: 1px solid var(--border-subtle);
+  border-radius: 0;
 }
 
 .charge-head {
@@ -98,13 +100,15 @@
 
 .charge-statute {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.16px;
+  font-weight: 600;
 }
 
 .charge-meta {
   margin: 3px 0 0;
   font-size: 12px;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -118,6 +122,7 @@
 .degree-note {
   margin: 6px 0 0;
   font-size: 12px;
+  letter-spacing: 0.32px;
   line-height: 1.45;
   color: var(--color-text-muted);
 }
@@ -132,9 +137,8 @@
 
 .remedy {
   padding: 12px 14px;
-  border: 1px solid var(--color-border);
-  border-radius: 2px;
-  background: var(--color-white);
+  border-radius: 0;
+  background: var(--layer-02);
 }
 
 .remedy-head {
@@ -147,12 +151,14 @@
 .remedy-title {
   margin: 0;
   font-size: 14px;
-  font-weight: 700;
+  letter-spacing: 0.16px;
+  font-weight: 600;
 }
 
 .remedy-date {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
 }
 
@@ -170,24 +176,23 @@
   padding: 1px 0 1px 9px;
   border-left: 3px solid;
   border-radius: 0;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
   white-space: nowrap;
   color: var(--color-text);
 }
 
 .verdict--likely-eligible {
-  border-left-color: var(--color-success);
+  border-left-color: var(--support-success);
 }
 
 .verdict--likely-ineligible {
-  border-left-color: var(--color-error);
+  border-left-color: var(--support-error);
 }
 
 .verdict--needs-review {
-  border-left-color: var(--color-warning);
+  border-left-color: var(--support-warning);
 }
 
 /* ---- cited reasoning ---- */
@@ -205,16 +210,17 @@
 
 .reason-text {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.45;
 }
 
 .reason-citation {
   display: block;
   margin-top: 2px;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.32px;
   color: var(--color-navy);
 }
 
@@ -224,7 +230,8 @@
   margin: 12px 0 0;
   padding: 2px 0 2px 12px;
   border-left: 3px solid var(--color-navy);
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.5;
   color: var(--color-text-muted);
 }
@@ -238,9 +245,8 @@
 .scenario-title {
   margin: 0;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-weight: 600;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -254,11 +260,10 @@
 
 .gaps-title {
   margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-navy);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.16px;
+  color: var(--text-primary);
 }
 
 .gap-list {
@@ -284,12 +289,14 @@
 .gap-prompt {
   margin: 0;
   font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.45;
 }
 
 .gap-detail {
   margin: 3px 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
 }
 
@@ -302,8 +309,9 @@
 .gap-actions input[type='date'] {
   padding: 9px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 0;
   font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text);
 }
 
@@ -318,8 +326,9 @@
 .gap-actions select {
   padding: 9px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 8px;
+  border-radius: 0;
   font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text);
 }
 
@@ -332,8 +341,7 @@
 .gap-note {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -348,14 +356,14 @@
 .remedy-override-note {
   margin: 8px 0 0;
   font-size: 12px;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
 .decision-source-label {
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -364,7 +372,7 @@
   padding: 10px 12px;
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-navy);
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 .override-badge-row {
@@ -378,21 +386,22 @@
 .override-badge {
   padding: 1px 0 1px 9px;
   border-left: 3px solid var(--color-navy);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
 }
 
 .override-meta {
   margin: 0 0 4px;
   font-size: 12px;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
 .override-reason {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.45;
 }
 
@@ -424,13 +433,14 @@
 
 .decision-identity {
   margin: 8px 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
 }
 
 .decision-identity strong {
   color: var(--color-text);
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .decision-outcome-row {
@@ -442,7 +452,8 @@
 }
 
 .decision-earliest {
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
 }
 
@@ -456,12 +467,14 @@
   padding: 2px 0 2px 12px;
   border-left: 3px solid var(--color-navy);
   font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.5;
 }
 
 .decision-rule-ref {
   margin: 12px 0 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
 }
 
@@ -474,10 +487,9 @@
 .decision-section-title {
   margin: 0 0 10px;
   font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-navy);
+  font-weight: 600;
+  letter-spacing: 0.32px;
+  color: var(--text-primary);
 }
 
 .facts-used-list,
@@ -512,7 +524,8 @@
   float: left;
   width: 12px;
   margin-top: 1px;
-  font-size: 10px;
+  font-size: 12px;
+  letter-spacing: 0.32px;
   line-height: 1.6;
   color: var(--color-text-muted);
 }
@@ -540,10 +553,9 @@
 }
 
 .decision-fold-count {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -579,10 +591,9 @@
 
 .condition-phase-tag {
   margin: 4px 0 0;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
@@ -617,7 +628,8 @@
   background: var(--color-white);
   color: var(--color-text-muted);
   font-size: 12px;
-  font-weight: 700;
+  letter-spacing: 0.32px;
+  font-weight: 600;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -669,31 +681,31 @@
 .path-step-title {
   margin: 0;
   font-size: 14px;
-  font-weight: 700;
+  letter-spacing: 0.16px;
+  font-weight: 600;
 }
 
 .path-step-badge {
   padding: 1px 0 1px 9px;
   border-left: 3px solid var(--color-border);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
 .path-step-badge--cleared {
-  border-left-color: var(--color-success);
+  border-left-color: var(--support-success);
   color: var(--color-text);
 }
 
 .path-step-badge--stopped {
-  border-left-color: var(--color-error);
+  border-left-color: var(--support-error);
   color: var(--color-text);
 }
 
 .path-step-badge--blocked {
-  border-left-color: var(--color-warning);
+  border-left-color: var(--support-warning);
   color: var(--color-text);
 }
 
@@ -703,28 +715,28 @@
 
 .path-step-summary {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.45;
 }
 
 .path-step--settling .path-step-body {
   padding: 10px 12px;
-  border: 1px solid var(--color-border);
   border-left-width: 3px;
-  border-radius: 2px;
-  background: var(--color-white);
+  border-radius: 0;
+  background: var(--layer-02);
 }
 
 .path-step--settling.path-step--stopped .path-step-body {
-  border-left-color: var(--color-error);
+  border-left-color: var(--support-error);
 }
 
 .path-step--settling.path-step--blocked .path-step-body {
-  border-left-color: var(--color-warning);
+  border-left-color: var(--support-warning);
 }
 
 .path-step--settling.path-step--cleared .path-step-body {
-  border-left-color: var(--color-success);
+  border-left-color: var(--support-success);
 }
 
 .path-condition {
@@ -756,29 +768,28 @@
   padding: 12px;
   border: 1px solid var(--color-border);
   border-left: 3px solid var(--color-navy);
-  border-radius: 2px;
+  border-radius: 0;
 }
 
 .condition-status {
   padding: 1px 0 1px 9px;
   border-left: 3px solid;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
   align-self: start;
 }
 
 .condition-status--passed {
-  border-left-color: var(--color-success);
+  border-left-color: var(--support-success);
 }
 
 .condition-status--failed {
-  border-left-color: var(--color-error);
+  border-left-color: var(--support-error);
 }
 
 .condition-status--unknown {
-  border-left-color: var(--color-warning);
+  border-left-color: var(--support-warning);
 }
 
 .condition-status--not_applicable {
@@ -788,13 +799,15 @@
 
 .condition-description {
   margin: 0;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   line-height: 1.45;
 }
 
 .condition-detail {
   margin: 4px 0 0;
   font-size: 12px;
+  letter-spacing: 0.32px;
   line-height: 1.45;
   color: var(--color-text-muted);
 }
@@ -813,17 +826,17 @@
 
 .fact-used-label {
   display: block;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
 .fact-used-value {
   display: block;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
 }
 
 @media (max-width: 640px) {

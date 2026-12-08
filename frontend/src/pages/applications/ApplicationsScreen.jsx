@@ -16,6 +16,7 @@ import MunicipalForm, {
 } from './MunicipalForm.jsx'
 import { MissingIcon } from './FieldLabel.jsx'
 import './ApplicationsScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 export const COURTS = [
   { courtForm: 'COMMON_PLEAS', label: 'Hamilton County Common Pleas' },
@@ -146,8 +147,8 @@ export default function ApplicationsScreen() {
   return (
     <>
     <main className="page">
-      <p className="breadcrumb">Dashboard / {client.fullName} / Review &amp; Edit</p>
-      <h1>Review &amp; Edit Applications</h1>
+      <Breadcrumb trail={[client.fullName]} current="Review &amp; edit" />
+      <h1>Review &amp; edit</h1>
 
       <div className="court-tabs" role="tablist" aria-label="Courts">
         {courts.map((court) => (
@@ -193,7 +194,7 @@ export default function ApplicationsScreen() {
       ) : (
         <>
           <section className="card">
-            <h2 className="card-title">Case Information</h2>
+            <h2 className="card-title">Case information</h2>
             <CaseInformation caseInfo={active} />
           </section>
 

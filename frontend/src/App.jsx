@@ -18,6 +18,7 @@ function App() {
       <BrowserRouter>
         <WorkflowProvider>
           <Routes>
+            <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/login" element={<LoginScreen />} />
             <Route path="/processing" element={<ProcessingScreen />} />
             <Route path="/stored" element={<StoredScreen />} />

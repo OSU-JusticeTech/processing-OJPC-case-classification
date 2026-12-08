@@ -8,6 +8,7 @@ import {
   putCachedDocument,
 } from './documentCache.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 const DEGREE_OPTIONS = ['', 'F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM', 'unknown']
 const OUTCOME_OPTIONS = [
@@ -307,7 +308,7 @@ export default function ValidationStep({
           <div className="validate-left">
             <header className="validate-topbar">
               <div>
-                <p className="breadcrumb">Dashboard / Case Search / Validate</p>
+                <Breadcrumb trail={['Case search']} current="Validate" />
                 <h1>Validate case information</h1>
               </div>
               <div className="action-row result-actions validate-top-actions">

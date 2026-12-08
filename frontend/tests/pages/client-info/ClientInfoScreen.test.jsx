@@ -235,7 +235,7 @@ describe('ClientInfoScreen', () => {
     expect(screen.getAllByText('ZIP should be 5 digits or ZIP+4 (45202 or 45202-1234).', { selector: '.field-warning' })).toHaveLength(2)
 
     await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
   })
 
   it('shows non-blocking warnings for invalid birth date, SSN, and phone', async () => {
@@ -255,7 +255,7 @@ describe('ClientInfoScreen', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
 
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
   })
 
   it('allows blank fields after confirming the missing-field list', async () => {
@@ -272,7 +272,7 @@ describe('ClientInfoScreen', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('button', { name: 'Continue anyway' }))
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
   })
 
   it('lists formatting warnings below missing fields in the continue confirmation', async () => {
@@ -304,7 +304,7 @@ describe('ClientInfoScreen', () => {
     await userEvent.type(screen.getByLabelText('Current sources of income'), 'Unemployment benefits')
     await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
     await userEvent.click(screen.getByRole('button', { name: 'Continue anyway' }))
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
   })
 
   it('masks the SSN after editing and toggles the full value', async () => {
@@ -333,7 +333,7 @@ describe('ClientInfoScreen', () => {
     expect(screen.getByText('Enter exactly 9 digits (4 entered).', { selector: '.field-warning' })).toBeInTheDocument()
     expect(screen.getByRole('dialog')).toHaveTextContent('Email address')
     await userEvent.click(screen.getByRole('button', { name: 'Continue anyway' }))
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
   })
 
   it('allows refresh without an unsaved-work warning', () => {
@@ -351,14 +351,14 @@ describe('ClientInfoScreen', () => {
     await userEvent.type(screen.getByLabelText('Phone number'), '513-555-0199')
 
     await userEvent.click(screen.getByRole('button', { name: 'Back' }))
-    expect(await screen.findByRole('heading', { name: 'Start a New Application' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'New application', level: 1 })).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: /next/i }))
-    expect(await screen.findByRole('heading', { name: 'Client Information' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Client information', level: 1 })).toBeInTheDocument()
     expect(screen.getByLabelText('Phone number')).toHaveValue('513-555-0199')
 
     await userEvent.click(screen.getByRole('button', { name: /review and edit/i }))
     await userEvent.click(screen.getByRole('button', { name: 'Continue anyway' }))
-    expect(await screen.findByRole('heading', { name: 'Review & Edit Applications' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Review & edit' })).toBeInTheDocument()
     expect(screen.getByText('Phone', { selector: 'dt' }).nextSibling).toHaveTextContent('513-555-0199')
   })
 })

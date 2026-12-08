@@ -489,7 +489,7 @@ export default function EligibilityPanel({
 
   return (
     <section className="card">
-      <h2 className="card-title">Sealing &amp; Expungement Assessment</h2>
+      <h2 className="card-title">Sealing &amp; expungement assessment</h2>
 
       <p className="banner banner--warning" role="note">
         {payload.advisory}

@@ -1,3 +1,5 @@
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
+
 export default function SearchStep({
   caseNumber,
   setCaseNumber,
@@ -7,8 +9,8 @@ export default function SearchStep({
 }) {
   return (
     <main className="processing-page">
-      <p className="breadcrumb">Dashboard / Case Search</p>
-      <h1>Case Search</h1>
+      <Breadcrumb current="Case search" />
+      <h1>Case search</h1>
       <p className="page-intro">
         Enter a Hamilton County case number. If the case is already stored it
         will be loaded; otherwise it will be retrieved from the Clerk of Courts,

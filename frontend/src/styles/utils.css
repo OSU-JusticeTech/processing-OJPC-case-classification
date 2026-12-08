@@ -1,90 +1,143 @@
-/* Styles shared by more than one page */
+/* Styles shared by more than one page. Carbon productive components. */
 
-.page {
+.page,
+.processing-page,
+.upload-page {
   max-width: 960px;
   margin: 0 auto;
-  padding: 40px 24px;
+  padding: var(--spacing-09) var(--spacing-05) var(--spacing-10);
 }
 
-.breadcrumb {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-text-muted);
+.page h1,
+.processing-page h1,
+.upload-page h1 {
+  margin: 0 0 var(--spacing-07);
+  font-size: 32px;
+  font-weight: 300;
+  line-height: 40px;
+  letter-spacing: 0;
 }
 
-.page h1 {
-  margin: 0 0 24px;
-  font-size: 26px;
-  font-weight: 700;
+/* An intro sentence carries the gap below the title instead. */
+.page h1:has(+ .page-intro),
+.processing-page h1:has(+ .page-intro),
+.upload-page h1:has(+ .page-intro) {
+  margin-bottom: var(--spacing-03);
 }
 
+/*
+ * Carbon tile: a white surface on the gray canvas. The two-surface contrast
+ * does the work a border or a shadow used to do, so there is neither.
+ */
 .card {
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  padding: 24px;
-  margin-bottom: 20px;
+  background: var(--layer-01);
+  border: none;
+  border-radius: 0;
+  padding: var(--spacing-06);
+  margin-bottom: var(--spacing-02);
 }
 
 .card-title {
-  margin: 0 0 16px;
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-navy);
+  margin: 0 0 var(--spacing-05);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-primary);
 }
 
+/* Carbon label-01 */
 .field-label {
   padding: 0;
-  margin: 0 0 6px;
+  margin: 0 0 var(--spacing-02);
   font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--color-text-muted);
+  font-weight: 400;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  text-transform: none;
+  color: var(--text-secondary);
 }
 
 .field-value {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-primary);
 }
 
+/* Carbon helper-text-01 */
 .hint {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: var(--color-text-muted);
+  margin: var(--spacing-03) 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  color: var(--text-helper);
+}
+
+/* Stacked helper lines need air, or they read as one grey block. */
+.hint + .hint {
+  margin-top: var(--spacing-04);
+}
+
+/* A field grid following helper text needs the gap too. */
+.hint + .client-info,
+.hint + .form-grid {
+  margin-top: var(--spacing-05);
+}
+
+/* Page intro: the sentence under an h1 that says what the page is for. */
+.page-intro {
+  margin: 0 0 var(--spacing-07);
+  max-width: 42rem;
+  font-size: 14px;
+  line-height: 20px;
+  letter-spacing: 0.16px;
+  color: var(--text-secondary);
 }
 
 /* Field grid */
 
-.client-info {
+.client-info,
+.form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-  gap: 16px;
+  gap: var(--spacing-06) var(--spacing-05);
 }
 
 /* Buttons */
 
-.button-next {
-  display: flex;
+/*
+ * Carbon buttons are 48px tall rectangles. The label sits left and the icon is
+ * pushed to the trailing edge, which is what makes a Carbon button recognizable.
+ */
+.button-next,
+.button-back {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: var(--color-navy);
-  color: var(--color-white);
-  border: none;
-  border-radius: 8px;
-  font-size: 15px;
-  font-weight: 600;
+  justify-content: space-between;
+  gap: var(--spacing-10);
+  min-width: 180px;
+  min-height: 48px;
+  flex: none;
+  padding: var(--spacing-04) var(--spacing-05);
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  text-align: left;
   cursor: pointer;
+  transition: background 70ms cubic-bezier(0, 0, 0.38, 0.9);
 }
 
-.button-next svg {
-  width: 18px;
-  height: 18px;
+.button-next svg,
+.button-back svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;
@@ -92,13 +145,45 @@
   stroke-linejoin: round;
 }
 
+/* Primary */
+.button-next {
+  background: var(--interactive);
+  color: var(--text-on-color);
+  border: 1px solid transparent;
+}
+
 .button-next:hover:not(:disabled) {
-  background: #363e82; /* brand navy, darkened for hover */
+  background: var(--interactive-hover);
+}
+
+.button-next:active:not(:disabled) {
+  background: var(--interactive-active);
 }
 
 .button-next:disabled {
-  opacity: 0.5;
-  cursor: default;
+  background: var(--layer-selected);
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+/* Tertiary: outlined, fills on hover. The arrow leads, so no spread. */
+.button-back {
+  justify-content: flex-start;
+  gap: var(--spacing-03);
+  min-width: 0;
+  background: transparent;
+  color: var(--interactive);
+  border: 1px solid var(--interactive);
+}
+
+.button-back:hover {
+  background: var(--interactive);
+  color: var(--text-on-color);
+}
+
+.button-back:active {
+  background: var(--interactive-active);
+  color: var(--text-on-color);
 }
 
 /* Back / next row */
@@ -106,33 +191,53 @@
 .page-nav {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--spacing-02);
+  margin-top: var(--spacing-07);
 }
 
-.button-back {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 20px;
-  background: var(--color-white);
-  color: var(--color-navy);
-  border: 1px solid var(--color-navy);
-  border-radius: 8px;
-  font-size: 15px;
+/*
+ * Carbon inline notification: a tinted band with a 3px rule on the leading
+ * edge in the status color. The text stays primary; the rule carries the
+ * status, so the message never becomes a wall of red.
+ */
+
+.banner,
+.dashboard-error,
+.login-error {
+  display: block;
+  margin: var(--spacing-05) 0;
+  padding: var(--spacing-05);
+  border-radius: 0;
+  border-left: 3px solid var(--border-strong);
+  background: var(--layer-02);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-primary);
+}
+
+.banner strong,
+.dashboard-error strong {
   font-weight: 600;
-  cursor: pointer;
 }
 
-.button-back svg {
-  width: 18px;
-  height: 18px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.banner--success {
+  border-left-color: var(--support-success);
+  background: var(--notification-success);
+  color: var(--text-primary);
 }
 
-.button-back:hover {
-  background: var(--color-navy-bg);
+.banner--error,
+.dashboard-error,
+.login-error {
+  border-left-color: var(--support-error);
+  background: var(--notification-error);
+  color: var(--text-primary);
+}
+
+.banner--info {
+  border-left-color: var(--support-info);
+  background: var(--notification-info);
+  color: var(--text-primary);
 }

@@ -1,84 +1,162 @@
+/*
+ * Carbon side navigation: a flush white panel against the canvas, items at a
+ * fixed 32px rhythm, selection marked by a rule on the leading edge.
+ */
+
 .application-layout {
   display: flex;
   align-items: flex-start;
-  gap: 24px;
+  gap: var(--spacing-07);
   max-width: 1200px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--spacing-05);
 }
 
 .application-sidebar {
   position: sticky;
-  top: 24px;
-  flex: 0 0 200px;
+  top: calc(48px + var(--spacing-06));
+  flex: 0 0 224px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 40px;
-  padding: 12px;
-  background: var(--color-white);
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
+  gap: 0;
+  margin-top: var(--spacing-09);
+  padding: var(--spacing-03) 0;
+  background: var(--layer-01);
+  border: none;
+  border-radius: 0;
 }
 
-.application-sidebar a,
-.application-sidebar .is-disabled {
-  padding: 8px 12px;
-  border-radius: 6px;
+/*
+ * Carbon progress indicator, vertical. Each step carries a numbered marker,
+ * steps are joined by a rule, and the current one is the only bold label.
+ */
+.progress-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.progress-step {
+  position: relative;
+}
+
+/* The rule joining one marker to the next. */
+.progress-step:not(:last-child)::before {
+  content: '';
+  position: absolute;
+  left: 26px;
+  top: 30px;
+  bottom: -8px;
+  width: 1px;
+  background: var(--border-subtle);
+}
+
+.progress-step-body {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--spacing-04);
+  padding: var(--spacing-03) var(--spacing-05);
   font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-muted);
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition: background 70ms cubic-bezier(0, 0, 0.38, 0.9);
+}
+
+a.progress-step-body:hover {
+  background: var(--layer-hover);
+  color: var(--text-primary);
   text-decoration: none;
 }
 
-.application-sidebar a.application-sidebar-back {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
+a.progress-step-body:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
-.application-sidebar-back svg {
-  width: 16px;
-  height: 16px;
+.progress-step-marker {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--layer-01);
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0;
+  color: var(--text-secondary);
+}
+
+.progress-step-marker svg {
+  width: 12px;
+  height: 12px;
   fill: none;
   stroke: currentColor;
-  stroke-width: 2;
+  stroke-width: 2.5;
   stroke-linecap: round;
   stroke-linejoin: round;
 }
 
-.application-sidebar-name {
-  margin: 4px 0 4px;
-  padding: 8px 12px 10px;
-  border-top: 1px solid var(--color-border);
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--color-text);
-  overflow-wrap: anywhere;
+/* Complete */
+.progress-step--complete .progress-step-marker {
+  border-color: var(--interactive);
+  background: var(--interactive);
+  color: var(--text-on-color);
 }
 
-.application-sidebar a:hover {
-  color: var(--color-navy);
-  background: var(--color-surface-subtle);
+/* Current: the only step that reads as emphasized. */
+.progress-step--current .progress-step-body {
+  color: var(--text-primary);
+  font-weight: 600;
 }
 
-.application-sidebar a.is-active {
-  color: var(--color-navy);
-  background: var(--color-navy-bg);
+.progress-step--current .progress-step-marker {
+  border: 2px solid var(--interactive);
+  color: var(--interactive);
+  font-weight: 600;
 }
 
-.application-sidebar .is-disabled {
-  opacity: 0.5;
+/* Not yet reachable */
+.progress-step--disabled .progress-step-body {
+  color: var(--text-disabled);
   cursor: not-allowed;
 }
 
+.progress-step--disabled .progress-step-marker {
+  border-color: var(--text-disabled);
+  color: var(--text-disabled);
+}
+
+.application-sidebar-name {
+  margin: 0 0 var(--spacing-03);
+  padding: var(--spacing-04) var(--spacing-05);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.application-sidebar a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
 .application-sidebar-hint {
-  margin: 4px 0 0;
-  padding: 8px 12px 0;
-  border-top: 1px solid var(--color-border);
-  font-size: 13px;
-  color: var(--color-text-muted);
+  margin: var(--spacing-03) 0 0;
+  padding: var(--spacing-04) var(--spacing-05) 0;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  color: var(--text-helper);
 }
 
 .application-content {
@@ -96,7 +174,7 @@
     flex-direction: column;
     align-items: stretch;
     gap: 0;
-    padding: 0 16px;
+    padding: 0 var(--spacing-05);
   }
 
   .application-sidebar-name {
@@ -107,6 +185,7 @@
     position: static;
     flex-direction: row;
     flex-wrap: wrap;
-    margin-top: 16px;
+    margin-top: var(--spacing-05);
   }
+
 }

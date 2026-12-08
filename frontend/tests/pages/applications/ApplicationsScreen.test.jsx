@@ -176,7 +176,7 @@ describe('ApplicationsScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit client information' }))
 
-      expect(screen.getByRole('heading', { name: 'Client Information' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Client information', level: 1 })).toBeInTheDocument()
     })
   })
 
@@ -278,7 +278,7 @@ describe('ApplicationsScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Sign & Download' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: 'Sign & download' })).toBeInTheDocument()
     })
 
     it('numbers the tab of a case with no case number', async () => {

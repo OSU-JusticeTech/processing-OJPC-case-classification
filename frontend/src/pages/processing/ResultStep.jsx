@@ -1,3 +1,5 @@
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
+
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
   return String(value)
@@ -28,7 +30,7 @@ export default function ResultStep({
 
   return (
     <main className="processing-page">
-      <p className="breadcrumb">Dashboard / Case Search / Result</p>
+      <Breadcrumb trail={['Case search']} current="Result" />
       <h1>Clerk search result</h1>
       <p className="page-intro">
         Review the information retrieved for this case before validating it
