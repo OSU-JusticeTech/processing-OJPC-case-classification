@@ -111,6 +111,165 @@ class ChsSpreadsheetParserTests {
         assertEquals("Pending review", result.cases().get(0).eligibility());
     }
 
+    // --- Client header, as the Processing export writes it ---------------
+    //
+    // The export puts the label in column A and the value in column C, with a
+    // spacer column between. Reading only the adjacent cell returned null for
+    // every client field, which is most of what the court forms need.
+
+    @Test
+    void readsClientHeaderFromTheProcessingExportLayout() throws Exception {
+        byte[] workbookBytes;
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("CHS");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("Name");
+            header.createCell(2).setCellValue("Dana Example");
+            header.createCell(4).setCellValue("DOB");
+            header.createCell(6).setCellValue("Compiled by");
+            header.createCell(7).setCellValue("A Reviewer");
+            Row aliases = sheet.createRow(1);
+            aliases.createCell(0).setCellValue("Aliases");
+            aliases.createCell(2).setCellValue("D. Example; Dana E.");
+
+            Row table = sheet.createRow(3);
+            setCells(table, 1, "Court", "Case number", "Charge", "Degree",
+                    "Dismissed? Ignored? Etc.", "Date of decision", "Judge",
+                    "Eligible", "Notes");
+            Row caseRow = sheet.createRow(4);
+            setCells(caseRow, 1, "Common Pleas Criminal", "B 123", "Theft", "M1",
+                    "dismissed", "2024-01-02", "Judge Example", "Not evaluated", "");
+            workbook.write(output);
+            workbookBytes = output.toByteArray();
+        }
+
+        UploadResponse result = parser.parse(new ByteArrayInputStream(workbookBytes));
+
+        assertEquals("Dana Example", result.client().fullName());
+        assertEquals(2, result.client().aliases().size());
+        // The export left DOB blank, and "Compiled by" sits to its right. The
+        // scan must stop at that label rather than report it as the date.
+        assertNull(result.client().dateOfBirth());
+    }
+
+    @Test
+    void doesNotReadTheNextLabelAsAClientValue() throws Exception {
+        byte[] workbookBytes;
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("CHS");
+            // The blank template's layout: label, empty cells, next label.
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("Client name:");
+            header.createCell(3).setCellValue("Client DOB:");
+            header.createCell(5).setCellValue("Compiler name:");
+
+            Row table = sheet.createRow(2);
+            setCells(table, 1, "Court", "Case number", "Charge", "Degree",
+                    "Dismissed? Ignored? Etc.", "Date of decision", "Judge",
+                    "Eligible", "Notes");
+            Row caseRow = sheet.createRow(3);
+            setCells(caseRow, 1, "Court", "123", "Charge", "M1", "dismissed",
+                    "2024-01-02", "Judge", "Not evaluated", "");
+            workbook.write(output);
+            workbookBytes = output.toByteArray();
+        }
+
+        UploadResponse result = parser.parse(new ByteArrayInputStream(workbookBytes));
+
+        assertNull(result.client().fullName());
+        assertNull(result.client().dateOfBirth());
+    }
+
+    // --- Combined remedy verdicts ----------------------------------------
+    //
+    // The export writes both remedies into one cell. These used to be coerced
+    // to eligible wholesale, because the cell begins with "Seal:".
+
+    @Test
+    void treatsAStatutoryBarAsNotEligible() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: Statutory bar [R.C. 2953.32(A)(1)(a)] "
+                        + "| Expunge: Statutory bar [R.C. 2953.32(A)(1)(a)]");
+
+        assertFalse(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void treatsANotYetEligibleWaitingPeriodAsNotEligible() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: Not yet eligible [R.C. 2953.32(B)(1)] "
+                        + "| Expunge: Not yet eligible [R.C. 2953.32(B)(1)]");
+
+        assertFalse(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void leavesReviewRequiredUnknown() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: Review required [R.C. 2953.32; cf. R.C. 2953.33] "
+                        + "| Expunge: Review required [R.C. 2953.32; cf. R.C. 2953.33]");
+
+        assertNull(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void treatsNoStatutoryBarAsEligible() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: No statutory bar [R.C. 2953.32] "
+                        + "| Expunge: No statutory bar [R.C. 2953.34]");
+
+        assertTrue(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void treatsOneAvailableRemedyAsEligible() throws Exception {
+        // Sealing and expungement are alternatives: one open route is enough.
+        UploadResponse result = parseWithEligibility(
+                "Seal: No statutory bar [R.C. 2953.32] "
+                        + "| Expunge: Statutory bar [R.C. 2953.34]");
+
+        assertTrue(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void leavesABarredRemedyUnknownWhenTheOtherWasNotEvaluated() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: Statutory bar [R.C. 2953.32] | Expunge: Review required");
+
+        assertNull(result.cases().get(0).eligible());
+    }
+
+    @Test
+    void stillReadsHandFilledYesAndNo() throws Exception {
+        assertTrue(parseWithEligibility("Yes, expunge").cases().get(0).eligible());
+        assertFalse(parseWithEligibility("No, traffic case").cases().get(0).eligible());
+        assertNull(parseWithEligibility("Not evaluated").cases().get(0).eligible());
+    }
+
+    /** One non-conviction row carrying the given eligibility cell. */
+    private UploadResponse parseWithEligibility(String eligibility) throws Exception {
+        byte[] workbookBytes;
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            var sheet = workbook.createSheet("CHS");
+            Row header = sheet.createRow(0);
+            header.createCell(0).setCellValue("Name");
+            header.createCell(2).setCellValue("Dana Example");
+            Row table = sheet.createRow(2);
+            setCells(table, 1, "Court", "Case number", "Charge", "Degree",
+                    "Dismissed? Ignored? Etc.", "Date of decision", "Judge",
+                    "Eligible", "Notes");
+            Row caseRow = sheet.createRow(3);
+            setCells(caseRow, 1, "Common Pleas Criminal", "B 123", "Robbery", "",
+                    "dismissed", "2024-01-02", "Judge Example", eligibility, "");
+            workbook.write(output);
+            workbookBytes = output.toByteArray();
+        }
+        return parser.parse(new ByteArrayInputStream(workbookBytes));
+    }
+
     private void setCells(Row row, int startColumn, String... values) {
         for (int index = 0; index < values.length; index++) {
             row.createCell(startColumn + index).setCellValue(values[index]);
