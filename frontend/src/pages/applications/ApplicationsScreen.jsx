@@ -48,7 +48,7 @@ const FORMS = {
   },
 }
 
-// Tab id for a court's Formatted Client Information tab; the other tabs use case ids
+// Tab id for a court's Formatted client information tab; the other tabs use case ids
 const CLIENT_TAB = 'client'
 
 export function prefillForms(cases, client) {
@@ -64,7 +64,7 @@ export function prefillForms(cases, client) {
   )
 }
 
-// A court tab opens on its Formatted Client Information tab, or its first case if it has no form
+// A court tab opens on its Formatted client information tab, or its first case if it has no form
 function firstTab(courtForm, cases) {
   return FORMS[courtForm] ? CLIENT_TAB : cases.find((c) => c.courtForm === courtForm).id
 }
@@ -95,7 +95,7 @@ function tabStatus(missing) {
   return missing === 0 ? 'is-complete' : 'has-missing'
 }
 
-// One tab per court. Each court has a Formatted Client Information tab and one tab per application, labelled by case number.
+// One tab per court. Each court has a Formatted client information tab and one tab per application, labelled by case number.
 export default function ApplicationsScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
@@ -168,8 +168,8 @@ export default function ApplicationsScreen() {
       <div className="application-tabs" role="tablist" aria-label="Applications">
         {clientLines && (
           <StatusTab
-            label="Formatted Client Information"
-            name="Formatted Client Information"
+            label="Formatted client information"
+            name="Formatted client information"
             missing={missingClientLabels(clientLines)}
             showCount={false}
             statusColor={false}
@@ -263,7 +263,7 @@ function FormattedClientInfo({ lines, formTitle, onEdit }) {
   return (
     <section className="card">
       <h2 className="card-title">
-        Formatted Client Information
+        Formatted client information
         {missing > 0 && (
           <span className="missing-icon" title="Some client information is missing">
             <span aria-hidden="true">⚠</span>

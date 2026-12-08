@@ -8,28 +8,6 @@
  * hex values here.
  */
 
-/* Standing notices, not transient feedback, so they are set as ruled notes
-   rather than filled blocks. .banner--success and .banner--error keep their
-   tinted treatment: those appear briefly in response to an action, where the
-   fill is doing useful work. */
-.banner--warning {
-  margin: var(--spacing-04) 0 0;
-  padding: var(--spacing-01) 0 var(--spacing-01) var(--spacing-04);
-  border-left: 3px solid var(--support-warning);
-  border-radius: 0;
-  background: none;
-  font-size: 14px;
-  letter-spacing: 0.16px;
-  font-weight: 400;
-  line-height: 20px;
-  color: var(--text-secondary);
-}
-
-.banner--warning strong {
-  font-weight: 600;
-  color: var(--color-text);
-}
-
 /* ---- record summary ---- */
 
 .summary-row {

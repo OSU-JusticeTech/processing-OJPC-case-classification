@@ -8,10 +8,15 @@
 
 .sign-off input {
   width: 100%;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
+  min-height: 40px;
+  padding: 0 var(--spacing-05);
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
   border-radius: 0;
+  background: var(--field-02);
   font: inherit;
+  font-size: 14px;
+  letter-spacing: 0.16px;
 }
 
 .sign-off-actions {

@@ -236,6 +236,34 @@
   color: var(--text-primary);
 }
 
+/*
+ * Standing notices, not transient feedback, so warnings are set as a ruled
+ * note rather than a filled block: they sit beside content the user is
+ * reading. Success and error keep their fill, because those answer an action
+ * the user just took.
+ *
+ * This lives in the shared layer on purpose. While it sat in a page's own
+ * stylesheet the same warning looked different depending on which other page
+ * had been visited first.
+ */
+.banner--warning {
+  margin: var(--spacing-04) 0 0;
+  padding: var(--spacing-01) 0 var(--spacing-01) var(--spacing-04);
+  border-left: 3px solid var(--support-warning);
+  border-radius: 0;
+  background: none;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 20px;
+  letter-spacing: 0.16px;
+  color: var(--text-secondary);
+}
+
+.banner--warning strong {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
 .banner--info {
   border-left-color: var(--support-info);
   background: var(--notification-info);
