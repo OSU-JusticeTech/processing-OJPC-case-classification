@@ -1,0 +1,39 @@
+# Replicates what the Vite dev server's proxy does, for the packaged app.
+#
+# Two things matter here. The /api path split, because the two APIs share the
+# /api prefix and only the path tells them apart. And the single origin, which
+# is what lets the browser talk to both: the Submission API has no CORS
+# configuration, so a second hostname would be blocked outright.
+#
+# No TLS and no password: this listens inside the container, and only
+# 127.0.0.1 on the host is mapped to it. Nothing here is reachable from the
+# network. A hosted deployment needs both added.
+
+:3000 {
+	# More specific first. Caddy orders handle blocks by path specificity, so
+	# this wins over the /api/* block below regardless of declaration order,
+	# but keeping them in this order is clearer to read.
+	handle /api/processing/* {
+		reverse_proxy processing:8000
+	}
+
+	handle /api/* {
+		reverse_proxy submission:8080
+	}
+
+	# Everything else is the single-page app. React Router uses BrowserRouter,
+	# so a reload on /dashboard asks the server for that path: without the
+	# fallback to index.html it would 404.
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+
+	# Access logging off. Real case numbers travel in the query string on
+	# /api/processing/cases/lookup and /api/processing/eligibility, and the
+	# access log would record them in plain text.
+	log {
+		output discard
+	}
+}

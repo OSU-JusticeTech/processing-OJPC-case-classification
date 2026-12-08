@@ -1,0 +1,66 @@
+# OJPC Application Prep Tool, packaged for one person on one machine.
+#
+# Start it with the launcher beside this file (start-ojpc.command on macOS,
+# start-ojpc.bat on Windows) rather than by hand.
+#
+# Build context is the repository root for every service, because the images
+# copy from processing/, submission/ and frontend/.
+
+name: ojpc
+
+services:
+  # Python / FastAPI. Case search, validation, eligibility, CHS export.
+  processing:
+    build:
+      context: ..
+      dockerfile: deploy/processing.Dockerfile
+    environment:
+      # Inside the container; the volume below is what makes it durable.
+      OJPC_DB_PATH: /data/ojpc.sqlite
+      # 0 lets the seeded in_review ruleset answer. Set to 1 and the API
+      # refuses every eligibility result until an attorney has approved a
+      # ruleset and promoted it to published. Off here on purpose: reviewing
+      # the answers is the point of the trial, and the payload always reports
+      # which ruleset produced them and that validation is still pending.
+      OJPC_REQUIRE_PUBLISHED_RULESET: "0"
+    volumes:
+      # Cases she searches persist here, so repeat lookups come from the
+      # database instead of hitting the Clerk site again. Removing this volume
+      # is what deletes the collected records: see the quickstart.
+      - ojpc-data:/data
+    restart: unless-stopped
+    # Not published to the host. Only the web service reaches it.
+    expose:
+      - "8000"
+
+  # Spring Boot / Java 25. CHS upload parsing and court PDF filling.
+  submission:
+    build:
+      context: ..
+      dockerfile: deploy/submission.Dockerfile
+    environment:
+      MAX_UPLOAD_SIZE: 10MB
+    restart: unless-stopped
+    # Stores nothing: uploads and PDFs are processed in memory, so this
+    # service needs no volume.
+    expose:
+      - "8080"
+
+  # The UI, and the proxy that makes both APIs reachable from one origin.
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    ports:
+      # 127.0.0.1 explicitly: bound to this machine only, never the office
+      # network. Dropping the prefix would expose the tool to the whole LAN.
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      processing:
+        condition: service_healthy
+      submission:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  ojpc-data:
