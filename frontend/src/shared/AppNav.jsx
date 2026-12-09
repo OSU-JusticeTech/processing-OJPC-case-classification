@@ -33,17 +33,17 @@ export default function AppNav({ onApplicationClick }) {
           <span className="app-nav-title">OJPC</span>
         </div>
         <nav className="app-nav-links" aria-label="Main">
+          <NavLink to="/dashboard" className={inApplication ? 'is-active' : undefined} onClick={onApplicationClick}>
+            Dashboard
+          </NavLink>
           <NavLink to="/processing" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Case Search
+            Case search
           </NavLink>
           <NavLink to="/stored" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Stored
+            Stored cases
           </NavLink>
           <NavLink to="/laws" className={({ isActive }) => (isActive ? 'is-active' : undefined)}>
-            Law Rules
-          </NavLink>
-          <NavLink to="/dashboard" className={inApplication ? 'is-active' : undefined} onClick={onApplicationClick}>
-            Application
+            Law rules
           </NavLink>
         </nav>
         <div className="app-nav-user">

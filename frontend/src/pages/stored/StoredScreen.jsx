@@ -12,6 +12,7 @@ import EligibilityPanel from '../processing/EligibilityPanel.jsx'
 // this page visually identical to the search page by construction.
 import '../processing/ProcessingScreen.css'
 import './StoredScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -122,11 +123,11 @@ export default function StoredScreen() {
     <>
       <AppNav />
       <main className="processing-page">
-        <p className="breadcrumb">Dashboard / Stored Cases</p>
-        <h1>Stored Cases</h1>
+        <Breadcrumb current="Stored cases" />
+        <h1>Stored cases</h1>
 
         <section className="card">
-          <h2 className="card-title">Find a Stored Case</h2>
+          <h2 className="card-title">Find a stored case</h2>
           <form
             className="search-form"
             role="search"

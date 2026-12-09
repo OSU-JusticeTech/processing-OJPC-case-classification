@@ -91,24 +91,24 @@ describe('ApplicationsScreen', () => {
     expect(screen.queryByRole('tab', { name: 'Other courts' })).not.toBeInTheDocument()
   })
 
-  it('has a Formatted Client Information tab and a tab per application labelled by case number', async () => {
+  it('has a Formatted client information tab and a tab per application labelled by case number', async () => {
     renderScreen()
     await openCourt('Hamilton County Municipal Court')
 
     const tabs = within(screen.getByRole('tablist', { name: 'Applications' })).getAllByRole('tab')
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
-      'Formatted Client Information, complete',
+      'Formatted client information, complete',
       'C-18-CRB-000000, complete',
       'C-21-CRB-000000, 1 missing',
     ])
   })
 
-  describe('Formatted Client Information', () => {
+  describe('Formatted client information', () => {
     it("opens first and previews the client information as this court's form prints it", () => {
       renderScreen()
 
-      expect(screen.getByRole('tab', { name: /Formatted Client Info/ })).toHaveAttribute('aria-selected', 'true')
-      expect(screen.getByRole('heading', { name: 'Formatted Client Information' })).toBeInTheDocument()
+      expect(screen.getByRole('tab', { name: /Formatted client info/ })).toHaveAttribute('aria-selected', 'true')
+      expect(screen.getByRole('heading', { name: 'Formatted client information' })).toBeInTheDocument()
       expect(screen.getByText(/How the client information will be filled in/)).toHaveTextContent(
         'How the client information will be filled in on the Hamilton County Common Pleas Sealing and Expungement Packet.',
       )
@@ -147,7 +147,7 @@ describe('ApplicationsScreen', () => {
     it('keeps the tab neutral when no client information is missing', () => {
       renderScreen()
 
-      const tab = screen.getByRole('tab', { name: /Formatted Client Info/ })
+      const tab = screen.getByRole('tab', { name: /Formatted client info/ })
       expect(tab).not.toHaveClass('is-complete')
       expect(tab).not.toHaveClass('has-missing')
       expect(screen.queryByText('Missing')).not.toBeInTheDocument()
@@ -163,10 +163,10 @@ describe('ApplicationsScreen', () => {
     it('marks missing client information', () => {
       renderScreen({ client: { fullName: 'James T.', dateOfBirth: '1989-04-12', aliases: [] } })
 
-      const tab = screen.getByRole('tab', { name: /Formatted Client Information, \d+ missing/ })
+      const tab = screen.getByRole('tab', { name: /Formatted client information, \d+ missing/ })
       expect(tab).not.toHaveClass('has-missing')
       expect(tab.title).toMatch(/^Missing: .*Phone/)
-      expect(screen.getByRole('heading', { name: /Formatted Client Information, \d+ missing/ })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: /Formatted client information, \d+ missing/ })).toBeInTheDocument()
       expect(listValue('Phone')).toContain('Missing')
       expect(listValue('Aliases and name changes since age 18')).toBe('None')
     })
@@ -176,7 +176,7 @@ describe('ApplicationsScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Edit client information' }))
 
-      expect(screen.getByRole('heading', { name: 'Client Information' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Client information', level: 1 })).toBeInTheDocument()
     })
   })
 
@@ -278,7 +278,7 @@ describe('ApplicationsScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Next' }))
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Sign & Download' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: 'Sign & download' })).toBeInTheDocument()
     })
 
     it('numbers the tab of a case with no case number', async () => {

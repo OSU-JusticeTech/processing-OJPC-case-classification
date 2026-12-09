@@ -18,6 +18,7 @@ import './LawRulesScreen.css'
 import OffenseEditor from './OffenseEditor.jsx'
 import WaitingPeriodTable from './WaitingPeriodTable.jsx'
 import { FLAG_LABEL, STATUS_NOTE, degreeLabel, statuteLabel } from './labels.js'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 function matches(offense, query) {
   const needle = query.trim().toLowerCase()
@@ -166,9 +167,9 @@ export default function LawRulesScreen() {
     <>
       <AppNav />
       <main className="processing-page">
-        <p className="breadcrumb">Dashboard / Law Rules</p>
-        <h1>Law Rules</h1>
-        <p className="hint laws-intro">
+        <Breadcrumb current="Law rules" />
+        <h1>Law rules</h1>
+        <p className="page-intro laws-intro">
           The encoded version of R.C. 2953.32: which statutes each exclusion
           catches, the degree each one carries, and the waiting periods. Ohio
           has changed this law roughly four times in recent years, so it is

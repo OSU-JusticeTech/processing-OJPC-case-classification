@@ -10,7 +10,7 @@ function renderLogin() {
       <MemoryRouter initialEntries={['/login']}>
         <Routes>
           <Route path="/login" element={<LoginScreen />} />
-          <Route path="/processing" element={<p>Case Search page</p>} />
+          <Route path="/dashboard" element={<p>Dashboard page</p>} />
           <Route path="/upload" element={<p>Upload page</p>} />
         </Routes>
       </MemoryRouter>
@@ -41,7 +41,7 @@ describe('LoginScreen', () => {
   // signing in does have to establish an identity: eligibility overrides are
   // attributed to this email, and the override controls are disabled without
   // one. Hence the fields are filled in here rather than submitted empty.
-  it('shows the disclaimer on sign in and enters Case Search after agreement', async () => {
+  it('shows the disclaimer on sign in and enters the Dashboard after agreement', async () => {
     renderLogin()
 
     await userEvent.type(screen.getByLabelText('OJPC Email'), 'staff@example.org')
@@ -51,7 +51,7 @@ describe('LoginScreen', () => {
     expect(
       await screen.findByRole('dialog', { name: 'Disclaimer' }),
     ).toBeInTheDocument()
-    expect(screen.queryByText('Case Search page')).not.toBeInTheDocument()
+    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
 
     const continueButton = screen.getByRole('button', { name: 'Continue' })
     expect(continueButton).toBeDisabled()
@@ -63,7 +63,7 @@ describe('LoginScreen', () => {
     )
     await userEvent.click(continueButton)
 
-    expect(screen.getByText('Case Search page')).toBeInTheDocument()
+    expect(screen.getByText('Dashboard page')).toBeInTheDocument()
   })
 
   // Submitting nothing used to walk straight into the app with user === null,
@@ -75,6 +75,6 @@ describe('LoginScreen', () => {
 
     expect(await screen.findByText(/required/i)).toBeInTheDocument()
     expect(screen.queryByRole('dialog', { name: 'Disclaimer' })).toBeNull()
-    expect(screen.queryByText('Case Search page')).not.toBeInTheDocument()
+    expect(screen.queryByText('Dashboard page')).not.toBeInTheDocument()
   })
 })

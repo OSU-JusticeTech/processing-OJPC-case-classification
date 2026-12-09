@@ -1,0 +1,52 @@
+/* Carbon breadcrumb: 14px links, slash separators, current page unlinked. */
+
+.breadcrumb {
+  margin: 0 0 var(--spacing-03);
+}
+
+.breadcrumb-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.breadcrumb-item {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-secondary);
+}
+
+.breadcrumb-item::after {
+  content: '/';
+  margin: 0 var(--spacing-03);
+  color: var(--text-secondary);
+}
+
+.breadcrumb-item--current::after {
+  content: none;
+}
+
+.breadcrumb-item a {
+  color: var(--interactive);
+  text-decoration: none;
+}
+
+.breadcrumb-item a:hover {
+  text-decoration: underline;
+}
+
+.breadcrumb-item a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.breadcrumb-item--current {
+  color: var(--text-primary);
+}
