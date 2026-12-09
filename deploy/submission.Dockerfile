@@ -15,12 +15,6 @@ RUN chmod +x mvnw && ./mvnw -B --no-transfer-progress -DskipTests package
 # works identically and is simply larger.
 FROM eclipse-temurin:25-jre
 
-# curl is only here so the container has a health check, which is what lets
-# the launcher wait for a ready app instead of opening an empty page.
-RUN apt-get update \
- && apt-get install -y --no-install-recommends curl \
- && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /app
 COPY --from=build /src/target/*.jar app.jar
 
@@ -31,5 +25,15 @@ EXPOSE 8080
 # expose the /api/pdf-demo and /api/cases/preview endpoints.
 CMD ["java", "-jar", "app.jar", "--spring.profiles.active=prod"]
 
+# The health check is what lets the launcher wait for a ready app instead of
+# opening an empty page. It speaks HTTP over one of bash's own /dev/tcp
+# sockets rather than shelling out to curl, because installing curl means
+# apt-get, and apt-get means the build fails whenever an Ubuntu mirror is
+# mid-sync -- a failure that has nothing to do with this project and that the
+# person running the installer can do nothing about. Nothing is added to the
+# image: bash, head and grep are already in the base.
+#
+# Written in exec form on purpose. The shell form runs under /bin/sh, which is
+# dash here, and dash has no /dev/tcp.
 HEALTHCHECK --interval=10s --timeout=5s --start-period=40s --retries=18 \
-  CMD curl -fsS http://127.0.0.1:8080/api/health > /dev/null
+  CMD ["/bin/bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/health HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200'"]

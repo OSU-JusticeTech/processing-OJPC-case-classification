@@ -264,7 +264,7 @@ period, along with deleting any CHS workbooks and PDFs that were downloaded.
 | Double-click does nothing, or opens a text editor | macOS: right-click → Open. Windows: right-click → Run. |
 | "Docker Desktop does not appear to be installed" | Install it, then run the launcher again. |
 | "Docker Desktop did not finish starting" | Open Docker Desktop yourself, wait for **Engine running**, then run the launcher again. |
-| Build fails with download or network errors | Usually a proxy or antivirus blocking Docker. Ask IT. |
+| Build fails with download or network errors | Run the launcher again first. The build downloads from public servers, and one of them being briefly out of step ("File has unexpected size", "failed to fetch") fixes itself. If it fails the same way twice, a proxy or antivirus is probably blocking Docker: ask IT. |
 | Browser shows "can't connect" | Give it another minute, then reload http://127.0.0.1:3000. If it persists, run `docker compose logs` in `deploy`. |
 | Upload Spreadsheet fails | Check the Submission container is healthy: `docker compose ps` in `deploy`. |
 | Case Search fails on every case | The Clerk site may be down, or its page layout may have changed. Run `bash deploy/check-ojpc.sh`; if only the Clerk check fails, that is what happened. |
