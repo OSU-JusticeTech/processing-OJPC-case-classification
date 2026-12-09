@@ -213,7 +213,7 @@ Open <http://127.0.0.1:3000>. You should see the OJPC sign-in screen.
 Enter any email address and any password, then accept the disclaimer. **Nothing
 is checked** — there are no accounts yet, and the password box is not security.
 
-Then try a real case: go to **Case Search** and look up a Hamilton County case
+Then try a real case: go to **Case search** and look up a Hamilton County case
 number. A successful lookup proves the whole chain works, because it reaches the
 Clerk's website, parses the result, and stores it locally.
 
@@ -266,8 +266,8 @@ period, along with deleting any CHS workbooks and PDFs that were downloaded.
 | "Docker Desktop did not finish starting" | Open Docker Desktop yourself, wait for **Engine running**, then run the launcher again. |
 | Build fails with download or network errors | Run the launcher again first. The build downloads from public servers, and one of them being briefly out of step ("File has unexpected size", "failed to fetch") fixes itself. If it fails the same way twice, a proxy or antivirus is probably blocking Docker: ask IT. |
 | Browser shows "can't connect" | Give it another minute, then reload http://127.0.0.1:3000. If it persists, run `docker compose logs` in `deploy`. |
-| Upload Spreadsheet fails | Check the Submission container is healthy: `docker compose ps` in `deploy`. |
-| Case Search fails on every case | The Clerk site may be down, or its page layout may have changed. Run `bash deploy/check-ojpc.sh`; if only the Clerk check fails, that is what happened. |
+| Uploading the eligibility spreadsheet fails | Check the Submission container is healthy: `docker compose ps` in `deploy`. |
+| Case search fails on every case | The Clerk site may be down, or its page layout may have changed. Run `bash deploy/check-ojpc.sh`; if only the Clerk check fails, that is what happened. |
 | Port 3000 already in use | Something else on the machine is using it. Change `127.0.0.1:3000:3000` in `docker-compose.yml` to another port, such as `127.0.0.1:3100:3000`. |
 | Everything is slow | Give Docker Desktop more memory in its Settings → Resources (4 GB or more). |
 
