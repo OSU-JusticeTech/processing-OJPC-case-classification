@@ -58,6 +58,47 @@ export async function listStoredCases() {
  * R.C. 2953.32(A)(1)(i) is a record-level question, so the engine always
  * counts across the whole client record regardless.
  */
+/**
+ * Candidates matching a name. Never an identification.
+ *
+ * The Clerk prints a name and sometimes a date of birth, and neither
+ * identifies anybody: one sample search returned 709 rows, 91 with no date
+ * of birth and 40 name spellings covering several dates of birth each. The
+ * paralegal picks; nothing is written until they do.
+ */
+export async function searchByName(query) {
+  const response = await fetch(`${API_URL}/api/processing/search/name`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(query),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/** Pull the cases a reviewer confirmed, all onto one person. */
+export async function attachCasesFromName(fullName, dateOfBirth, caseNumbers) {
+  const response = await fetch(`${API_URL}/api/processing/clients/from-name`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      full_name: fullName,
+      date_of_birth: dateOfBirth || null,
+      case_numbers: caseNumbers,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
 /** Everyone with at least one stored case. */
 export async function listPeople() {
   const response = await fetch(`${API_URL}/api/processing/clients`)

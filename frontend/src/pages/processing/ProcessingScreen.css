@@ -613,3 +613,68 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+
+/* Search by name: three fields side by side, collapsing on narrow screens. */
+.name-search-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--spacing-05);
+  margin-bottom: var(--spacing-05);
+}
+
+/* One listing the Clerk has under a name. Set apart from its neighbours
+ * because choosing the wrong one attaches a stranger's record to a client. */
+.name-candidate {
+  padding: var(--spacing-05);
+  border: 1px solid var(--border-subtle-01);
+  border-left: 3px solid var(--border-interactive);
+  margin-bottom: var(--spacing-05);
+}
+
+.name-candidate > * + * {
+  margin-top: var(--spacing-03);
+}
+
+.name-candidate-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-05);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.name-candidate-cases {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-03);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* A listing is a whole clickable target: the checkbox is small and the
+ * consequence of mis-ticking one is somebody else's record. */
+.name-candidate {
+  display: block;
+  cursor: pointer;
+}
+
+.name-candidate.is-picked {
+  border-left-color: var(--support-success);
+  background: var(--layer-accent-01);
+}
+
+.name-candidate-id {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-03);
+}
+
+.name-confirm {
+  position: sticky;
+  bottom: 0;
+}
+
+.name-confirm > * + * {
+  margin-top: var(--spacing-03);
+}

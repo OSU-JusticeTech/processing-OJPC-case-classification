@@ -1,14 +1,23 @@
 import { useState } from 'react'
-import { saveValidation, searchAndStoreCase } from '../../api/processing.js'
+import {
+  attachCasesFromName,
+  saveValidation,
+  searchAndStoreCase,
+  searchByName,
+} from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
 import { clearDocumentCache } from './documentCache.js'
 import ResultStep from './ResultStep.jsx'
+import NameResultsStep from './NameResultsStep.jsx'
 import SearchStep from './SearchStep.jsx'
 import SummaryStep from './SummaryStep.jsx'
 import ValidationStep from './ValidationStep.jsx'
 import './ProcessingScreen.css'
 
 const STEP_SEARCH = 'search'
+// The candidates page: who the Clerk has under a name, for a paralegal to
+// choose between. The tool never chooses.
+const STEP_NAME = 'name'
 const STEP_RESULT = 'result'
 const STEP_VALIDATE = 'validate'
 const STEP_SUMMARY = 'summary'
@@ -16,6 +25,12 @@ const STEP_SUMMARY = 'summary'
 export default function ProcessingScreen() {
   const [step, setStep] = useState(STEP_SEARCH)
   const [caseNumber, setCaseNumber] = useState('')
+  const [nameQuery, setNameQuery] = useState({
+    last_name: '',
+    first_name: '',
+    date_of_birth: '',
+  })
+  const [nameResults, setNameResults] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
@@ -112,6 +127,58 @@ export default function ProcessingScreen() {
     }
   }
 
+  async function handleNameSearch(e) {
+    e?.preventDefault?.()
+    if (!(nameQuery.last_name || '').trim()) return
+    setBusy(true)
+    setError(null)
+    try {
+      const result = await searchByName(nameQuery)
+      setNameResults(result)
+      setStep(STEP_NAME)
+    } catch (err) {
+      setError(err.message || 'Name search failed. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /**
+   * A paralegal has said which listing is their client.
+   *
+   * Everything on that listing is pulled onto one record, because the
+   * felony tally in R.C. 2953.32(A)(1)(i) is counted across a person's
+   * whole record and cases split across records assess as several lighter
+   * histories. Then the normal flow takes over at the first case.
+   */
+  async function handleChooseCandidate(selection) {
+    setBusy(true)
+    setError(null)
+    try {
+      const outcome = await attachCasesFromName(
+        selection.name,
+        selection.date_of_birth,
+        selection.case_numbers,
+      )
+      const first = outcome.pulled?.[0]
+      if (!first) {
+        setError(outcome.message || 'None of those cases could be retrieved.')
+        return
+      }
+      setCaseNumber(first)
+      await runSearch(first)
+      if (outcome.failed?.length || outcome.deferred?.length) {
+        setNotice(
+          `${outcome.message} Open Stored cases to see the rest of this record.`,
+        )
+      }
+    } catch (err) {
+      setError(err.message || 'Could not pull those cases.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function handleSearch(e) {
     e.preventDefault()
     const trimmed = caseNumber.trim()
@@ -165,6 +232,25 @@ export default function ProcessingScreen() {
           busy={busy}
           error={error}
           onSearch={handleSearch}
+          nameQuery={nameQuery}
+          setNameQuery={setNameQuery}
+          onNameSearch={handleNameSearch}
+        />
+      )}
+      {step === STEP_NAME && (
+        <NameResultsStep
+          query={nameResults?.query}
+          groups={nameResults?.groups || []}
+          anomalies={nameResults?.anomalies || []}
+          resultCount={nameResults?.result_count || 0}
+          busy={busy}
+          error={error}
+          onChoose={handleChooseCandidate}
+          onBack={() => {
+            setNameResults(null)
+            setError(null)
+            setStep(STEP_SEARCH)
+          }}
         />
       )}
       {step === STEP_RESULT && (

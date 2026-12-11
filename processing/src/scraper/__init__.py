@@ -25,6 +25,14 @@ from .hamilton_clerk import (
     search_case_by_number,
     search_url,
 )
+from .hamilton_names import (
+    NameCandidate,
+    NameSearchResult,
+    check_name_result_invariants,
+    group_candidates,
+    parse_name_results,
+    search_by_name,
+)
 
 __all__ = [
     "ALL_COURTS",

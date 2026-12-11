@@ -29,6 +29,7 @@ if str(_SRC) not in sys.path:
 
 from db.connection import DEFAULT_DB_PATH
 from db.reparse import reparse_all
+from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
 from eligibility.inputs import DEGREE_MAP
@@ -43,6 +44,7 @@ from workflow import (
     export_case_chs_xlsx,
     get_cases_from_db,
     anomalies_for_client,
+    attach_named_cases,
     list_people,
     merge_clients,
     list_stored_cases,
@@ -460,6 +462,64 @@ def health() -> dict[str, str]:
 def list_cases() -> dict[str, Any]:
     connection, _ = _require_db()
     return {"cases": list_stored_cases(connection)}
+
+
+class NameSearchRequest(BaseModel):
+    last_name: str = Field(..., min_length=1)
+    first_name: str = ""
+    date_of_birth: str = ""
+    filed_from: str = ""
+    filed_to: str = ""
+    courts: list[str] | None = None
+
+
+@app.post("/api/processing/search/name")
+def search_by_person_name(body: NameSearchRequest) -> dict[str, Any]:
+    """Candidates matching a name. Never an identification.
+
+    Returns what the Clerk prints and how little it settles. A sample
+    search for one common name came back with 709 rows, 91 printing no
+    date of birth and 40 name spellings each covering several dates of
+    birth. Nothing here is written to the database: a person is attached
+    to cases only after a reviewer picks, on /clients/from-name.
+    """
+    result = search_by_name(
+        last_name=body.last_name,
+        first_name=body.first_name,
+        date_of_birth=body.date_of_birth,
+        courts=body.courts,
+        filed_from=body.filed_from,
+        filed_to=body.filed_to,
+    )
+    return {
+        "status": result.status,
+        "message": result.message,
+        "query": result.query,
+        "anomalies": list(result.anomalies),
+        "result_count": len(result.candidates),
+        "groups": group_candidates(result.candidates),
+    }
+
+
+class AttachNamedCasesRequest(BaseModel):
+    full_name: str = Field(..., min_length=1)
+    date_of_birth: str | None = None
+    case_numbers: list[str] = Field(..., min_length=1)
+
+
+@app.post("/api/processing/clients/from-name")
+def attach_cases_from_name(body: AttachNamedCasesRequest) -> dict[str, Any]:
+    """Pull the cases a reviewer confirmed, all onto one person."""
+    connection, _ = _require_db()
+    try:
+        return attach_named_cases(
+            connection,
+            full_name=body.full_name,
+            date_of_birth=body.date_of_birth,
+            case_numbers=body.case_numbers,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/processing/clients")

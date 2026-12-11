@@ -6,7 +6,18 @@ export default function SearchStep({
   busy,
   error,
   onSearch,
+  nameQuery,
+  setNameQuery,
+  onNameSearch,
 }) {
+  function field(key) {
+    return {
+      value: nameQuery?.[key] ?? '',
+      onChange: (e) => setNameQuery({ ...nameQuery, [key]: e.target.value }),
+      disabled: busy,
+    }
+  }
+
   return (
     <main className="processing-page">
       <Breadcrumb current="Case search" />
@@ -46,6 +57,52 @@ export default function SearchStep({
             {error}
           </p>
         )}
+      </section>
+
+      <section className="card">
+        <h2 className="card-title">Don&rsquo;t have the case number?</h2>
+        <p className="hint">
+          Search the Clerk by name and pick your client from what comes back.
+          A date of birth narrows it a long way, but the Clerk does not print
+          one for every case, so you will still have to confirm which listing
+          is theirs.
+        </p>
+
+        <form className="search-form" onSubmit={onNameSearch}>
+          <div className="name-search-grid">
+            <div>
+              <label htmlFor="last-name" className="field-label">
+                Last name
+              </label>
+              <input id="last-name" type="text" autoComplete="off" {...field('last_name')} />
+            </div>
+            <div>
+              <label htmlFor="first-name" className="field-label">
+                First name
+              </label>
+              <input id="first-name" type="text" autoComplete="off" {...field('first_name')} />
+            </div>
+            <div>
+              <label htmlFor="dob" className="field-label">
+                Date of birth (optional)
+              </label>
+              <input
+                id="dob"
+                type="text"
+                placeholder="mm/dd/yyyy"
+                autoComplete="off"
+                {...field('date_of_birth')}
+              />
+            </div>
+          </div>
+          <button
+            type="submit"
+            className="button-secondary"
+            disabled={busy || !(nameQuery?.last_name || '').trim()}
+          >
+            {busy ? 'Searching…' : 'Search by name'}
+          </button>
+        </form>
       </section>
     </main>
   )

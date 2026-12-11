@@ -112,6 +112,125 @@ def client_for_case(
 _CLIENT_SCOPED_TABLES = ("cases", "facts", "clump_groups", "evaluations")
 
 
+def attach_named_cases(
+    connection: sqlite3.Connection,
+    *,
+    full_name: str,
+    date_of_birth: str | None,
+    case_numbers: list[str],
+    timeout: float = 45,
+    limit: int = 25,
+) -> dict[str, Any]:
+    """Pull the cases a reviewer picked, all onto one person.
+
+    Called only after a human has confirmed which candidate is their
+    client. The tool does not decide that and must never be changed to:
+    name and date of birth do not identify anybody in the Clerk's data.
+
+    Every case lands on one record, which is the point -- the felony tally
+    in R.C. 2953.32(A)(1)(i) is counted across a person's whole record, and
+    a client whose cases sit on separate records gets assessed as several
+    lighter histories.
+    """
+    asked = [n.strip() for n in case_numbers if n and n.strip()]
+    if not asked:
+        raise ValueError("No case numbers were chosen.")
+
+    # One person's records can run to ninety-odd cases, and each is a paced
+    # request to the Clerk. Cap the batch, but never silently: a reviewer
+    # who thinks they pulled a whole record and got two thirds of it would
+    # be assessing an incomplete history.
+    wanted, deferred = asked[:limit], asked[limit:]
+
+    client_id: int | None = None
+    pulled: list[str] = []
+    failed: list[dict[str, str]] = []
+
+    for number in wanted:
+        existing = find_cases_by_number(connection, number)
+        if existing:
+            # Already in the database: move it onto this record rather than
+            # fetching it again.
+            owner = int(existing[0]["client_id"])
+            if client_id is None:
+                client_id = owner
+            elif owner != client_id:
+                merge_clients(
+                    connection,
+                    source_client_id=owner,
+                    target_client_id=client_id,
+                )
+            pulled.append(number)
+            continue
+
+        payload = search_and_store_case(
+            connection, case_number=number, timeout=timeout
+        )
+        status = (payload.get("search") or {}).get("status")
+        if status not in PARSED_STATUSES:
+            failed.append(
+                {
+                    "case_number": number,
+                    "status": status or "error",
+                    "message": (payload.get("search") or {}).get("message", ""),
+                }
+            )
+            continue
+
+        case = payload.get("case") or {}
+        owner = case.get("client_id")
+        if owner is None:
+            failed.append(
+                {"case_number": number, "status": "error",
+                 "message": "Stored without a person."}
+            )
+            continue
+        if client_id is None:
+            client_id = int(owner)
+        elif int(owner) != client_id:
+            merge_clients(
+                connection,
+                source_client_id=int(owner),
+                target_client_id=client_id,
+            )
+        pulled.append(number)
+
+    if client_id is None:
+        return {
+            "client_id": None,
+            "pulled": [],
+            "failed": failed,
+            "deferred": deferred,
+            "message": "None of the chosen cases could be retrieved.",
+        }
+
+    # Record what the reviewer identified them as. The Clerk's spelling is
+    # evidence about who this is and what a later search has to match.
+    connection.execute(
+        "UPDATE clients SET full_name = ?, date_of_birth = ? WHERE id = ?",
+        (full_name.strip() or None, (date_of_birth or "").strip() or None,
+         client_id),
+    )
+    connection.commit()
+
+    message = f"{len(pulled)} case{'' if len(pulled) == 1 else 's'} on this record."
+    if failed:
+        message += f" {len(failed)} could not be retrieved."
+    if deferred:
+        message += (
+            f" {len(deferred)} more were not fetched in this batch: choose the "
+            "same listing again to continue."
+        )
+
+    return {
+        "client_id": client_id,
+        "pulled": pulled,
+        "failed": failed,
+        "deferred": deferred,
+        "message": message,
+    }
+
+
 def merge_clients(
     connection: sqlite3.Connection,
     *,
