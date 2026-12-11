@@ -231,14 +231,3 @@
   opacity: 0.5;
   cursor: default;
 }
-
-/* The sign-in screen is not a security control yet, and says so. Marked
- * rather than left as quiet footer text, because a reviewer deciding how
- * to treat client records on this machine needs to actually read it. */
-.login-footer--notice {
-  padding: var(--spacing-04);
-  text-align: left;
-  background: var(--notification-warning);
-  border-left: 3px solid var(--support-warning);
-  color: var(--text-primary);
-}
