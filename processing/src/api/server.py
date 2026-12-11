@@ -28,6 +28,7 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from db.connection import DEFAULT_DB_PATH
+from db.reparse import reparse_all
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
 from eligibility.inputs import DEGREE_MAP
@@ -41,6 +42,7 @@ from eligibility.seed import map_charges_to_offenses
 from workflow import (
     export_case_chs_xlsx,
     get_cases_from_db,
+    anomalies_for_client,
     list_stored_cases,
     open_workflow_db,
     resolve_case_for_ui,
@@ -458,6 +460,41 @@ def list_cases() -> dict[str, Any]:
     return {"cases": list_stored_cases(connection)}
 
 
+@app.get("/api/processing/cases/integrity")
+def cases_integrity(
+    limit: int = Query(200, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Re-read every stored page with today's parser and report the drift.
+
+    This is the reparse harness, reachable without anyone remembering to run
+    a script. It has to live here rather than in CI because the thing it
+    checks -- a database of collected cases -- never leaves the machine the
+    app runs on, by design.
+
+    Read-only. Nothing is rewritten on the strength of a reparse: a parser
+    that has got worse would otherwise overwrite good records with its own
+    mistake. It reports, and a person decides.
+    """
+    connection, _ = _require_db()
+    report = reparse_all(connection, limit=limit)
+    return {
+        "checked": len(report.results),
+        "skipped_unparsable": report.skipped_unparsable,
+        "ok": report.ok,
+        "findings": [
+            {
+                "case_number": r.stored_case_number or r.parsed_case_number,
+                "retrieved_at": r.retrieved_at,
+                "status": r.status,
+                "stored_charges": r.stored_charges,
+                "parsed_charges": r.parsed_charges,
+                "findings": list(r.findings),
+            }
+            for r in report.flagged
+        ],
+    }
+
+
 @app.get("/api/processing/cases/lookup")
 def lookup_case(
     case_number: str = Query(..., min_length=1),
@@ -513,6 +550,26 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
     return payload
 
 
+def _with_case_anomalies(
+    payload: dict[str, Any],
+    connection: sqlite3.Connection,
+    client_id: int,
+    case_id: int | None = None,
+) -> dict[str, Any]:
+    """Attach the parse warnings of every case this assessment covers.
+
+    An assessment is only as complete as the cases under it, and it spans
+    every case the client has. The warning travels on the payload so no
+    screen has to work out for itself which cases were counted -- and so
+    none of them can show a full set of charge cards for a client whose
+    other case failed to parse.
+    """
+    payload["case_anomalies"] = anomalies_for_client(
+        connection, client_id=client_id, case_id=case_id
+    )
+    return payload
+
+
 @app.get("/api/processing/eligibility")
 def eligibility(
     case_number: str | None = Query(None),
@@ -554,7 +611,7 @@ def eligibility(
             ) from exc
 
     try:
-        return evaluate_client(
+        payload = evaluate_client(
             connection,
             client_id=client_id,
             as_of_date=parsed_as_of,
@@ -565,6 +622,8 @@ def eligibility(
         )
     except RulesetUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return _with_case_anomalies(payload, connection, client_id, case_id)
 
 
 @app.post("/api/processing/facts")
@@ -587,11 +646,15 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     _insert_fact(connection, client_id, body, body.recorded_by)
     connection.commit()
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 
@@ -700,11 +763,15 @@ def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
     except OverrideError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 
@@ -756,11 +823,15 @@ def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
     except OverrideError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 

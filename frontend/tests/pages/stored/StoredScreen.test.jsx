@@ -101,7 +101,14 @@ const ELIGIBILITY = {
   ],
 }
 
-function mockApi({ list = CASES, detail = DETAIL, eligibility = ELIGIBILITY } = {}) {
+const CLEAN_INTEGRITY = { checked: 3, ok: true, findings: [] }
+
+function mockApi({
+  list = CASES,
+  detail = DETAIL,
+  eligibility = ELIGIBILITY,
+  integrity = CLEAN_INTEGRITY,
+} = {}) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     const href = String(url)
     if (href.includes('/api/processing/eligibility')) {
@@ -109,6 +116,9 @@ function mockApi({ list = CASES, detail = DETAIL, eligibility = ELIGIBILITY } = 
     }
     if (href.includes('/api/processing/cases/lookup')) {
       return { ok: true, status: 200, json: async () => detail }
+    }
+    if (href.includes('/api/processing/cases/integrity')) {
+      return { ok: true, status: 200, json: async () => integrity }
     }
     return { ok: true, status: 200, json: async () => ({ cases: list }) }
   })
@@ -357,5 +367,78 @@ describe('StoredScreen', () => {
     })
     // The list is filtered down to the case that was just stored.
     expect(screen.getByLabelText(/filter by case number/i)).toHaveValue('SYN-1001')
+  })
+})
+
+describe('StoredScreen stored-record drift', () => {
+  // The reparse harness runs on load rather than on a button: drift nobody
+  // goes looking for is exactly the kind that reaches a reviewer.
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function renderScreen() {
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <StoredScreen />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('reports stored cases that no longer match their source pages', async () => {
+    mockApi({
+      integrity: {
+        checked: 3,
+        ok: false,
+        findings: [
+          {
+            case_number: 'SYN-1001',
+            retrieved_at: '2026-01-02T00:00:00Z',
+            status: 'suspect',
+            stored_charges: 6,
+            parsed_charges: 0,
+            findings: ['6 stored charges, 0 parsed from the same page.'],
+          },
+        ],
+      },
+    })
+    renderScreen()
+
+    const banner = await screen.findByText(
+      /1 stored case no longer matches the page it came from/i,
+    )
+    const alert = banner.closest('[role="alert"]')
+    expect(alert).toHaveTextContent('SYN-1001')
+    expect(alert).toHaveTextContent(/6 stored charges, 0 parsed/i)
+    // Nothing was rewritten, and the reviewer needs to know that.
+    expect(alert).toHaveTextContent(/nothing has been changed/i)
+  })
+
+  it('says nothing when every stored record still matches', async () => {
+    mockApi()
+    renderScreen()
+
+    await screen.findByText('SYN-1001')
+    expect(
+      screen.queryByText(/no longer match/i),
+    ).not.toBeInTheDocument()
+  })
+
+  it('stays quiet when the check itself cannot run', async () => {
+    // A background check on somebody else's task. If it fails, the page it
+    // is on still works.
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const href = String(url)
+      if (href.includes('/api/processing/cases/integrity')) {
+        return { ok: false, status: 503, text: async () => 'no database' }
+      }
+      return { ok: true, status: 200, json: async () => ({ cases: CASES }) }
+    })
+    renderScreen()
+
+    await screen.findByText('SYN-1001')
+    expect(screen.queryByText(/no longer match/i)).not.toBeInTheDocument()
   })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
+  checkStoredIntegrity,
   fetchEligibility,
   listStoredCases,
   lookupStoredCase,
@@ -45,6 +46,10 @@ export default function StoredScreen() {
   const [detail, setDetail] = useState([])
   const [eligibility, setEligibility] = useState(null)
   const [detailBusy, setDetailBusy] = useState(false)
+  // Stored records checked against the pages they came from. Runs on load
+  // rather than on a button, because drift nobody goes looking for is
+  // exactly the kind that reaches a reviewer.
+  const [drift, setDrift] = useState(null)
   const location = useLocation()
   // Case Search hands the stored case number over on a successful search.
   const arrivedWith = location.state?.caseNumber
@@ -64,6 +69,21 @@ export default function StoredScreen() {
 
   useEffect(() => {
     refresh()
+  }, [])
+
+  // Deliberately quiet about its own failures. This is a background check on
+  // somebody else's task: if it cannot run, the page it is on still works,
+  // and an error banner about a check nobody asked for would be noise.
+  useEffect(() => {
+    let cancelled = false
+    checkStoredIntegrity()
+      .then((result) => {
+        if (!cancelled) setDrift(result)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   // Open the case the search handed over, and filter the list down to it so
@@ -126,6 +146,34 @@ export default function StoredScreen() {
       <main className="processing-page">
         <Breadcrumb current="Stored cases" />
         <h1>Stored cases</h1>
+
+        {/*
+          * Stored records against the pages they were read from. Shown here
+          * because this is the list a reviewer is looking at when they pick
+          * a case to work from, and a record that no longer matches its
+          * source is one they should not start from.
+          */}
+        {drift && drift.findings?.length > 0 && (
+          <div className="banner banner--caution" role="alert">
+            <strong>
+              {drift.findings.length === 1
+                ? '1 stored case no longer matches the page it came from.'
+                : `${drift.findings.length} stored cases no longer match the pages they came from.`}
+            </strong>
+            <ul className="banner-list">
+              {drift.findings.map((finding) => (
+                <li key={`${finding.case_number}-${finding.retrieved_at}`}>
+                  <strong>{display(finding.case_number)}</strong>{' '}
+                  {finding.findings.join(' ')}
+                </li>
+              ))}
+            </ul>
+            <p>
+              Nothing has been changed. Check these against the Clerk&rsquo;s
+              own site before relying on them.
+            </p>
+          </div>
+        )}
 
         <section className="card">
           <h2 className="card-title">Find a stored case</h2>

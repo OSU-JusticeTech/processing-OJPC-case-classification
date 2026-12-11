@@ -432,9 +432,8 @@ export default function EligibilityPanel({
   onRefresh,
   busy = false,
   readOnly = false,
-  // Anomalies from the case(s) this assessment covers. An empty assessment
-  // means two very different things depending on these, and the difference
-  // is the whole point of saying so.
+  // Fallback only, for before the assessment has loaded. The payload is the
+  // authority: it knows which cases it counted, and this prop does not.
   anomalies = [],
 }) {
   const [decisionView, setDecisionView] = useState(null)
@@ -443,6 +442,27 @@ export default function EligibilityPanel({
   // lawyer role to check against yet, so this is attribution, not permission:
   // it answers "who decided this", which is what a reviewer reading the record
   // back needs. The modal refuses to save without it.
+  // An assessment is a record-level answer -- the felony count in
+  // R.C. 2953.32(A)(1)(i) is counted across every case a client has -- so
+  // its warning has to be record-level too. Reading it off the one case a
+  // reviewer is looking at misses the dangerous shape: a client with one
+  // readable case and one that failed to parse gets a full set of charge
+  // cards, and charge cards read as the whole picture.
+  const flagged = payload?.case_anomalies || []
+  const caseWarnings = flagged.flatMap((entry) =>
+    (entry.anomalies || []).map((text) =>
+      // Named only when more than one case is in play, where "this case" is
+      // ambiguous and the reviewer has to know which one to go and check.
+      flagged.length > 1 && entry.case_number
+        ? `${entry.case_number}: ${text}`
+        : text,
+    ),
+  )
+  // The payload wins when it has something to say; the prop covers the
+  // moment before the assessment has loaded, and any caller still passing
+  // a case's own anomalies.
+  const warnings = caseWarnings.length > 0 ? caseWarnings : anomalies
+
   const overriddenBy = (user?.email || '').trim()
   const canOverride = !readOnly
 
@@ -508,6 +528,29 @@ export default function EligibilityPanel({
         </p>
       )}
 
+      {/*
+        * An assessment is only as complete as the charges under it. If any
+        * case here failed to parse, the verdicts shown are a partial answer
+        * whether or not the list is empty -- a client with one good case
+        * and one unreadable one still gets charge cards, and they read as
+        * the whole picture.
+        */}
+      {warnings.length > 0 && (
+        <div className="banner banner--caution" role="alert">
+          <strong>
+            {charges.length === 0
+              ? 'There is nothing to assess, and that is the problem.'
+              : 'This assessment may be missing charges.'}
+          </strong>
+          <p>
+            {charges.length === 0
+              ? 'No charges could be read, so this assessment is empty rather than clear. It is not a finding that there is nothing to seal.'
+              : 'At least one case here did not parse cleanly, so charges may be missing from what is shown below.'}{' '}
+            Check the case on the Clerk&rsquo;s own site.
+          </p>
+        </div>
+      )}
+
       <div className="summary-row">
         <Stat
           label={SUMMARY_LABEL.likely_eligible}
@@ -542,31 +585,8 @@ export default function EligibilityPanel({
         {payload.evaluation_id ? ` · evaluation #${payload.evaluation_id}` : ''}
       </p>
 
-      {/*
-        * An assessment is only as complete as the charges under it. If any
-        * case here failed to parse, the verdicts shown are a partial answer
-        * whether or not the list is empty -- a client with one good case
-        * and one unreadable one still gets charge cards, and they read as
-        * the whole picture.
-        */}
-      {anomalies.length > 0 && (
-        <div className="banner banner--caution" role="alert">
-          <strong>
-            {charges.length === 0
-              ? 'There is nothing to assess, and that is the problem.'
-              : 'This assessment may be missing charges.'}
-          </strong>
-          <p>
-            {charges.length === 0
-              ? 'No charges could be read, so this assessment is empty rather than clear. It is not a finding that there is nothing to seal.'
-              : 'At least one case here did not parse cleanly, so charges may be missing from what is shown below.'}{' '}
-            Check the case on the Clerk&rsquo;s own site.
-          </p>
-        </div>
-      )}
-
       {charges.length === 0 ? (
-        anomalies.length === 0 && (
+        warnings.length === 0 && (
           <p className="hint empty-state">
             No charges stored for this client yet.
           </p>

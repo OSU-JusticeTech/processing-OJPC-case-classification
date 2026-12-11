@@ -175,6 +175,22 @@ export async function clearEligibilityOverride({
   return response.json()
 }
 
+/**
+ * Re-read every stored page with today's parser and report the drift.
+ *
+ * The check has to run where the data is: a database of collected cases
+ * never leaves the machine the app runs on, so CI cannot do this.
+ */
+export async function checkStoredIntegrity() {
+  const response = await fetch(`${API_URL}/api/processing/cases/integrity`)
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
 export async function listCourtDocuments(caseNumber) {
   const params = new URLSearchParams({ case_number: caseNumber })
   const response = await fetch(

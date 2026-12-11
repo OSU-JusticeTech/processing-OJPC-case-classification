@@ -80,6 +80,29 @@ else
 fi
 
 echo
+echo "Stored records against the pages they came from"
+# The reparse harness, which CI cannot run: the database it checks never
+# leaves this machine. Read-only -- nothing is rewritten on the strength of
+# a reparse, because a parser that has got worse would otherwise overwrite
+# good records with its own mistake.
+integrity="$(curl -s -m 120 "$BASE/api/processing/cases/integrity")"
+checked="$(printf '%s' "$integrity" | sed -n 's/.*"checked"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p')"
+if printf '%s' "$integrity" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
+  printf '  PASS  %-46s %s checked\n' "every stored record still matches" "${checked:-0}"
+  pass=$((pass + 1))
+elif printf '%s' "$integrity" | grep -q '"findings"'; then
+  printf '  FAIL  %-46s %s\n' "stored records no longer match" \
+    "$(printf '%s' "$integrity" | head -c 200)"
+  echo "        The Clerk has most likely changed its pages. Nothing has been"
+  echo "        rewritten; check the cases listed against the Clerk's own site."
+  fail=$((fail + 1))
+else
+  printf '  FAIL  %-46s %s\n' "stored records could not be checked" \
+    "$(printf '%s' "$integrity" | head -c 160)"
+  fail=$((fail + 1))
+fi
+
+echo
 echo "-----------------------------------------------"
 printf '%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ] || exit 1

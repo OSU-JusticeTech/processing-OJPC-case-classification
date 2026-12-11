@@ -301,6 +301,55 @@ def _anomalies_for_stored_case(
     )
 
 
+def anomalies_for_client(
+    connection: sqlite3.Connection,
+    *,
+    client_id: int,
+    case_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Per-case parse warnings for every case an assessment covers.
+
+    An eligibility assessment is a record-level answer -- the felony count
+    in R.C. 2953.32(A)(1)(i) is counted across every case a client has --
+    so the warning on it has to be record-level too. Reading it off the one
+    case a reviewer happens to be looking at misses the dangerous shape: a
+    client with one readable case and one that failed to parse gets a full
+    set of charge cards, and charge cards read as the whole picture.
+
+    Scoped to one case when the assessment was, so the two always agree
+    about what they are describing.
+    """
+    sql = (
+        "SELECT id, case_number, case_category, snapshot_id, client_id "
+        "FROM cases WHERE client_id = ?"
+    )
+    params: list[Any] = [client_id]
+    if case_id is not None:
+        sql += " AND id = ?"
+        params.append(case_id)
+    sql += " ORDER BY id"
+
+    out: list[dict[str, Any]] = []
+    for case in connection.execute(sql, params).fetchall():
+        category = case["case_category"]
+        charges = (
+            []
+            if category == "civil"
+            else _charges_for_case(connection, int(case["id"]))
+        )
+        anomalies = _anomalies_for_stored_case(
+            case_number=case["case_number"],
+            case_category=category,
+            fields=_summary_fields_from_snapshot(connection, case["snapshot_id"]),
+            charges=charges,
+        )
+        if anomalies:
+            out.append(
+                {"case_number": case["case_number"], "anomalies": anomalies}
+            )
+    return out
+
+
 def case_record_from_row(
     connection: sqlite3.Connection, case: sqlite3.Row
 ) -> dict[str, Any]:

@@ -229,6 +229,20 @@ miss is accepted. A page we cannot classify at all becomes an error rather
 than a miss, for the same reason: "this case does not exist" is the worst
 thing to say when the truth is "we stopped understanding the site".
 
+The two checks answer different questions, and both are needed. The canary
+asks whether today's parser can still read the live site. The reparse
+harness asks whether the records already collected still match the pages
+they came from. A Clerk change breaks the first on the day it happens and
+the second for every case stored before it.
+
+The harness runs from the app, not from CI, because the database it checks
+never leaves the machine the app runs on. `GET /api/processing/cases/integrity`
+re-reads every stored page and reports the drift; the Stored cases screen
+calls it on load and shows what it finds, and `deploy/check-ojpc.sh` runs it
+too. It is read-only in both places: nothing is rewritten on the strength of
+a reparse, because a parser that has got worse would otherwise overwrite good
+records with its own mistake. It reports, and a person decides.
+
 One scheduled job, `.github/workflows/clerk-canary.yml`, asks the real site
 for the public demo case once a day and checks that it still parses into the
 shape we expect -- charges, ORC codes, no anomalies. It is not a required
