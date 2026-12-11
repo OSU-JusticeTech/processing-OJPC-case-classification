@@ -486,6 +486,50 @@ def _build_result(
     )
 
 
+def parse_summary_page(
+    raw_content: bytes | str,
+    *,
+    case_number: str,
+    court_keys: list[str] | None = None,
+    url: str = "",
+    retrieved_at: str | None = None,
+) -> CaseSearchResult:
+    """Build a result from a summary page that is already in hand.
+
+    The live search path and the snapshot reparse harness must agree about
+    what a page means, or the harness checks a parser nobody runs. Both end
+    up in _build_result, which is where category, conviction extraction and
+    the invariants live; this is the door the harness comes in through.
+
+    `court_keys` is only needed when the page itself does not name a court.
+    Reparsing a stored snapshot can pass the courts inferred from the case
+    number, exactly as the search did when the page was fetched.
+    """
+    soup = BeautifulSoup(raw_content, "html.parser")
+    fields = parse_case_summary(soup)
+    courts = court_keys if court_keys is not None else detect_courts(case_number)
+    if not fields:
+        return _build_result(
+            case_number=case_number,
+            status="error",
+            court_keys=courts,
+            url=url,
+            raw_content=raw_content if isinstance(raw_content, bytes) else b"",
+            message="Response did not contain case_summary_table.",
+            retrieved_at=retrieved_at,
+        )
+    return _build_result(
+        case_number=case_number,
+        status="found",
+        court_keys=courts,
+        fields=fields,
+        url=url,
+        raw_content=raw_content if isinstance(raw_content, bytes) else b"",
+        message="Case summary parsed.",
+        retrieved_at=retrieved_at,
+    )
+
+
 def search_case_by_number(
     case_number: str,
     *,

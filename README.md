@@ -192,6 +192,36 @@ cd submission
 
 ---
 
+## Checking stored cases against their source pages
+
+Every Clerk scrape keeps the page it came from, verbatim, in the `snapshots`
+table. That matters because the scraper's worst failure is not a crash: when
+the Clerk changes its markup the parser keeps working and quietly returns
+less, and a criminal docket with no counts reads downstream exactly like a
+docket with nothing on it. The parser now refuses that silently-smaller
+answer -- a result that fails its checks is stored with status `suspect` and
+shown with a warning rather than presented as reliable.
+
+The stored pages are what let that check reach backwards. To re-run today's
+parser over them and see whether the records still match their own sources:
+
+```bash
+cd processing
+python scripts/reparse_snapshots.py --db data/ojpc.sqlite
+```
+
+It reads and reports; it never writes. Exit 1 means at least one stored
+record no longer matches the page it came from, so a scheduled run reports
+without anyone watching it. `--include-history` also sweeps superseded
+pages, which is noisier: an older page legitimately holds fewer charges than
+the case has now.
+
+Worth running after any change to the scraper, since it checks the parser
+against every real page collected so far rather than the handful in
+`processing/tests/scraper/fixtures/`.
+
+---
+
 ## Layout
 
 ```
@@ -208,7 +238,7 @@ processing/          Processing Python service, self-contained
   src/workflow.py    shared search/store/view helpers
   tests/             pytest suite, grouped to mirror src/
   tests/golden/      golden-suite eligibility cases (synthetic only)
-  scripts/           Processing API launcher, demo data seeding
+  scripts/           Processing API launcher, demo seeds, snapshot reparse
   requirements.txt   Processing Python dependencies
 docs/processing/     Processing docs (eligibility validation, changing the law)
 docs/submission/     Submission docs, blank CHS templates, samples, mockups, diagrams
