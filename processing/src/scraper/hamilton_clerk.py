@@ -88,6 +88,27 @@ _DISPOSITION_DATE_RE = re.compile(
 )
 
 
+# Statuses that mean a case summary was actually parsed off the page.
+# "suspect" is one of them: the case exists and the fields are real, but at
+# least one invariant below failed, so the parse must not be taken at face
+# value. Callers that gate on "did we get a case" must test membership here
+# rather than equality with "found", or a suspect result silently becomes a
+# not-found one and the evidence is thrown away.
+PARSED_STATUSES = frozenset({"found", "suspect"})
+
+# Even the sparsest real docket carries a case number, a court and a case
+# type. Fewer rows than this is a layout change, not a quiet case.
+_MIN_SUMMARY_FIELDS = 3
+
+# Words the Clerk uses for charge rows. Only used to sharpen the message when
+# a charge-bearing docket parses to nothing: if the table plainly talks about
+# counts and we extracted none, the row labels moved.
+_COUNT_HINT_RE = re.compile(r"\bcounts?\b|\bcharges?\b|\boffenses?\b", re.I)
+
+# Dockets where an absence of counts is itself the suspicious part.
+_CHARGE_BEARING_CATEGORIES = frozenset({"criminal", "traffic"})
+
+
 @dataclass(frozen=True)
 class ParsedConviction:
     """One charge/count extracted from a case summary."""
@@ -105,7 +126,7 @@ class CaseSearchResult:
     """Structured outcome of a case-number search."""
 
     case_number: str
-    status: str  # found | not_found | blocked | error | form_missing
+    status: str  # found | suspect | not_found | blocked | error | form_missing
     court_keys: list[str] = field(default_factory=list)
     court_labels: list[str] = field(default_factory=list)
     fields: list[tuple[str, str]] = field(default_factory=list)
@@ -119,10 +140,27 @@ class CaseSearchResult:
     raw_content: bytes = b""
     parser_version: str = "2"
     message: str = ""
+    # Reasons the parse should not be trusted. Empty on a clean result.
+    anomalies: list[str] = field(default_factory=list)
 
     @property
     def found(self) -> bool:
+        """A case summary was parsed and nothing about it looked wrong."""
         return self.status == "found"
+
+    @property
+    def parsed(self) -> bool:
+        """A case summary was parsed, trustworthy or not.
+
+        This is the one to gate storage on. A suspect result still carries
+        real fields and a real snapshot, and discarding it would leave the
+        reviewer with "no such case" for a case that plainly exists.
+        """
+        return self.status in PARSED_STATUSES
+
+    @property
+    def suspect(self) -> bool:
+        return self.status == "suspect"
 
 
 def normalize_case_number(case_number: str) -> str:
@@ -320,6 +358,70 @@ def infer_court_name(fields: list[tuple[str, str]], court_keys: list[str]) -> st
     return "Unknown"
 
 
+def _compact_case_number(value: str) -> str:
+    """Case numbers for comparison only: no spaces, no punctuation, upper."""
+    return re.sub(r"[^A-Z0-9]", "", value.upper())
+
+
+def check_invariants(
+    *,
+    requested_case_number: str,
+    fields: list[tuple[str, str]],
+    convictions: list[ParsedConviction],
+    case_category: str,
+) -> list[str]:
+    """Return the reasons a parsed summary should not be trusted.
+
+    These are not parse errors, and that is the whole point. When the Clerk
+    changes its markup the parser does not raise; it quietly returns less.
+    A criminal docket whose count rows were relabelled still parses, still
+    reports status "found", and still says "criminal" -- it just comes back
+    with no charges, which downstream reads exactly like a docket with
+    nothing on it. Silence is the dangerous answer here, so each check below
+    describes a result the parser produced happily that cannot be right.
+
+    Returns human-readable strings, in the order they should be shown. They
+    go in front of a reviewer, so they say what is wrong with this case, not
+    which selector missed.
+    """
+    anomalies: list[str] = []
+
+    if len(fields) < _MIN_SUMMARY_FIELDS:
+        anomalies.append(
+            f"The case summary held only {len(fields)} "
+            f"{'row' if len(fields) == 1 else 'rows'}, too few to be a real "
+            "docket. The Clerk's page layout has probably changed."
+        )
+
+    if case_category in _CHARGE_BEARING_CATEGORIES and not convictions:
+        summary_text = " ".join(f"{label} {value}" for label, value in fields)
+        if _COUNT_HINT_RE.search(summary_text):
+            anomalies.append(
+                "No charges could be read from this case, but the summary "
+                "still mentions counts or charges. The Clerk has most likely "
+                "relabelled the charge rows."
+            )
+        else:
+            anomalies.append(
+                f"This is a {case_category} case, but no charges could be "
+                "read from it. Check the case on the Clerk's own site before "
+                "relying on this record."
+            )
+
+    summary_number = _field_map(fields).get("case number", "")
+    if summary_number and requested_case_number:
+        if _compact_case_number(summary_number) != _compact_case_number(
+            requested_case_number
+        ):
+            anomalies.append(
+                f"The summary that came back is for {summary_number}, not "
+                f"{requested_case_number}. This record may belong to a "
+                "different case."
+            )
+
+    return anomalies
+
+
 def _utc_now_iso() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -350,6 +452,21 @@ def _build_result(
     )
     if case_category == "civil":
         convictions = []
+
+    # Only a result the parser was happy with can be demoted. The other
+    # statuses already say something went wrong and carry their own message.
+    anomalies: list[str] = []
+    if status == "found":
+        anomalies = check_invariants(
+            requested_case_number=case_number,
+            fields=fields,
+            convictions=convictions,
+            case_category=case_category,
+        )
+        if anomalies:
+            status = "suspect"
+            message = "Case summary parsed, but it did not pass its checks."
+
     return CaseSearchResult(
         case_number=case_number,
         status=status,
@@ -365,6 +482,7 @@ def _build_result(
         content_sha256=_sha256(raw_content) if raw_content else "",
         raw_content=raw_content,
         message=message,
+        anomalies=anomalies,
     )
 
 
@@ -513,4 +631,5 @@ def result_to_dict(result: CaseSearchResult) -> dict[str, Any]:
         "content_sha256": result.content_sha256,
         "parser_version": result.parser_version,
         "message": result.message,
+        "anomalies": list(result.anomalies),
     }

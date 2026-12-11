@@ -17,6 +17,7 @@ function Field({ label, value }) {
 export default function ResultStep({
   caseRecord,
   notice,
+  anomalies = [],
   error,
   source,
   busy = false,
@@ -41,6 +42,21 @@ export default function ResultStep({
         <p className="banner banner--success" role="status">
           {notice}
         </p>
+      )}
+
+      {anomalies.length > 0 && (
+        <div className="banner banner--caution" role="alert">
+          <strong>This record may be incomplete.</strong>
+          <ul className="banner-list">
+            {anomalies.map((anomaly) => (
+              <li key={anomaly}>{anomaly}</li>
+            ))}
+          </ul>
+          <p>
+            It was still saved, so nothing is lost. Check the case on the
+            Clerk&rsquo;s own site before relying on what is shown here.
+          </p>
+        </div>
       )}
 
       {error && (

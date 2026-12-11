@@ -134,6 +134,91 @@ describe('ProcessingScreen Case Search workflow', () => {
     expect(await screen.findByText(/civil case/i)).toBeInTheDocument()
   })
 
+  it('shows the case with a warning when the scrape is suspect', async () => {
+    // A suspect result is not an error: the case was retrieved and stored,
+    // but it failed one of the scraper's checks, so it must be shown and
+    // flagged rather than presented as reliable.
+    const suspect = {
+      ...criminalPayload,
+      notice: 'SYN-1 was retrieved from the Clerk and stored.',
+      search: {
+        ...criminalPayload.search,
+        status: 'suspect',
+        message: 'Case summary parsed, but it did not pass its checks.',
+        anomalies: [
+          'No charges could be read from this case, but the summary still mentions counts or charges.',
+        ],
+      },
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => suspect,
+    })
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+
+    // The record is still shown.
+    expect(await screen.findByRole('heading', { name: /clerk search result/i })).toBeInTheDocument()
+    expect(screen.getByText('THEFT M1')).toBeInTheDocument()
+
+    // And it is flagged.
+    const warning = screen.getByRole('alert')
+    expect(warning).toHaveTextContent(/this record may be incomplete/i)
+    expect(warning).toHaveTextContent(/no charges could be read/i)
+  })
+
+  it('does not show a success notice beside a suspect warning', async () => {
+    // Reading "retrieved and stored" above "no charges could be read", a
+    // reviewer believes the reassuring one.
+    const suspect = {
+      ...criminalPayload,
+      notice: 'SYN-1 was retrieved from the Clerk and stored.',
+      search: {
+        ...criminalPayload.search,
+        status: 'suspect',
+        anomalies: ['This is a criminal case, but no charges could be read from it.'],
+      },
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => suspect,
+    })
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+
+    await screen.findByRole('alert')
+    expect(screen.queryByText(/was retrieved from the clerk and stored/i)).not.toBeInTheDocument()
+  })
+
+  it('still treats other non-found statuses as failures', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ...criminalPayload,
+        case: null,
+        search: {
+          ...criminalPayload.search,
+          status: 'blocked',
+          message: 'Site redirected to access_denied.',
+        },
+      }),
+    })
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/access_denied/i)
+    expect(screen.queryByRole('heading', { name: /clerk search result/i })).not.toBeInTheDocument()
+  })
+
   it('moves from result to validation when Validate is clicked', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const href = String(url)

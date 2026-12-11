@@ -264,6 +264,34 @@
   color: var(--text-primary);
 }
 
+/*
+ * Filled warning, for a warning that answers something the user just did --
+ * as opposed to .banner--warning above, which is a standing note set beside
+ * content. By the same rule that keeps success and error filled: feedback on
+ * an action the reviewer just took has to compete with the result underneath
+ * it, and a hairline note next to a full case record loses.
+ */
+.banner--caution {
+  border-left-color: var(--support-warning);
+  background: var(--notification-warning);
+  color: var(--text-primary);
+}
+
+/* A banner carrying more than one line needs the blocks spaced. */
+.banner > * + * {
+  margin-top: var(--spacing-03);
+}
+
+.banner-list {
+  margin: 0;
+  padding-left: var(--spacing-05);
+  list-style: disc;
+}
+
+.banner-list li + li {
+  margin-top: var(--spacing-02);
+}
+
 .banner--info {
   border-left-color: var(--support-info);
   background: var(--notification-info);

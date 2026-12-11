@@ -17,7 +17,11 @@ from export.chs import build_chs_workbook
 from db import initialize_database, search_and_store
 from db.connection import DEFAULT_DB_PATH, has_rules_schema
 from db.ingest import IngestResult
-from scraper.hamilton_clerk import CaseSearchResult, parse_case_summary
+from scraper.hamilton_clerk import (
+    PARSED_STATUSES,
+    CaseSearchResult,
+    parse_case_summary,
+)
 
 # The client the UI falls back to when a request names no case. Overridable so
 # a demo can put its own seeded client there: the assessment view with no case
@@ -334,6 +338,9 @@ def search_result_payload(
         "case_category": result.case_category,
         "case_status": result.case_status,
         "message": result.message or None,
+        # Empty on a clean parse. Non-empty means the record is shown with a
+        # warning rather than trusted; see scraper.check_invariants.
+        "anomalies": list(result.anomalies),
         "fields": [{"label": label, "value": value} for label, value in result.fields],
         "convictions": [
             {
@@ -451,7 +458,7 @@ def resolve_case_for_ui(
         timeout=timeout,
     )
     search = payload["search"]
-    if search.get("status") != "found":
+    if search.get("status") not in PARSED_STATUSES:
         return {
             **payload,
             "source": "clerk",

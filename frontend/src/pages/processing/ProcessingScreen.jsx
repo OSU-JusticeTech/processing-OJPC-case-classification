@@ -19,6 +19,9 @@ export default function ProcessingScreen() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
+  // Reasons the scrape did not pass its own checks. Non-empty means the case
+  // is shown with a warning instead of being presented as reliable.
+  const [anomalies, setAnomalies] = useState([])
   const [source, setSource] = useState(null)
   const [caseRecord, setCaseRecord] = useState(null)
   const [signature, setSignature] = useState(null)
@@ -35,6 +38,7 @@ export default function ProcessingScreen() {
     setBusy(false)
     setError(null)
     setNotice(null)
+    setAnomalies([])
     setSource(null)
     setCaseRecord(null)
     setSignature(null)
@@ -51,6 +55,7 @@ export default function ProcessingScreen() {
   async function runSearch(trimmed, { forceRefresh = false } = {}) {
     setError(null)
     setNotice(null)
+    setAnomalies([])
     setBusy(true)
     try {
       const result = await searchAndStoreCase(trimmed, { forceRefresh })
@@ -60,13 +65,19 @@ export default function ProcessingScreen() {
         setError(`No case found on the Clerk site for ${trimmed}.`)
         return
       }
-      if (status && status !== 'found') {
+      // 'suspect' is not a failure: the case was retrieved and stored, but it
+      // failed one of the scraper's checks. Showing it is right; presenting it
+      // as reliable is not, so it falls through to the warning below.
+      if (status && status !== 'found' && status !== 'suspect') {
         setError(
           result.search?.message ||
             `Search returned status “${status}”.`,
         )
         return
       }
+
+      const warnings = result.search?.anomalies || []
+      setAnomalies(warnings)
 
       const record = result.case || result.stored_cases?.[0]
       if (!record) {
@@ -76,10 +87,14 @@ export default function ProcessingScreen() {
 
       setCaseRecord(record)
       setSource(result.source || (result.was_already_stored ? 'database' : 'clerk'))
+      // No green banner next to a warning: a reviewer reading "retrieved and
+      // stored" above "no charges could be read" takes the reassuring one.
       setNotice(
-        forceRefresh
-          ? `${trimmed} was re-retrieved from the Clerk.`
-          : result.notice ||
+        warnings.length
+          ? null
+          : forceRefresh
+            ? `${trimmed} was re-retrieved from the Clerk.`
+            : result.notice ||
               (result.was_already_stored
                 ? `Loaded stored case ${trimmed}.`
                 : `${trimmed} was retrieved from the Clerk and stored.`),
@@ -151,6 +166,7 @@ export default function ProcessingScreen() {
         <ResultStep
           caseRecord={caseRecord}
           notice={notice}
+          anomalies={anomalies}
           error={error}
           source={source}
           busy={busy}
