@@ -442,3 +442,176 @@ describe('StoredScreen stored-record drift', () => {
     expect(screen.queryByText(/no longer match/i)).not.toBeInTheDocument()
   })
 })
+
+describe('StoredScreen people and multi-case records', () => {
+  // Case-first ownership means a person's cases only come together when a
+  // reviewer says they are the same person. Until then an assessment covers
+  // one case, and the statute counts felonies across the whole record, so
+  // which scope is on screen is the difference between two legal answers.
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const TWO_CASE_ROWS = [
+    {
+      ...CASES[0],
+      client_id: 7,
+      client_name: 'JOHN SMITH',
+      client_case_count: 2,
+    },
+    {
+      ...CASES[1],
+      client_id: 7,
+      client_name: 'JOHN SMITH',
+      client_case_count: 2,
+    },
+  ]
+
+  const DETAIL_WITH_PERSON = {
+    stored_cases: [
+      {
+        ...DETAIL.stored_cases[0],
+        client_id: 7,
+        client: { id: 7, full_name: 'JOHN SMITH', aliases: 'JOHN A SMITH' },
+      },
+    ],
+  }
+
+  const PEOPLE = {
+    clients: [
+      { id: 7, full_name: 'JOHN SMITH', case_count: 2, case_numbers: ['SYN-1001', 'SYN-1002'], aliases: [] },
+      { id: 9, full_name: 'J SMITH', case_count: 1, case_numbers: ['SYN-9009'], aliases: [] },
+    ],
+  }
+
+  function mockPeopleApi({ onFetch } = {}) {
+    return vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      const href = String(url)
+      onFetch?.(href, init)
+      if (href.includes('/api/processing/clients/merge')) {
+        return { ok: true, status: 200, json: async () => ({ moved: { cases: 1 } }) }
+      }
+      if (href.includes('/api/processing/clients')) {
+        return { ok: true, status: 200, json: async () => PEOPLE }
+      }
+      if (href.includes('/api/processing/eligibility')) {
+        return { ok: true, status: 200, json: async () => ELIGIBILITY }
+      }
+      if (href.includes('/api/processing/cases/lookup')) {
+        return { ok: true, status: 200, json: async () => DETAIL_WITH_PERSON }
+      }
+      if (href.includes('/api/processing/cases/integrity')) {
+        return { ok: true, status: 200, json: async () => CLEAN_INTEGRITY }
+      }
+      return { ok: true, status: 200, json: async () => ({ cases: TWO_CASE_ROWS }) }
+    })
+  }
+
+  function renderScreen() {
+    render(
+      <MemoryRouter>
+        <AuthProvider>
+          <StoredScreen />
+        </AuthProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  async function openFirstCase() {
+    const row = (await screen.findByText('SYN-1001')).closest('tr')
+    await userEvent.click(within(row).getByRole('button', { name: /view/i }))
+  }
+
+  it('shows which person a case belongs to', async () => {
+    mockPeopleApi()
+    renderScreen()
+
+    const row = (await screen.findByText('SYN-1001')).closest('tr')
+    expect(within(row).getByText('JOHN SMITH')).toBeInTheDocument()
+    expect(within(row).getByText(/2 cases/)).toBeInTheDocument()
+  })
+
+  it('offers to assess the whole record when there is more than one case', async () => {
+    mockPeopleApi()
+    renderScreen()
+    await openFirstCase()
+
+    expect(
+      await screen.findByLabelText(/assess this person.s whole record \(2 cases\)/i),
+    ).toBeInTheDocument()
+  })
+
+  it('asks for the record by person, not by case, when widened', async () => {
+    const urls = []
+    mockPeopleApi({ onFetch: (href) => urls.push(href) })
+    renderScreen()
+    await openFirstCase()
+
+    await userEvent.click(
+      await screen.findByLabelText(/assess this person.s whole record/i),
+    )
+
+    await waitFor(() => {
+      expect(
+        urls.some((u) => u.includes('client_id=7') && !u.includes('case_number')),
+      ).toBe(true)
+    })
+    expect(
+      screen.getByText(/counted across all of them/i),
+    ).toBeInTheDocument()
+  })
+
+  it('merges another record into this one on request', async () => {
+    const calls = []
+    mockPeopleApi({
+      onFetch: (href, init) => {
+        if (href.includes('/clients/merge')) calls.push(JSON.parse(init.body))
+      },
+    })
+    renderScreen()
+    await openFirstCase()
+
+    await userEvent.selectOptions(
+      await screen.findByLabelText(/same person as another record/i),
+      '9',
+    )
+    await userEvent.click(screen.getByRole('button', { name: /merge into this record/i }))
+
+    await waitFor(() => {
+      expect(calls).toEqual([{ source_client_id: 9, target_client_id: 7 }])
+    })
+  })
+
+  it('does not offer the whole record for a person with one case', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      const href = String(url)
+      if (href.includes('/api/processing/clients')) {
+        return { ok: true, status: 200, json: async () => ({ clients: [] }) }
+      }
+      if (href.includes('/api/processing/eligibility')) {
+        return { ok: true, status: 200, json: async () => ELIGIBILITY }
+      }
+      if (href.includes('/api/processing/cases/lookup')) {
+        return { ok: true, status: 200, json: async () => DETAIL_WITH_PERSON }
+      }
+      if (href.includes('/api/processing/cases/integrity')) {
+        return { ok: true, status: 200, json: async () => CLEAN_INTEGRITY }
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          cases: [{ ...CASES[0], client_id: 7, client_name: 'JOHN SMITH', client_case_count: 1 }],
+        }),
+      }
+    })
+    renderScreen()
+    await openFirstCase()
+
+    // Named in the table row and again in the person panel.
+    expect((await screen.findAllByText('JOHN SMITH')).length).toBeGreaterThan(0)
+    expect(
+      screen.queryByLabelText(/whole record/i),
+    ).not.toBeInTheDocument()
+  })
+})

@@ -3,8 +3,10 @@ import { useLocation } from 'react-router-dom'
 import {
   checkStoredIntegrity,
   fetchEligibility,
+  listPeople,
   listStoredCases,
   lookupStoredCase,
+  mergePeople,
 } from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
 import EligibilityPanel from '../processing/EligibilityPanel.jsx'
@@ -33,6 +35,7 @@ function matches(row, query) {
     row.case_category,
     row.status,
     row.judge,
+    row.client_name,
   ].some((field) => String(field ?? '').toLowerCase().includes(needle))
 }
 
@@ -50,6 +53,13 @@ export default function StoredScreen() {
   // rather than on a button, because drift nobody goes looking for is
   // exactly the kind that reaches a reviewer.
   const [drift, setDrift] = useState(null)
+  // Whether the assessment covers this case alone or the person's whole
+  // record. The statute counts felonies across the record, so for anybody
+  // with more than one case these are two different answers.
+  const [wholeRecord, setWholeRecord] = useState(false)
+  const [people, setPeople] = useState([])
+  const [mergeInto, setMergeInto] = useState('')
+  const [merging, setMerging] = useState(false)
   const location = useLocation()
   // Case Search hands the stored case number over on a successful search.
   const arrivedWith = location.state?.caseNumber
@@ -60,6 +70,13 @@ export default function StoredScreen() {
     try {
       const result = await listStoredCases()
       setCases(result.cases || [])
+      try {
+        setPeople((await listPeople()).clients || [])
+      } catch {
+        // The merge control is the only thing that needs this; the page
+        // works without it.
+        setPeople([])
+      }
     } catch (err) {
       setError(err.message || 'Could not load stored cases.')
     } finally {
@@ -115,6 +132,8 @@ export default function StoredScreen() {
       )
       if (anyCriminal) {
         try {
+          // Case-scoped on open. Widening to the whole record is the
+          // reviewer's choice, because it changes what the numbers mean.
           setEligibility(await fetchEligibility(caseNumber))
         } catch (err) {
           // The case details are worth showing even when the assessment is not
@@ -133,10 +152,45 @@ export default function StoredScreen() {
     }
   }
 
+  /** Swap the assessment between this case and the person's whole record. */
+  async function showWholeRecord(next, clientId, caseNumber) {
+    setWholeRecord(next)
+    setDetailBusy(true)
+    try {
+      setEligibility(
+        next
+          ? await fetchEligibility(null, undefined, clientId)
+          : await fetchEligibility(caseNumber),
+      )
+    } catch (err) {
+      setNotice(err.message || 'Could not load that assessment.')
+    } finally {
+      setDetailBusy(false)
+    }
+  }
+
+  async function handleMerge(targetId) {
+    const source = Number(mergeInto)
+    if (!source || !targetId) return
+    setMerging(true)
+    try {
+      await mergePeople(source, targetId)
+      setMergeInto('')
+      await refresh()
+      if (selected) await handleOpen(selected)
+    } catch (err) {
+      setNotice(err.message || 'Could not merge those records.')
+    } finally {
+      setMerging(false)
+    }
+  }
+
   function handleClose() {
     setSelected(null)
     setDetail([])
     setEligibility(null)
+    setWholeRecord(false)
+    setMergeInto('')
     setNotice(null)
   }
 
@@ -183,7 +237,7 @@ export default function StoredScreen() {
             onSubmit={(e) => e.preventDefault()}
           >
             <label htmlFor="stored-filter" className="field-label">
-              Filter by case number, id, court, status or judge
+              Filter by case number, person, id, court, status or judge
             </label>
             <div className="search-row">
               <input
@@ -191,7 +245,7 @@ export default function StoredScreen() {
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="e.g. SYN-1001, Hamilton, criminal"
+                placeholder="e.g. SYN-1001, John Smith, Hamilton, criminal"
                 autoComplete="off"
               />
               <button
@@ -240,6 +294,7 @@ export default function StoredScreen() {
                   <tr>
                     <th>Id</th>
                     <th>Case number</th>
+                    <th>Person</th>
                     <th>Court</th>
                     <th>Category</th>
                     <th>Status</th>
@@ -250,7 +305,7 @@ export default function StoredScreen() {
                 <tbody>
                   {visible.length === 0 ? (
                     <tr>
-                      <td colSpan={7}>
+                      <td colSpan={8}>
                         <span className="hint">
                           No stored case matches “{query}”.
                         </span>
@@ -268,6 +323,15 @@ export default function StoredScreen() {
                       >
                         <td>{display(row.id)}</td>
                         <td>{display(row.case_number)}</td>
+                        <td>
+                          {display(row.client_name)}
+                          {row.client_case_count > 1 && (
+                            <span className="hint">
+                              {' '}
+                              · {row.client_case_count} cases
+                            </span>
+                          )}
+                        </td>
                         <td>{display(row.court)}</td>
                         <td>{display(row.case_category)}</td>
                         <td>{display(row.status)}</td>
@@ -308,6 +372,95 @@ export default function StoredScreen() {
                 Close
               </button>
             </div>
+
+            {!detailBusy && detail.length > 0 && (() => {
+              const record = detail[0]
+              const clientId = record.client_id
+              const row = cases.find((c) => c.client_id === clientId)
+              const caseCount = row?.client_case_count ?? 1
+              const others = people.filter((p) => p.id !== clientId)
+              return (
+                <div className="person-panel">
+                  <p>
+                    <strong>{display(record.client?.full_name)}</strong>
+                    {caseCount > 1 && (
+                      <span className="hint"> · {caseCount} cases on this record</span>
+                    )}
+                    {record.client?.aliases && (
+                      <span className="hint">
+                        {' '}
+                        · also recorded as {record.client.aliases}
+                      </span>
+                    )}
+                  </p>
+
+                  {caseCount > 1 && (
+                    <>
+                      {/*
+                        * R.C. 2953.32(A)(1)(i) counts felonies across a
+                        * person's whole record, so for anybody with more
+                        * than one case these are two different answers and
+                        * the reviewer has to know which one is on screen.
+                        */}
+                      <label className="person-scope">
+                        <input
+                          type="checkbox"
+                          checked={wholeRecord}
+                          disabled={detailBusy}
+                          onChange={(e) =>
+                            showWholeRecord(
+                              e.target.checked,
+                              clientId,
+                              record.case_number,
+                            )
+                          }
+                        />{' '}
+                        Assess this person&rsquo;s whole record ({caseCount} cases)
+                      </label>
+                      {wholeRecord && (
+                        <p className="hint">
+                          Showing every case on this record. Felony counts are
+                          counted across all of them, which is how the statute
+                          reads.
+                        </p>
+                      )}
+                    </>
+                  )}
+
+                  {others.length > 0 && (
+                    <div className="person-merge">
+                      <label htmlFor="merge-into">
+                        Same person as another record?
+                      </label>
+                      <select
+                        id="merge-into"
+                        value={mergeInto}
+                        onChange={(e) => setMergeInto(e.target.value)}
+                      >
+                        <option value="">Choose a record…</option>
+                        {others.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.full_name} ({p.case_numbers.join(', ')})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        disabled={!mergeInto || merging}
+                        onClick={() => handleMerge(clientId)}
+                      >
+                        {merging ? 'Merging…' : 'Merge into this record'}
+                      </button>
+                      <p className="hint">
+                        Their cases move onto this record and are assessed
+                        together. Their name is kept as an alias.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )
+            })()}
 
             {detailBusy && <p className="hint">Loading case…</p>}
 

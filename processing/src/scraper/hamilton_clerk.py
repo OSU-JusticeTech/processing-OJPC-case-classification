@@ -282,6 +282,14 @@ class CaseSearchResult:
     anomalies: list[str] = field(default_factory=list)
 
     @property
+    def defendant_name(self) -> str | None:
+        """Who this case is about, as the docket caption gives it."""
+        for label, value in self.fields:
+            if label.strip().lower() == "case caption":
+                return defendant_from_caption(value)
+        return None
+
+    @property
     def found(self) -> bool:
         """A case summary was parsed and nothing about it looked wrong."""
         return self.status == "found"
@@ -355,6 +363,28 @@ def search_params_for(case_number: str, courts: list[str]) -> dict[str, str]:
 def build_search_params(case_number: str) -> tuple[dict[str, str], list[str]]:
     courts = detect_courts(case_number)
     return search_params_for(case_number, courts), courts
+
+
+# "STATE OF OHIO vs. SYNTHETIC DEFENDANT" -- the only place the docket
+# summary names the person the case is about.
+_CAPTION_SPLIT_RE = re.compile(r"\s+v(?:s)?\.?\s+", re.I)
+
+
+def defendant_from_caption(caption: str | None) -> str | None:
+    """The defendant's name out of a case caption, or None.
+
+    Returns None rather than a guess. A wrong name on a person's record is
+    worse than no name: it is the thing a reviewer would search for later,
+    and it would quietly attach somebody else's case to them.
+    """
+    if not caption:
+        return None
+    parts = _CAPTION_SPLIT_RE.split(caption.strip(), maxsplit=1)
+    if len(parts) != 2:
+        # "IN RE: ...", or a caption shaped in some way we have not seen.
+        return None
+    name = parts[1].strip(" .,")
+    return name or None
 
 
 def looks_like_a_miss(page_text: str) -> bool:

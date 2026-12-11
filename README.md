@@ -192,6 +192,29 @@ cd submission
 
 ---
 
+## Whose case is whose
+
+Every lookup used to attach to a single shared client row. That was not
+just untidy: the felony tally in R.C. 2953.32(A)(1)(i) is counted across a
+person's whole record, so one person's assessment counted the felonies of
+everybody else who had ever been looked up on the same installation. The
+same case, on the same screen, gave a different legal answer depending on
+who had been searched before it.
+
+Cases now belong to people, case-first: a case that is new to the database
+gets its own person, named from the docket's own caption where it has one
+(`STATE OF OHIO vs. ...`) and `Unidentified (<case number>)` where it does
+not -- never a guessed name, because a wrong name is what would attract
+somebody else's case later. A reviewer puts cases together with **Same
+person as another record?** on the Stored cases screen; the other name is
+kept as an alias. Nothing is matched up automatically, because automatic
+name matching is how two different John Smiths come to share a tally.
+
+Where a person has more than one case, **Assess this person's whole
+record** widens the assessment from the one case to all of them, which is
+the scope the statute actually reads on. The two answers differ, so the
+screen says which one is showing.
+
 ## Talking to the Clerk
 
 Requests go through `ClerkSession`, which retries transient failures and

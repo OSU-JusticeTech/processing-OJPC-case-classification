@@ -58,9 +58,47 @@ export async function listStoredCases() {
  * R.C. 2953.32(A)(1)(i) is a record-level question, so the engine always
  * counts across the whole client record regardless.
  */
-export async function fetchEligibility(caseNumber, asOfDate) {
+/** Everyone with at least one stored case. */
+export async function listPeople() {
+  const response = await fetch(`${API_URL}/api/processing/clients`)
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/**
+ * Put one person's cases onto another, because they are the same person.
+ *
+ * Explicit on purpose: matching people up by name automatically is how two
+ * different John Smiths come to share a felony tally.
+ */
+export async function mergePeople(sourceClientId, targetClientId) {
+  const response = await fetch(`${API_URL}/api/processing/clients/merge`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      source_client_id: sourceClientId,
+      target_client_id: targetClientId,
+    }),
+  })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+export async function fetchEligibility(caseNumber, asOfDate, clientId) {
   const params = new URLSearchParams()
   if (caseNumber) params.set('case_number', caseNumber)
+  // A whole record rather than one case. The felony tally in
+  // R.C. 2953.32(A)(1)(i) is counted across every case a person has, so this
+  // is the assessment that matches how the statute reads.
+  if (clientId) params.set('client_id', String(clientId))
   if (asOfDate) params.set('as_of_date', asOfDate)
   const query = params.toString()
   const response = await fetch(

@@ -48,3 +48,40 @@
 .stored-detail-head .card-title {
   margin-bottom: 0;
 }
+
+/* The person a case belongs to, and what can be done about it.
+ *
+ * Set apart from the case fields below it because it is about the record
+ * rather than this one case: whether the assessment covers one case or all
+ * of them is the difference between two legal answers. */
+.person-panel {
+  padding: var(--spacing-05);
+  margin-bottom: var(--spacing-05);
+  background: var(--layer-accent-01);
+  border-left: 3px solid var(--border-interactive);
+}
+
+.person-panel > * + * {
+  margin-top: var(--spacing-03);
+}
+
+.person-scope {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-02);
+  cursor: pointer;
+}
+
+.person-merge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--spacing-03);
+  padding-top: var(--spacing-03);
+  border-top: 1px solid var(--border-subtle-01);
+}
+
+.person-merge .hint {
+  flex-basis: 100%;
+  margin: 0;
+}

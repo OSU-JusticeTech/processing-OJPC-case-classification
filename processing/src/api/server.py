@@ -43,6 +43,8 @@ from workflow import (
     export_case_chs_xlsx,
     get_cases_from_db,
     anomalies_for_client,
+    list_people,
+    merge_clients,
     list_stored_cases,
     open_workflow_db,
     resolve_case_for_ui,
@@ -460,6 +462,38 @@ def list_cases() -> dict[str, Any]:
     return {"cases": list_stored_cases(connection)}
 
 
+@app.get("/api/processing/clients")
+def list_clients() -> dict[str, Any]:
+    """Everyone with at least one stored case."""
+    connection, _ = _require_db()
+    return {"clients": list_people(connection)}
+
+
+class MergeClientsRequest(BaseModel):
+    source_client_id: int
+    target_client_id: int
+
+
+@app.post("/api/processing/clients/merge")
+def merge_client_records(body: MergeClientsRequest) -> dict[str, Any]:
+    """Put one person's cases onto another, because they are the same person.
+
+    Explicit on purpose. Matching people up by name automatically is how two
+    different John Smiths come to share a felony tally, which is the bug
+    per-case ownership exists to prevent.
+    """
+    connection, _ = _require_db()
+    try:
+        result = merge_clients(
+            connection,
+            source_client_id=body.source_client_id,
+            target_client_id=body.target_client_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
 @app.get("/api/processing/cases/integrity")
 def cases_integrity(
     limit: int = Query(200, ge=1, le=5000),
@@ -573,6 +607,7 @@ def _with_case_anomalies(
 @app.get("/api/processing/eligibility")
 def eligibility(
     case_number: str | None = Query(None),
+    client_id_param: int | None = Query(None, alias="client_id"),
     as_of_date: str | None = Query(None, description="ISO date; defaults to today"),
     ruleset_version: str | None = Query(None),
 ) -> dict[str, Any]:
@@ -585,6 +620,10 @@ def eligibility(
     connection, client_id = _require_db()
 
     case_id: int | None = None
+    if client_id_param is not None:
+        # The whole record: every case this person has, which is what the
+        # felony tally in R.C. 2953.32(A)(1)(i) is counted over anyway.
+        client_id = client_id_param
     if case_number:
         trimmed = case_number.strip()
         rows = connection.execute(

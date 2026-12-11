@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from scraper.hamilton_clerk import (
@@ -424,17 +425,27 @@ def ingest_case_search(
 def search_and_store(
     connection: sqlite3.Connection,
     *,
-    client_id: int,
+    client_id: int | None = None,
     case_number: str,
     session=None,
     timeout: float = 30,
+    resolve_client: Callable[[CaseSearchResult], int] | None = None,
 ) -> tuple[CaseSearchResult, IngestResult]:
     """Run Hamilton Clerk search and persist the outcome for a client.
 
     Re-ingest auto-preserves staff edits (see ingest_case_search).
+
+    `resolve_client` is given the scrape and returns the person it belongs
+    to. It runs after the search rather than before so that a lookup which
+    finds nothing does not leave an empty person behind -- and so the
+    person can be named from the docket's own caption.
     """
     from scraper.hamilton_clerk import search_case_by_number
 
     result = search_case_by_number(case_number, session=session, timeout=timeout)
+    if resolve_client is not None:
+        client_id = resolve_client(result)
+    if client_id is None:
+        raise ValueError("search_and_store needs a client_id or resolve_client.")
     ingest = ingest_case_search(connection, client_id=client_id, result=result)
     return result, ingest

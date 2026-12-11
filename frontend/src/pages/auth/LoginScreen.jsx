@@ -78,10 +78,20 @@ export default function LoginScreen() {
           </button>
         </form>
 
-        <p className="login-footer">
-          Access is restricted to authorized OJPC accounts.
+        {/*
+          * Says what this screen actually does. api/auth.js accepts any
+          * non-empty email and password -- real sign-in was reverted in #20
+          * pending live testing with OJPC and OSU accounts. Telling a
+          * reviewer that access is restricted when it is not is worse than
+          * saying nothing: it invites them to treat an unprotected screen as
+          * a protected one, with client records on it.
+          */}
+        <p className="login-footer login-footer--notice">
+          <strong>Sign-in is not connected to OJPC accounts yet.</strong>
           <br />
-          Contact your administrator if you need access.
+          Any email and password will open the tool, so this screen does not
+          keep anyone out. Protect this computer the way you would the paper
+          files.
         </p>
       </div>
       {showDisclaimer && <DisclaimerModal onAgree={handleAgree} />}
