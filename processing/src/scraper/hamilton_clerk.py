@@ -9,6 +9,9 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any
@@ -16,6 +19,8 @@ from urllib.parse import urljoin
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 PARSER_NAME = "hamilton_clerk"
 SOURCE_NAME = "Hamilton County Clerk"
@@ -71,6 +76,29 @@ DEFAULT_HEADERS = {
     "Accept-Language": "en-US,en;q=0.9",
 }
 
+# --- how we talk to the Clerk -------------------------------------------
+#
+# Two separate concerns, both about being a good guest on someone else's
+# public records site: retry what is worth retrying, and do not arrive in
+# bursts.
+
+CLERK_MIN_INTERVAL_ENV = "OJPC_CLERK_MIN_INTERVAL"
+CLERK_RETRIES_ENV = "OJPC_CLERK_RETRIES"
+
+# One second between requests. A single lookup never notices it -- the gap is
+# only enforced against the previous request on the same session -- but a
+# client with eight cases becomes a steady walk instead of a burst.
+DEFAULT_MIN_INTERVAL = 1.0
+
+# Three attempts after the first. Past that a site is not having a blip.
+DEFAULT_RETRIES = 3
+
+# Transient only. 403 and 404 are answers, not failures: retrying a block
+# makes it a worse block, and retrying a miss just asks the same question
+# again. 429 is included because it is the site telling us the rate is the
+# problem, and urllib3 honours its Retry-After.
+RETRY_STATUSES = (429, 500, 502, 503, 504)
+
 # Labels that look like conviction / count lines in the summary table
 _COUNT_LABEL_RE = re.compile(r"^Count\s*:?\s*(\d+)\s*$", re.I)
 # Explicit degree tokens only (F1, M1, …). Do NOT treat ORC codes like 2911-02A2 as degrees.
@@ -107,6 +135,106 @@ _COUNT_HINT_RE = re.compile(r"\bcounts?\b|\bcharges?\b|\boffenses?\b", re.I)
 
 # Dockets where an absence of counts is itself the suspicious part.
 _CHARGE_BEARING_CATEGORIES = frozenset({"criminal", "traffic"})
+
+
+def _env_number(name: str, default: float) -> float:
+    """Read a numeric override, falling back on anything unusable."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
+
+
+class ClerkSession(requests.Session):
+    """A requests Session that retries transient failures and paces itself.
+
+    Retries cover the failures that are nobody's decision: a dropped
+    connection, a 502 from a reverse proxy, a 429. Without them a single
+    blip surfaces to the reviewer as "Search failed", for a case that would
+    have loaded a second later.
+
+    Pacing is the other half. The scraper makes two requests per case, and
+    one client can have many cases, so an unpaced loop arrives at a county
+    records site as a burst -- which is how a scraper earns the
+    access_denied redirect this module already has a status for. The gap is
+    held per session, which is the other reason to reuse one: a fresh
+    session per case has nothing to pace against.
+    """
+
+    def __init__(
+        self,
+        *,
+        min_interval: float | None = None,
+        retries: int | None = None,
+    ) -> None:
+        super().__init__()
+        self.headers.update(DEFAULT_HEADERS)
+        self._min_interval = (
+            _env_number(CLERK_MIN_INTERVAL_ENV, DEFAULT_MIN_INTERVAL)
+            if min_interval is None
+            else min_interval
+        )
+        self._last_request_at: float | None = None
+        # Parsed once per session: the search form's action and method do not
+        # change between cases, and re-fetching that page for every case
+        # doubles our request count for nothing.
+        self.form_cache: dict[str, tuple[str, str]] = {}
+
+        total = (
+            int(_env_number(CLERK_RETRIES_ENV, DEFAULT_RETRIES))
+            if retries is None
+            else retries
+        )
+        retry = Retry(
+            total=total,
+            connect=total,
+            read=total,
+            status=total,
+            status_forcelist=RETRY_STATUSES,
+            # The search is a POST, but it is a read: it asks the Clerk for a
+            # case summary and changes nothing. Leaving POST out would mean
+            # retrying none of the requests that matter.
+            allowed_methods=frozenset({"GET", "POST"}),
+            backoff_factor=0.5,
+            backoff_max=8.0,
+            respect_retry_after_header=True,
+            # The callers here read status codes themselves and turn them
+            # into a CaseSearchResult; raising would bypass all of that.
+            raise_on_status=False,
+        )
+        adapter = HTTPAdapter(max_retries=retry)
+        self.mount("https://", adapter)
+        self.mount("http://", adapter)
+
+    def request(self, method, url, *args, **kwargs):  # type: ignore[override]
+        if self._min_interval > 0 and self._last_request_at is not None:
+            waited = time.monotonic() - self._last_request_at
+            if waited < self._min_interval:
+                time.sleep(self._min_interval - waited)
+        try:
+            return super().request(method, url, *args, **kwargs)
+        finally:
+            # Measured from the end of the last request, so a slow response
+            # already counts towards the gap.
+            self._last_request_at = time.monotonic()
+
+
+@contextmanager
+def clerk_session(**kwargs: Any) -> Iterator[ClerkSession]:
+    """One session for a run of lookups.
+
+    Reuse is what makes the pacing and the cookie jar mean anything, and it
+    is how a multi-case lookup stops re-fetching the search page per case.
+    """
+    session = ClerkSession(**kwargs)
+    try:
+        yield session
+    finally:
+        session.close()
 
 
 @dataclass(frozen=True)
@@ -552,38 +680,52 @@ def search_case_by_number(
 
     params, courts = build_search_params(case_number)
     owns_session = session is None
-    session = session or requests.Session()
-    if owns_session:
-        session.headers.update(DEFAULT_HEADERS)
+    session = session or ClerkSession()
 
     base_search_url = search_url()
+    # Second and later cases on a shared session skip the search page: its
+    # form has not changed and the cookies it set are already in the jar.
+    # That halves the requests a multi-case lookup makes.
+    cached_form = (
+        session.form_cache.get(base_search_url)
+        if isinstance(session, ClerkSession)
+        else None
+    )
 
     try:
-        response = session.get(base_search_url, timeout=timeout)
-        if response.status_code != 200:
-            return _build_result(
-                case_number=case_number,
-                status="error",
-                court_keys=courts,
-                url=response.url,
-                raw_content=response.content,
-                message=f"Could not load search page (HTTP {response.status_code}).",
-            )
+        if cached_form is not None:
+            action, method = cached_form
+        else:
+            response = session.get(base_search_url, timeout=timeout)
+            if response.status_code != 200:
+                return _build_result(
+                    case_number=case_number,
+                    status="error",
+                    court_keys=courts,
+                    url=response.url,
+                    raw_content=response.content,
+                    message=(
+                        f"Could not load search page (HTTP {response.status_code})."
+                    ),
+                )
 
-        soup = BeautifulSoup(response.text, "html.parser")
-        form = soup.find("form", id="cc_frm")
-        if not form:
-            return _build_result(
-                case_number=case_number,
-                status="form_missing",
-                court_keys=courts,
-                url=response.url,
-                raw_content=response.content,
-                message="Could not find the case-number search form.",
-            )
+            soup = BeautifulSoup(response.text, "html.parser")
+            form = soup.find("form", id="cc_frm")
+            if not form:
+                return _build_result(
+                    case_number=case_number,
+                    status="form_missing",
+                    court_keys=courts,
+                    url=response.url,
+                    raw_content=response.content,
+                    message="Could not find the case-number search form.",
+                )
 
-        action = urljoin(base_search_url, form.get("action") or "")
-        method = (form.get("method") or "get").lower()
+            action = urljoin(base_search_url, form.get("action") or "")
+            method = (form.get("method") or "get").lower()
+            if isinstance(session, ClerkSession):
+                session.form_cache[base_search_url] = (action, method)
+
         request_headers = {"Referer": base_search_url}
 
         if method == "post":

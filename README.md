@@ -192,6 +192,36 @@ cd submission
 
 ---
 
+## Talking to the Clerk
+
+Requests go through `ClerkSession`, which retries transient failures and
+paces itself. Retries cover what is nobody's decision -- a dropped
+connection, a 502 from a reverse proxy, a 429 -- because without them a
+single blip reaches the reviewer as "Search failed" for a case that would
+have loaded a second later. 403 and 404 are left alone: those are answers,
+not failures, and retrying a block only makes it a worse block.
+
+Pacing holds a gap between requests on the same session, one second by
+default. A single lookup never notices it. **Reuse one session across a run
+of lookups**, because both the pacing and the cookie jar live on the
+session, and a loop that builds a fresh one per case defeats both:
+
+```python
+from scraper.hamilton_clerk import clerk_session, search_case_by_number
+
+with clerk_session() as session:
+    for number in case_numbers:
+        result = search_case_by_number(number, session=session)
+```
+
+A shared session also stops re-fetching the search page for every case,
+which halves the requests a multi-case lookup makes.
+
+`OJPC_CLERK_MIN_INTERVAL` and `OJPC_CLERK_RETRIES` override the defaults;
+an unusable value falls back rather than silently disabling pacing.
+
+---
+
 ## Checking stored cases against their source pages
 
 Every Clerk scrape keeps the page it came from, verbatim, in the `snapshots`

@@ -14,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from scraper.hamilton_clerk import (
-    DEFAULT_HEADERS,
+    ClerkSession,
     build_search_params,
     clerk_base_url,
     normalize_case_number,
@@ -62,9 +62,7 @@ def list_case_documents(
 
     _, courts = build_search_params(case_number)
     owns_session = session is None
-    session = session or requests.Session()
-    if owns_session:
-        session.headers.update(DEFAULT_HEADERS)
+    session = session or ClerkSession()
 
     try:
         # Establish cookies the same way a browser search would.
@@ -159,9 +157,7 @@ def fetch_document_bytes(
         raise ValueError(meta.unavailable_reason or "Document is not available.")
 
     owns_session = session is None
-    session = session or requests.Session()
-    if owns_session:
-        session.headers.update(DEFAULT_HEADERS)
+    session = session or ClerkSession()
 
     try:
         session.get(search_url(), timeout=timeout)
