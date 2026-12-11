@@ -96,6 +96,18 @@ describe('EligibilityPanel', () => {
     expect(screen.queryByText(/no charges stored for this client yet/i)).not.toBeInTheDocument()
   })
 
+  it('warns that an assessment is partial when charges are present too', async () => {
+    // A client with one good case and one unreadable one still gets charge
+    // cards, and they read as the whole picture.
+    render(<EligibilityPanel payload={payload()} anomalies={['No charges could be read from B 1700608.']} />)
+
+    const warning = screen.getByRole('alert')
+    expect(warning).toHaveTextContent(/may be missing charges/i)
+    // The verdicts it does have are still shown.
+    expect(screen.getByText('Sealing')).toBeInTheDocument()
+    expect(screen.queryByText(/no charges stored for this client yet/i)).not.toBeInTheDocument()
+  })
+
   it('keeps the plain empty state when nothing is wrong', async () => {
     render(
       <EligibilityPanel

@@ -542,22 +542,31 @@ export default function EligibilityPanel({
         {payload.evaluation_id ? ` · evaluation #${payload.evaluation_id}` : ''}
       </p>
 
+      {/*
+        * An assessment is only as complete as the charges under it. If any
+        * case here failed to parse, the verdicts shown are a partial answer
+        * whether or not the list is empty -- a client with one good case
+        * and one unreadable one still gets charge cards, and they read as
+        * the whole picture.
+        */}
+      {anomalies.length > 0 && (
+        <div className="banner banner--caution" role="alert">
+          <strong>
+            {charges.length === 0
+              ? 'There is nothing to assess, and that is the problem.'
+              : 'This assessment may be missing charges.'}
+          </strong>
+          <p>
+            {charges.length === 0
+              ? 'No charges could be read, so this assessment is empty rather than clear. It is not a finding that there is nothing to seal.'
+              : 'At least one case here did not parse cleanly, so charges may be missing from what is shown below.'}{' '}
+            Check the case on the Clerk&rsquo;s own site.
+          </p>
+        </div>
+      )}
+
       {charges.length === 0 ? (
-        anomalies.length > 0 ? (
-          /*
-           * An empty assessment under a case whose charges could not be
-           * read is not a clean record, and "no charges stored yet" reads
-           * like one. Say which it is.
-           */
-          <div className="banner banner--caution" role="alert">
-            <strong>There is nothing to assess, and that is the problem.</strong>
-            <p>
-              No charges could be read from this case, so this assessment is
-              empty rather than clear. It is not a finding that there is
-              nothing to seal. Check the case on the Clerk&rsquo;s own site.
-            </p>
-          </div>
-        ) : (
+        anomalies.length === 0 && (
           <p className="hint empty-state">
             No charges stored for this client yet.
           </p>

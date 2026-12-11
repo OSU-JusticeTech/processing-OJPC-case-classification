@@ -706,7 +706,9 @@ def search_case_by_number(
             message="No case number provided.",
         )
 
-    params, courts = build_search_params(case_number)
+    # Each attempt below builds its own form data, because the widening
+    # retry searches a different set of courts than this first guess.
+    courts = detect_courts(case_number)
     owns_session = session is None
     session = session or ClerkSession()
 

@@ -147,9 +147,20 @@ describe('StoredScreen', () => {
     const row = screen.getByText('SYN-1001').closest('tr')
     await userEvent.click(within(row).getByRole('button', { name: /view/i }))
 
-    const warning = await screen.findByRole('alert')
-    expect(warning).toHaveTextContent(/this record may be incomplete/i)
-    expect(warning).toHaveTextContent(/no charges could be read/i)
+    // Two warnings on this screen, and they say different things: the
+    // record is incomplete, and the assessment built from it is therefore
+    // not a clean bill of health. Both are wanted, so scope the query.
+    const alerts = await screen.findAllByRole('alert')
+    const record = alerts.find((el) =>
+      /this record may be incomplete/i.test(el.textContent),
+    )
+    expect(record).toBeDefined()
+    expect(record).toHaveTextContent(/no charges could be read/i)
+
+    const assessment = alerts.find((el) =>
+      /nothing to assess|missing charges/i.test(el.textContent),
+    )
+    expect(assessment).toBeDefined()
   })
 
 
