@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { downloadCaseWorkbook } from '../../api/processing.js'
 import EligibilityPanel, { outcomeLabel } from './EligibilityPanel.jsx'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -85,6 +86,7 @@ export default function SummaryStep({
     <main className="processing-page">
       <Breadcrumb trail={['Case search']} current="Summary" />
       <h1>Case summary</h1>
+      <ParseWarning anomalies={caseRecord?.anomalies} />
       <p className="page-intro">
         Review the validated case information and provisional eligibility
         results. Download the CHS workbook for the Submission workflow, or
@@ -218,6 +220,7 @@ export default function SummaryStep({
         // evaluation than the one tied to the signature.
         readOnly={Boolean(signature?.signedBy)}
         onRefresh={signature?.signedBy ? undefined : onEligibilityRefresh}
+        anomalies={caseRecord?.anomalies || []}
       />
 
       <div className="action-row result-actions">

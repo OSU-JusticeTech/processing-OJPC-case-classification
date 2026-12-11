@@ -80,6 +80,33 @@ function payload(overrides = {}) {
 }
 
 describe('EligibilityPanel', () => {
+  it('says why an assessment is empty when the charges could not be read', async () => {
+    // "No charges stored yet" reads like a clean record. Under a case whose
+    // charges failed to parse, that is the wrong reassurance.
+    render(
+      <EligibilityPanel
+        payload={payload({ charges: [], summary: { likely_eligible: 0, likely_ineligible: 0, needs_review: 0 } })}
+        anomalies={['No charges could be read from this case.']}
+      />,
+    )
+
+    const warning = screen.getByRole('alert')
+    expect(warning).toHaveTextContent(/nothing to assess, and that is the problem/i)
+    expect(warning).toHaveTextContent(/not a finding that there is nothing to seal/i)
+    expect(screen.queryByText(/no charges stored for this client yet/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps the plain empty state when nothing is wrong', async () => {
+    render(
+      <EligibilityPanel
+        payload={payload({ charges: [], summary: { likely_eligible: 0, likely_ineligible: 0, needs_review: 0 } })}
+      />,
+    )
+
+    expect(screen.getByText(/no charges stored for this client yet/i)).toBeInTheDocument()
+    expect(screen.queryByText(/nothing to assess/i)).not.toBeInTheDocument()
+  })
+
   it('opens decision logic for the selected remedy and charge', async () => {
     const user = userEvent.setup()
     render(

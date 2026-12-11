@@ -432,6 +432,10 @@ export default function EligibilityPanel({
   onRefresh,
   busy = false,
   readOnly = false,
+  // Anomalies from the case(s) this assessment covers. An empty assessment
+  // means two very different things depending on these, and the difference
+  // is the whole point of saying so.
+  anomalies = [],
 }) {
   const [decisionView, setDecisionView] = useState(null)
   const { user } = useAuth()
@@ -539,9 +543,25 @@ export default function EligibilityPanel({
       </p>
 
       {charges.length === 0 ? (
-        <p className="hint empty-state">
-          No charges stored for this client yet.
-        </p>
+        anomalies.length > 0 ? (
+          /*
+           * An empty assessment under a case whose charges could not be
+           * read is not a clean record, and "no charges stored yet" reads
+           * like one. Say which it is.
+           */
+          <div className="banner banner--caution" role="alert">
+            <strong>There is nothing to assess, and that is the problem.</strong>
+            <p>
+              No charges could be read from this case, so this assessment is
+              empty rather than clear. It is not a finding that there is
+              nothing to seal. Check the case on the Clerk&rsquo;s own site.
+            </p>
+          </div>
+        ) : (
+          <p className="hint empty-state">
+            No charges stored for this client yet.
+          </p>
+        )
       ) : (
         charges.map((entry) => (
           <ChargeCard

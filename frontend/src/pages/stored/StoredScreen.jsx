@@ -13,6 +13,7 @@ import EligibilityPanel from '../processing/EligibilityPanel.jsx'
 import '../processing/ProcessingScreen.css'
 import './StoredScreen.css'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -265,6 +266,7 @@ export default function StoredScreen() {
             {!detailBusy &&
               detail.map((record) => (
                 <div className="case-group" key={record.id}>
+                  <ParseWarning anomalies={record.anomalies} />
                   <div className="client-info">
                     <Field label="Case id" value={record.id} />
                     <Field label="Case number" value={record.case_number} />
@@ -288,6 +290,7 @@ export default function StoredScreen() {
             payload={eligibility}
             busy={detailBusy}
             onRefresh={setEligibility}
+            anomalies={detail.flatMap((record) => record.anomalies || [])}
           />
         )}
       </main>

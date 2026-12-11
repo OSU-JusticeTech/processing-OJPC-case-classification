@@ -20,6 +20,7 @@ from db.ingest import IngestResult
 from scraper.hamilton_clerk import (
     PARSED_STATUSES,
     CaseSearchResult,
+    check_invariants,
     parse_case_summary,
 )
 
@@ -261,6 +262,45 @@ def _client_dict(connection: sqlite3.Connection, client_id: int) -> dict[str, An
     }
 
 
+def _anomalies_for_stored_case(
+    *,
+    case_number: str,
+    case_category: str,
+    fields: list[dict[str, str]],
+    charges: list[dict[str, Any]],
+) -> list[str]:
+    """Re-run the parser's checks against a case as it is stored.
+
+    The flag has to be a property of the record, not of the one HTTP
+    response that created it. A case stored from a bad scrape is opened
+    again from the database tomorrow, and without this it loads clean: the
+    reviewer sees a criminal case with no charges and a reassuring "loaded
+    stored case" notice, which is the exact failure the checks exist to
+    stop, one step later.
+
+    Recomputed rather than persisted, so it always reflects the parser in
+    use rather than whatever was true the day the page was fetched -- and
+    so a parser fix clears the flag without a migration.
+
+    Judged against the stored charges, not the parse. If the page yielded
+    nothing but staff have since entered the charges by hand, the record is
+    whole and saying otherwise is noise.
+    """
+    # No page to judge. Seeded and hand-entered cases have no snapshot, and
+    # inventing anomalies for them would flag the whole demo database.
+    if not fields:
+        return []
+
+    return check_invariants(
+        requested_case_number=case_number,
+        fields=[(f.get("label", ""), f.get("value", "")) for f in fields],
+        # Only emptiness is read here, so the stored rows stand in for the
+        # parsed ones.
+        convictions=charges,
+        case_category=case_category,
+    )
+
+
 def case_record_from_row(
     connection: sqlite3.Connection, case: sqlite3.Row
 ) -> dict[str, Any]:
@@ -310,6 +350,15 @@ def case_record_from_row(
         or fields,
         "charges": enriched_charges,
         "charges_applicable": category != "civil",
+        # Empty on a record that still matches its own source page. Every
+        # screen that shows a case gets this, so the warning cannot be lost
+        # by moving to the next step.
+        "anomalies": _anomalies_for_stored_case(
+            case_number=case["case_number"],
+            case_category=category,
+            fields=fields,
+            charges=enriched_charges,
+        ),
         "confirmed_facts": _confirmed_facts_for_case(
             connection,
             client_id=int(case["client_id"]),
@@ -414,16 +463,23 @@ def resolve_case_for_ui(
     existing = get_cases_from_db(connection, trimmed)
     if existing:
         case = existing[0]
+        # The stored record is re-checked against its own source page on the
+        # way out, so a case saved from a bad scrape cannot come back clean
+        # just because it is coming from the database this time.
+        stored_anomalies = list(case.get("anomalies") or [])
         return {
             "source": "database",
             "was_already_stored": True,
             "created_case": False,
-            "notice": f"Loaded stored case {trimmed}.",
+            "notice": (
+                None if stored_anomalies else f"Loaded stored case {trimmed}."
+            ),
             "case": case,
             "stored_cases": existing,
             "search": {
                 "case_number": trimmed,
-                "status": "found",
+                "status": "suspect" if stored_anomalies else "found",
+                "anomalies": stored_anomalies,
                 "court": case.get("court"),
                 "case_category": case.get("case_category"),
                 "case_status": case.get("status"),

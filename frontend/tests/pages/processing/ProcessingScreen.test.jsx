@@ -243,6 +243,64 @@ describe('ProcessingScreen Case Search workflow', () => {
     expect(screen.getByRole('button', { name: /^confirm$/i })).toBeInTheDocument()
   })
 
+  it('carries the warning into validation', async () => {
+    // The warning used to live only on the result screen, so clicking
+    // Validate left it behind on the screen where the reviewer commits.
+    const flagged = {
+      ...criminalPayload,
+      search: { ...criminalPayload.search, status: 'suspect' },
+      case: {
+        ...criminalPayload.case,
+        anomalies: ['This is a criminal case, but no charges could be read from it.'],
+      },
+    }
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+      if (String(url).includes('/documents')) {
+        return { ok: true, status: 200, json: async () => ({ documents: [] }) }
+      }
+      return { ok: true, status: 200, json: async () => flagged }
+    })
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+    await screen.findByRole('heading', { name: /clerk search result/i })
+    await userEvent.click(screen.getByRole('button', { name: /^validate$/i }))
+    await screen.findByRole('heading', { name: /validate case information/i })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /this record may be incomplete/i,
+    )
+  })
+
+  it('flags a stored case whose record carries anomalies', async () => {
+    // Loaded from the database rather than scraped: the flag rides on the
+    // record, so it is there even though no Clerk request was made.
+    const stored = {
+      ...criminalPayload,
+      source: 'database',
+      was_already_stored: true,
+      notice: null,
+      search: { ...criminalPayload.search, status: 'suspect', anomalies: [] },
+      case: {
+        ...criminalPayload.case,
+        anomalies: ['The case summary held only 1 row, too few to be a real docket.'],
+      },
+    }
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => stored,
+    })
+
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/case number/i), 'SYN-1')
+    await userEvent.click(screen.getByRole('button', { name: /^search$/i }))
+    await screen.findByRole('heading', { name: /clerk search result/i })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/too few to be a real docket/i)
+  })
+
   it('re-pulls from the Clerk with force_refresh when asked', async () => {
     const storedPayload = {
       ...criminalPayload,

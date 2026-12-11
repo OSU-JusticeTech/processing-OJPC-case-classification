@@ -1,4 +1,5 @@
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -44,20 +45,7 @@ export default function ResultStep({
         </p>
       )}
 
-      {anomalies.length > 0 && (
-        <div className="banner banner--caution" role="alert">
-          <strong>This record may be incomplete.</strong>
-          <ul className="banner-list">
-            {anomalies.map((anomaly) => (
-              <li key={anomaly}>{anomaly}</li>
-            ))}
-          </ul>
-          <p>
-            It was still saved, so nothing is lost. Check the case on the
-            Clerk&rsquo;s own site before relying on what is shown here.
-          </p>
-        </div>
-      )}
+      <ParseWarning anomalies={anomalies.length ? anomalies : caseRecord?.anomalies} />
 
       {error && (
         <p className="banner banner--error" role="alert">

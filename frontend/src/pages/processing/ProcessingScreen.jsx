@@ -76,14 +76,19 @@ export default function ProcessingScreen() {
         return
       }
 
-      const warnings = result.search?.anomalies || []
-      setAnomalies(warnings)
-
       const record = result.case || result.stored_cases?.[0]
       if (!record) {
         setError('Search completed but no case information was returned.')
         return
       }
+
+      // The record carries its own anomalies, recomputed from the page it
+      // was stored from, so a case loaded out of the database is flagged
+      // just as a fresh scrape is.
+      const warnings = result.search?.anomalies?.length
+        ? result.search.anomalies
+        : record.anomalies || []
+      setAnomalies(warnings)
 
       setCaseRecord(record)
       setSource(result.source || (result.was_already_stored ? 'database' : 'clerk'))

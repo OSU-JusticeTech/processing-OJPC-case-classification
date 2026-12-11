@@ -125,6 +125,34 @@ function renderScreen(state) {
 }
 
 describe('StoredScreen', () => {
+  it('flags a stored case that no longer matches its source page', async () => {
+    // Stored cases is the other door into a record. A case flagged on the
+    // way in must not look ordinary on the way back out.
+    mockApi({
+      detail: {
+        stored_cases: [
+          {
+            ...DETAIL.stored_cases[0],
+            charges: [],
+            anomalies: [
+              'This is a criminal case, but no charges could be read from it.',
+            ],
+          },
+        ],
+      },
+    })
+    renderScreen()
+    await waitFor(() => expect(screen.getByText('SYN-1001')).toBeInTheDocument())
+
+    const row = screen.getByText('SYN-1001').closest('tr')
+    await userEvent.click(within(row).getByRole('button', { name: /view/i }))
+
+    const warning = await screen.findByRole('alert')
+    expect(warning).toHaveTextContent(/this record may be incomplete/i)
+    expect(warning).toHaveTextContent(/no charges could be read/i)
+  })
+
+
   it('lists every stored case with its id', async () => {
     mockApi()
     renderScreen()

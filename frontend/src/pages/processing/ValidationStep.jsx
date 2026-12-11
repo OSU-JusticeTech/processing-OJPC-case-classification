@@ -9,6 +9,7 @@ import {
 } from './documentCache.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 const DEGREE_OPTIONS = ['', 'F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM', 'unknown']
 const OUTCOME_OPTIONS = [
@@ -310,6 +311,7 @@ export default function ValidationStep({
               <div>
                 <Breadcrumb trail={['Case search']} current="Validate" />
                 <h1>Validate case information</h1>
+                <ParseWarning anomalies={caseRecord?.anomalies} />
               </div>
               <div className="action-row result-actions validate-top-actions">
                 <button
