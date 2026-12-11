@@ -114,6 +114,16 @@ _STATUTE_CODE_RE = re.compile(
 _DISPOSITION_DATE_RE = re.compile(
     r"^(\d{1,2}/\d{1,2}/\d{4})\s*-\s*(.+)$",
 )
+# What a real miss says, verbatim:
+#   "Case number B 9999999 was not found in Common Pleas Criminal"
+# Matching the sentence rather than sniffing for "not found" anywhere on the
+# page keeps a docket that merely contains those words from being read as an
+# empty result. The looser check stays as a backstop below, so a reworded
+# page degrades to today's behaviour instead of becoming an "error".
+_MISS_RE = re.compile(
+    r"case\s+number\s+(?P<number>.+?)\s+was\s+not\s+found\s+in\s+(?P<court>[^.]+)",
+    re.I,
+)
 
 
 # Statuses that mean a case summary was actually parsed off the page.
@@ -331,15 +341,33 @@ def detect_courts(case_number: str) -> list[str]:
     return list(ALL_COURTS.keys())
 
 
-def build_search_params(case_number: str) -> tuple[dict[str, str], list[str]]:
-    courts = detect_courts(case_number)
+def search_params_for(case_number: str, courts: list[str]) -> dict[str, str]:
+    """Form fields for a search of exactly these courts."""
     params: dict[str, str] = {
         "casenumber": normalize_case_number(case_number),
         "validate_case_number": "1",
     }
     for court in courts:
         params[court] = "on"
-    return params, courts
+    return params
+
+
+def build_search_params(case_number: str) -> tuple[dict[str, str], list[str]]:
+    courts = detect_courts(case_number)
+    return search_params_for(case_number, courts), courts
+
+
+def looks_like_a_miss(page_text: str) -> bool:
+    """True when the page is the Clerk saying it has no such case.
+
+    Deliberately narrow. The old check accepted "not found" appearing
+    anywhere on the page, which is a phrase that turns up in docket text,
+    and reading an unrecognised page as "no such case" is the worst answer
+    available: the reviewer is told a case does not exist when really the
+    parser stopped understanding the site. A page we cannot classify is an
+    error, which is loud, keeps its snapshot, and can be reparsed later.
+    """
+    return bool(_MISS_RE.search(page_text)) or "no results" in page_text.lower()
 
 
 def parse_case_summary(soup: BeautifulSoup) -> list[tuple[str, str]]:
@@ -728,56 +756,77 @@ def search_case_by_number(
 
         request_headers = {"Referer": base_search_url}
 
-        if method == "post":
-            result = session.post(
-                action, data=params, headers=request_headers, timeout=timeout
-            )
-        else:
-            result = session.get(
-                action, params=params, headers=request_headers, timeout=timeout
-            )
+        def attempt(court_keys: list[str]) -> CaseSearchResult:
+            """One search, against exactly these courts."""
+            form_data = search_params_for(case_number, court_keys)
+            if method == "post":
+                response = session.post(
+                    action, data=form_data, headers=request_headers, timeout=timeout
+                )
+            else:
+                response = session.get(
+                    action, params=form_data, headers=request_headers, timeout=timeout
+                )
 
-        if "access_denied" in result.url:
-            return _build_result(
-                case_number=case_number,
-                status="blocked",
-                court_keys=courts,
-                url=result.url,
-                raw_content=result.content,
-                message="Site redirected to access_denied (cookies/Referer/CAPTCHA).",
-            )
-
-        result_soup = BeautifulSoup(result.text, "html.parser")
-        fields = parse_case_summary(result_soup)
-        if not fields:
-            text = result_soup.get_text(" ", strip=True)
-            if "No results" in text or "not found" in text.lower():
+            if "access_denied" in response.url:
                 return _build_result(
                     case_number=case_number,
-                    status="not_found",
-                    court_keys=courts,
-                    url=result.url,
-                    raw_content=result.content,
-                    message="No case found for this number/court selection.",
+                    status="blocked",
+                    court_keys=court_keys,
+                    url=response.url,
+                    raw_content=response.content,
+                    message=(
+                        "Site redirected to access_denied "
+                        "(cookies/Referer/CAPTCHA)."
+                    ),
                 )
+
+            soup = BeautifulSoup(response.text, "html.parser")
+            fields = parse_case_summary(soup)
+            if not fields:
+                if looks_like_a_miss(soup.get_text(" ", strip=True)):
+                    return _build_result(
+                        case_number=case_number,
+                        status="not_found",
+                        court_keys=court_keys,
+                        url=response.url,
+                        raw_content=response.content,
+                        message="No case found for this number/court selection.",
+                    )
+                return _build_result(
+                    case_number=case_number,
+                    status="error",
+                    court_keys=court_keys,
+                    url=response.url,
+                    raw_content=response.content,
+                    message="Response did not contain case_summary_table.",
+                )
+
             return _build_result(
                 case_number=case_number,
-                status="error",
-                court_keys=courts,
-                url=result.url,
-                raw_content=result.content,
-                message="Response did not contain case_summary_table.",
+                status="found",
+                court_keys=court_keys,
+                fields=fields,
+                url=response.url,
+                raw_content=response.content,
+                message="Case summary parsed.",
             )
 
-        return _build_result(
-            case_number=case_number,
-            status="found",
-            court_keys=courts,
-            fields=fields,
-            url=result.url,
-            raw_content=result.content,
-            message="Case summary parsed.",
-        )
+        result = attempt(courts)
+
+        # detect_courts reads the court off the case-number format, which is
+        # a guess from the Clerk's own documentation rather than a rule the
+        # data has to obey. When that guess is wrong the search asks the
+        # wrong court and the site answers, correctly, that it has no such
+        # case -- a false negative that looks authoritative to the reviewer
+        # and sends them away from a case that exists. So ask the rest once
+        # before accepting it, which is what Toggle All on the site does.
+        if result.status == "not_found" and len(courts) < len(ALL_COURTS):
+            widened = attempt(list(ALL_COURTS.keys()))
+            if widened.status != "not_found":
+                return widened
+
+        return result
     except requests.RequestException as exc:
         return _build_result(
             case_number=case_number,

@@ -50,8 +50,8 @@ from workflow import (
 from scraper.hamilton_docs import (
     CourtDocumentMeta,
     document_meta_to_dict,
+    fetch_case_documents,
     fetch_document_bytes,
-    list_case_documents,
 )
 
 _connection: sqlite3.Connection | None = None
@@ -770,19 +770,22 @@ def case_documents(
 ) -> dict[str, Any]:
     trimmed = case_number.strip()
     try:
-        docs = list_case_documents(trimmed, timeout=45)
+        listing = fetch_case_documents(trimmed, timeout=45)
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
             detail=f"Could not load court documents: {type(exc).__name__}: {exc}",
         ) from exc
 
-    for meta in docs:
+    for meta in listing.documents:
         _document_meta[meta.doc_id] = meta
 
     return {
         "case_number": trimmed,
-        "documents": [document_meta_to_dict(d) for d in docs],
+        "documents": [document_meta_to_dict(d) for d in listing.documents],
+        # An empty list for a bad reason must not look like a case with no
+        # filings.
+        "anomalies": list(listing.anomalies),
     }
 
 

@@ -220,6 +220,26 @@ which halves the requests a multi-case lookup makes.
 `OJPC_CLERK_MIN_INTERVAL` and `OJPC_CLERK_RETRIES` override the defaults;
 an unusable value falls back rather than silently disabling pacing.
 
+A "no such case" is checked before it is believed. The court is guessed from
+the case-number format, and when that guess is wrong the site answers
+correctly that the court we asked has no such case -- a false negative that
+reads as authoritative and sends the reviewer away from a case that exists.
+A narrowed search that misses is retried once against every court before the
+miss is accepted. A page we cannot classify at all becomes an error rather
+than a miss, for the same reason: "this case does not exist" is the worst
+thing to say when the truth is "we stopped understanding the site".
+
+One scheduled job, `.github/workflows/clerk-canary.yml`, asks the real site
+for the public demo case once a day and checks that it still parses into the
+shape we expect -- charges, ORC codes, no anomalies. It is not a required
+check and never runs on a pull request, because it fails when the Clerk is
+simply down. Run it by hand with:
+
+```bash
+cd processing
+OJPC_LIVE_CANARY=1 python -m pytest tests/scraper/test_live_canary.py -v
+```
+
 ---
 
 ## Checking stored cases against their source pages

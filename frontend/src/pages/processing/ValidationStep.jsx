@@ -130,6 +130,9 @@ export default function ValidationStep({
     hydrateClientFacts(caseRecord),
   )
   const [documents, setDocuments] = useState([])
+  // Reasons the documents list may be short. An empty list for a bad
+  // reason must not read like a case with no filings.
+  const [docAnomalies, setDocAnomalies] = useState([])
   const [docsLoading, setDocsLoading] = useState(true)
   const [docsError, setDocsError] = useState(null)
   const [activeDoc, setActiveDoc] = useState(null)
@@ -156,7 +159,10 @@ export default function ValidationStep({
       setDocsError(null)
       try {
         const result = await listCourtDocuments(caseRecord.case_number)
-        if (!cancelled) setDocuments(result.documents || [])
+        if (!cancelled) {
+          setDocuments(result.documents || [])
+          setDocAnomalies(result.anomalies || [])
+        }
       } catch (err) {
         if (!cancelled) {
           setDocsError(err.message || 'Could not load court documents.')
@@ -644,6 +650,7 @@ export default function ValidationStep({
             ) : (
               <div className="doc-list-panel">
                 <h2 className="card-title">Court documents</h2>
+                <ParseWarning anomalies={docAnomalies} />
                 <p className="hint doc-list-intro">
                   Select a document to review it beside the case fields.
                 </p>
