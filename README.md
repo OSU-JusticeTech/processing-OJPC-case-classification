@@ -55,15 +55,22 @@ copy ..\submission\.env.example ..\submission\.env
 npm run dev:all
 ```
 
-macOS / Linux equivalent:
+macOS / Linux equivalent. Use a virtual environment: a Homebrew or system
+Python refuses to install into itself (PEP 668), so a bare `pip install`
+fails there. The npm scripts look for `.venv/` in the repository root, so
+you do not have to activate it first.
 
 ```bash
-python3 -m pip install -r processing/requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r processing/requirements.txt
 cd frontend
 npm install
 cp ../submission/.env.example ../submission/.env   # first time only
 npm run dev:all
 ```
+
+`.venv/` is gitignored. To run Python directly, either activate it
+(`source .venv/bin/activate`) or call `.venv/bin/python`.
 
 Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
 the MVP: there are no accounts, and any email/password is accepted (see
@@ -176,7 +183,7 @@ There is no production deployment or hosting provider selected. Hosting options 
 ## Tests
 
 ```powershell
-# Processing (Python)
+# Processing (Python) -- on macOS/Linux use .venv/bin/python in place of py -3
 $env:PYTHONPATH = "processing/src"
 py -3 -m pytest processing/tests -q
 
