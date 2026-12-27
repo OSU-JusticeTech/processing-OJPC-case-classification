@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   attachCasesFromName,
   saveValidation,
@@ -22,6 +22,11 @@ const STEP_RESULT = 'result'
 const STEP_VALIDATE = 'validate'
 const STEP_SUMMARY = 'summary'
 
+/** What is missing after a pull that did not finish, and how to resume it. */
+function unfinished(left, total) {
+  return `${left} of ${total} cases are not on the record yet, so it is incomplete. Pull the same listings again to continue; cases already pulled are not requested again.`
+}
+
 export default function ProcessingScreen() {
   const [step, setStep] = useState(STEP_SEARCH)
   const [caseNumber, setCaseNumber] = useState('')
@@ -32,6 +37,16 @@ export default function ProcessingScreen() {
   })
   const [nameResults, setNameResults] = useState(null)
   const [busy, setBusy] = useState(false)
+  // Progress of a pull that takes several requests, and the way to end it.
+  const [pull, setPull] = useState(null)
+  const stopPull = useRef(false)
+  // Leaving the page ends it too, or it would keep asking the Clerk unseen.
+  useEffect(
+    () => () => {
+      stopPull.current = true
+    },
+    [],
+  )
   const [error, setError] = useState(null)
   const [notice, setNotice] = useState(null)
   // Reasons the scrape did not pass its own checks. Non-empty means the case
@@ -152,30 +167,72 @@ export default function ProcessingScreen() {
    * histories. Then the normal flow takes over at the first case.
    */
   async function handleChooseCandidate(selection) {
+    const total = selection.case_numbers.length
+    let remaining = selection.case_numbers
+    let clientId = null
+    let first = null
+    let failed = 0
+    const messages = []
+
+    stopPull.current = false
     setBusy(true)
     setError(null)
+    setPull({ done: 0, total, stopping: false })
     try {
-      const outcome = await attachCasesFromName(
-        selection.name,
-        selection.date_of_birth,
-        selection.case_numbers,
-      )
-      const first = outcome.pulled?.[0]
-      if (!first) {
-        setError(outcome.message || 'None of those cases could be retrieved.')
+      // A few cases per request, so the reviewer can see it moving and stop
+      // it. The API spaces its own requests to the Clerk.
+      while (remaining.length > 0 && !stopPull.current) {
+        const outcome = await attachCasesFromName(
+          selection.name,
+          selection.date_of_birth,
+          remaining,
+          clientId,
+        )
+        const next = outcome.deferred || []
+        clientId = outcome.client_id ?? clientId
+        first = first || outcome.pulled?.[0]
+        failed += outcome.failed?.length || 0
+        for (const record of outcome.left_behind || []) {
+          messages.push(
+            `The record “${record.name}” keeps ${record.case_count} other ${
+              record.case_count === 1 ? 'case' : 'cases'
+            } you did not tick. If they are this client’s too, merge the two records in Stored cases.`,
+          )
+        }
+        const stuck = next.length >= remaining.length
+        remaining = next
+        setPull((current) => ({ ...current, done: total - remaining.length }))
+        if (outcome.stopped || stuck) {
+          setError(
+            `${outcome.stopped || 'The pull stopped.'} ${unfinished(remaining.length, total)}`,
+          )
+          return
+        }
+      }
+
+      if (remaining.length > 0) {
+        setError(`Stopped. ${unfinished(remaining.length, total)}`)
         return
+      }
+      if (!first) {
+        setError('None of those cases could be retrieved.')
+        return
+      }
+      if (failed) {
+        messages.unshift(
+          `${failed} of ${total} cases could not be retrieved, so this record is incomplete.`,
+        )
       }
       setCaseNumber(first)
       await runSearch(first)
-      if (outcome.failed?.length || outcome.deferred?.length) {
-        setNotice(
-          `${outcome.message} Open Stored cases to see the rest of this record.`,
-        )
-      }
+      if (messages.length) setNotice(messages.join(' '))
     } catch (err) {
-      setError(err.message || 'Could not pull those cases.')
+      setError(
+        `${err.message || 'Could not pull those cases.'} ${unfinished(remaining.length, total)}`,
+      )
     } finally {
       setBusy(false)
+      setPull(null)
     }
   }
 
@@ -245,6 +302,11 @@ export default function ProcessingScreen() {
           resultCount={nameResults?.result_count || 0}
           busy={busy}
           error={error}
+          pull={pull}
+          onStop={() => {
+            stopPull.current = true
+            setPull((current) => current && { ...current, stopping: true })
+          }}
           onChoose={handleChooseCandidate}
           onBack={() => {
             setNameResults(null)

@@ -551,6 +551,24 @@ export default function EligibilityPanel({
         </div>
       )}
 
+      {payload.name_conflicts?.length > 0 && (
+        <div className="banner banner--caution" role="alert">
+          <strong>This record may hold another person&rsquo;s cases.</strong>
+          <ul className="banner-list">
+            {payload.name_conflicts.map((conflict) => (
+              <li key={conflict.case_number}>
+                {conflict.case_number} names {conflict.docket_name}
+              </li>
+            ))}
+          </ul>
+          <p>
+            Felonies are counted across the whole record, so somebody
+            else&rsquo;s case can change the outcomes below. Open the case in
+            Stored cases to move it to its own record.
+          </p>
+        </div>
+      )}
+
       <div className="summary-row">
         <Stat
           label={SUMMARY_LABEL.likely_eligible}

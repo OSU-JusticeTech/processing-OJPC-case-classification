@@ -80,8 +80,18 @@ export async function searchByName(query) {
   return response.json()
 }
 
-/** Pull the cases a reviewer confirmed, all onto one person. */
-export async function attachCasesFromName(fullName, dateOfBirth, caseNumbers) {
+/**
+ * Pull the cases a reviewer confirmed, all onto one person.
+ *
+ * The API fetches a few per call. Send `deferred` back, with the client_id it
+ * returned, to carry on.
+ */
+export async function attachCasesFromName(
+  fullName,
+  dateOfBirth,
+  caseNumbers,
+  clientId = null,
+) {
   const response = await fetch(`${API_URL}/api/processing/clients/from-name`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -89,8 +99,23 @@ export async function attachCasesFromName(fullName, dateOfBirth, caseNumbers) {
       full_name: fullName,
       date_of_birth: dateOfBirth || null,
       case_numbers: caseNumbers,
+      client_id: clientId,
     }),
   })
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/** Move one case onto its own record, because it is not this person's. */
+export async function separateCase(caseId) {
+  const response = await fetch(
+    `${API_URL}/api/processing/cases/${caseId}/separate`,
+    { method: 'POST' },
+  )
 
   if (!response.ok) {
     throw new Error(await readError(response))

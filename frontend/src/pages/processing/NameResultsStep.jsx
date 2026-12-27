@@ -33,6 +33,8 @@ export default function NameResultsStep({
   resultCount = 0,
   busy = false,
   error = null,
+  pull = null,
+  onStop,
   onChoose,
   onBack,
 }) {
@@ -82,7 +84,12 @@ export default function NameResultsStep({
     <main className="processing-page">
       <div className="stored-detail-head">
         <h1>Results for {name || 'this name'}</h1>
-        <button type="button" className="button-secondary" onClick={onBack}>
+        <button
+          type="button"
+          className="button-secondary"
+          disabled={busy}
+          onClick={onBack}
+        >
           New search
         </button>
       </div>
@@ -216,6 +223,24 @@ export default function NameResultsStep({
                   caseNumbers.length === 1 ? '' : 's'
                 } onto one record`}
           </button>
+          {pull && (
+            <>
+              <p role="status">
+                {pull.done} of {pull.total} cases done. Keep this page open.
+              </p>
+              <button
+                type="button"
+                className="button-secondary"
+                disabled={pull.stopping}
+                onClick={onStop}
+              >
+                {pull.stopping ? 'Stopping after this batch…' : 'Stop'}
+              </button>
+            </>
+          )}
+          {/* Repeated here because the one at the top of a long list of
+              listings is out of sight from this button. */}
+          {error && <p className="banner banner--error">{error}</p>}
         </section>
       )}
     </main>

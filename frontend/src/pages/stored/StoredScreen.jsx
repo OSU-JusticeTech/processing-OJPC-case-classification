@@ -7,6 +7,7 @@ import {
   listStoredCases,
   lookupStoredCase,
   mergePeople,
+  separateCase,
 } from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
 import EligibilityPanel from '../processing/EligibilityPanel.jsx'
@@ -180,6 +181,20 @@ export default function StoredScreen() {
       if (selected) await handleOpen(selected)
     } catch (err) {
       setNotice(err.message || 'Could not merge those records.')
+    } finally {
+      setMerging(false)
+    }
+  }
+
+  async function handleSeparate(record) {
+    setMerging(true)
+    try {
+      await separateCase(record.id)
+      setWholeRecord(false)
+      await refresh()
+      await handleOpen(record.case_number)
+    } catch (err) {
+      setNotice(err.message || 'Could not move that case.')
     } finally {
       setMerging(false)
     }
@@ -424,6 +439,16 @@ export default function StoredScreen() {
                           reads.
                         </p>
                       )}
+                      <p>
+                        <button
+                          type="button"
+                          className="button-secondary"
+                          disabled={merging}
+                          onClick={() => handleSeparate(record)}
+                        >
+                          Not this person&rsquo;s case: move it to its own record
+                        </button>
+                      </p>
                     </>
                   )}
 

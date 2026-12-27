@@ -47,6 +47,8 @@ from workflow import (
     attach_named_cases,
     list_people,
     merge_clients,
+    name_conflicts,
+    separate_case,
     list_stored_cases,
     open_workflow_db,
     resolve_case_for_ui,
@@ -505,11 +507,17 @@ class AttachNamedCasesRequest(BaseModel):
     full_name: str = Field(..., min_length=1)
     date_of_birth: str | None = None
     case_numbers: list[str] = Field(..., min_length=1)
+    # The record an earlier batch of the same pull landed on.
+    client_id: int | None = None
 
 
 @app.post("/api/processing/clients/from-name")
 def attach_cases_from_name(body: AttachNamedCasesRequest) -> dict[str, Any]:
-    """Pull the cases a reviewer confirmed, all onto one person."""
+    """Pull the cases a reviewer confirmed, all onto one person.
+
+    A few at a time: send `deferred` back, with the `client_id`, until it is
+    empty or `stopped` says why to wait.
+    """
     connection, _ = _require_db()
     try:
         return attach_named_cases(
@@ -517,6 +525,7 @@ def attach_cases_from_name(body: AttachNamedCasesRequest) -> dict[str, Any]:
             full_name=body.full_name,
             date_of_birth=body.date_of_birth,
             case_numbers=body.case_numbers,
+            client_id=body.client_id,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -552,6 +561,16 @@ def merge_client_records(body: MergeClientsRequest) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return result
+
+
+@app.post("/api/processing/cases/{case_id}/separate")
+def separate_case_record(case_id: int) -> dict[str, Any]:
+    """Move one case onto its own record: it is not this person's."""
+    connection, _ = _require_db()
+    try:
+        return separate_case(connection, case_id=case_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/processing/cases/integrity")
@@ -661,6 +680,9 @@ def _with_case_anomalies(
     payload["case_anomalies"] = anomalies_for_client(
         connection, client_id=client_id, case_id=case_id
     )
+    # Not narrowed to case_id: the felony count spans the whole record even
+    # when one case is on screen.
+    payload["name_conflicts"] = name_conflicts(connection, client_id)
     return payload
 
 
@@ -1065,13 +1087,18 @@ def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
     eligibility_payload: dict[str, Any] | None = None
     eligibility_error: str | None = None
     try:
-        eligibility_payload = evaluate_client(
+        eligibility_payload = _with_case_anomalies(
+            evaluate_client(
+                connection,
+                client_id=client_id,
+                as_of_date=parsed_as_of,
+                require_published=_require_published(),
+                case_id=body.case_id,
+                run_by=recorded_by,
+            ),
             connection,
-            client_id=client_id,
-            as_of_date=parsed_as_of,
-            require_published=_require_published(),
-            case_id=body.case_id,
-            run_by=recorded_by,
+            client_id,
+            body.case_id,
         )
     except RulesetUnavailable as exc:
         eligibility_error = str(exc)
