@@ -11,9 +11,29 @@ function courtForm(court) {
   return null
 }
 
-// The eligibility column is free text, e.g. "Yes, expunge", "Seal", "No, TRD"
+// The Processing export writes both remedies in one eligibility cell, as
+// "Seal: <verdict> [citations] | Expunge: <verdict> [citations]". These are the
+// verdicts that leave a remedy open; ChsSpreadsheetParser reads them the same way.
+const OPEN_VERDICT = /^(no statutory bar|yes|eligible)/i
+
+// The remedies named in a combined cell, or an empty list for a hand-filled one
+function remedyVerdicts(eligibility) {
+  return eligibility
+    .split('|')
+    .map((part) => part.trim().match(/^(seal|expunge)\s*:\s*(.*)$/is))
+    .filter(Boolean)
+    .map(([, remedy, verdict]) => ({ action: remedy.toUpperCase(), open: OPEN_VERDICT.test(verdict) }))
+}
+
+// Hand-filled cells are free text, e.g. "Yes, expunge", "Seal", "No, TRD".
+// Null leaves the choice to staff on the application form.
 function filingAction(eligibility, eligible) {
   if (!eligibility || eligible === false) return null
+  const remedies = remedyVerdicts(eligibility)
+  if (remedies.length > 0) {
+    const open = remedies.filter((remedy) => remedy.open).map((remedy) => remedy.action)
+    return open.includes('EXPUNGE') ? 'EXPUNGE' : (open[0] ?? null)
+  }
   if (/expunge/i.test(eligibility)) return 'EXPUNGE'
   if (/seal/i.test(eligibility)) return 'SEAL'
   return null
