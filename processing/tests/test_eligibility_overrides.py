@@ -7,6 +7,8 @@ from eligibility.overrides import clear_override, current_override, set_override
 from eligibility.seed import map_charges_to_offenses
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):

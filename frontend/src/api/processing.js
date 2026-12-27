@@ -1,3 +1,4 @@
+import { authorizedFetch } from './auth.js'
 import { PROCESSING_API_URL as API_URL } from './baseUrls.js'
 
 /**
@@ -17,7 +18,7 @@ export async function readError(response) {
 }
 
 export async function searchAndStoreCase(caseNumber, { forceRefresh = false } = {}) {
-  const response = await fetch(`${API_URL}/api/processing/search`, {
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/search`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ case_number: caseNumber, force_refresh: forceRefresh }),
@@ -32,7 +33,7 @@ export async function searchAndStoreCase(caseNumber, { forceRefresh = false } = 
 
 export async function lookupStoredCase(caseNumber) {
   const params = new URLSearchParams({ case_number: caseNumber })
-  const response = await fetch(`${API_URL}/api/processing/cases/lookup?${params}`)
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/cases/lookup?${params}`)
 
   if (!response.ok) {
     throw new Error(await readError(response))
@@ -42,7 +43,7 @@ export async function lookupStoredCase(caseNumber) {
 }
 
 export async function listStoredCases() {
-  const response = await fetch(`${API_URL}/api/processing/cases`)
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/cases`)
 
   if (!response.ok) {
     throw new Error(await readError(response))
@@ -63,7 +64,7 @@ export async function fetchEligibility(caseNumber, asOfDate) {
   if (caseNumber) params.set('case_number', caseNumber)
   if (asOfDate) params.set('as_of_date', asOfDate)
   const query = params.toString()
-  const response = await fetch(
+  const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/eligibility${query ? `?${query}` : ''}`,
   )
 
@@ -88,7 +89,7 @@ export async function recordFact({
   sourceNote = null,
   recordedBy = 'ui',
 }) {
-  const response = await fetch(`${API_URL}/api/processing/facts`, {
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/facts`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -120,7 +121,7 @@ export async function saveEligibilityOverride({
   reason,
   overriddenBy,
 }) {
-  const response = await fetch(
+  const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/eligibility/overrides`,
     {
       method: 'POST',
@@ -153,7 +154,7 @@ export async function clearEligibilityOverride({
   reason = null,
   overriddenBy,
 }) {
-  const response = await fetch(
+  const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/eligibility/overrides/clear`,
     {
       method: 'POST',
@@ -177,7 +178,7 @@ export async function clearEligibilityOverride({
 
 export async function listCourtDocuments(caseNumber) {
   const params = new URLSearchParams({ case_number: caseNumber })
-  const response = await fetch(
+  const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/cases/documents?${params}`,
   )
 
@@ -189,7 +190,7 @@ export async function listCourtDocuments(caseNumber) {
 }
 
 export async function fetchCourtDocumentBlob(docId) {
-  const response = await fetch(
+  const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/cases/documents/${encodeURIComponent(docId)}`,
   )
 
@@ -206,7 +207,7 @@ export async function fetchCourtDocumentBlob(docId) {
 }
 
 export async function saveValidation(payload) {
-  const response = await fetch(`${API_URL}/api/processing/cases/validate`, {
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/cases/validate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload),
@@ -220,7 +221,7 @@ export async function saveValidation(payload) {
 }
 
 export async function downloadCaseWorkbook({ caseId, signedBy }) {
-  const response = await fetch(`${API_URL}/api/processing/cases/export`, {
+  const response = await authorizedFetch('processing', `${API_URL}/api/processing/cases/export`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ case_id: caseId, signed_by: signedBy }),

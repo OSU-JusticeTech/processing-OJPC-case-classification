@@ -18,7 +18,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,6 +27,7 @@ _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
+from api import auth
 from db.connection import DEFAULT_DB_PATH
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
@@ -53,6 +54,14 @@ from scraper.hamilton_docs import (
     fetch_document_bytes,
     list_case_documents,
 )
+
+AUTH_MODE = auth.authentication_mode()
+if AUTH_MODE == "dev":
+    from api import dev_auth, dev_data
+
+    # An env variable alone can never enable local auth under an arbitrary ASGI
+    # host. The runner must already own the actual loopback listening socket.
+    dev_auth.require_local_runtime()
 
 _connection: sqlite3.Connection | None = None
 _client_id: int | None = None
@@ -110,21 +119,24 @@ DEV_ALLOWED_ORIGINS = (
 
 
 def _allowed_origins() -> list[str]:
-    """Origins permitted to call this API, from OJPC_ALLOWED_ORIGINS.
+    """Origins permitted to call this API.
 
-    Comma-separated, no wildcard: `allow_credentials=True` plus `*` is
-    rejected by browsers, so a wildcard here would read as configured and
-    still fail every credentialed request. Unset falls back to the dev
-    origins, which keeps `npm run dev:all` working with no env file.
+    AUTH_CORS_ORIGINS is the name both APIs share and wins when set;
+    OJPC_ALLOWED_ORIGINS still works for Processing alone. Comma-separated, no
+    wildcard: only the UI's own origin should be able to send a signed-in
+    user's token here. Unset falls back to the dev origins, which keeps
+    `npm run dev:all` working.
     """
+    if os.environ.get("AUTH_CORS_ORIGINS", "").strip():
+        return auth.cors_origins()
     raw = os.environ.get("OJPC_ALLOWED_ORIGINS", "").strip()
     if not raw:
         return list(DEV_ALLOWED_ORIGINS)
     origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
     if "*" in origins:
         raise RuntimeError(
-            "OJPC_ALLOWED_ORIGINS cannot be '*': the API sends credentials, "
-            "and browsers reject a wildcard origin on credentialed requests. "
+            "OJPC_ALLOWED_ORIGINS cannot be '*': any website could then call "
+            "this API with a signed-in user's token. "
             "List the UI's origin explicitly."
         )
     return origins or list(DEV_ALLOWED_ORIGINS)
@@ -134,9 +146,14 @@ def _allowed_origins() -> list[str]:
 async def lifespan(_app: FastAPI):
     global _connection, _client_id
     # FastAPI may run sync endpoints on worker threads; allow shared use.
-    _connection, _client_id = open_workflow_db(
-        _db_path(), check_same_thread=False
-    )
+    if AUTH_MODE == "dev":
+        dev_auth.require_local_runtime()
+        dev_auth.sessions.clear()
+        _connection, _client_id = dev_data.open_demo_database()
+    else:
+        _connection, _client_id = open_workflow_db(
+            _db_path(), check_same_thread=False
+        )
     # Layer the rules tables and seed the bundled ruleset. Idempotent.
     ensure_rules_ready(_connection)
     try:
@@ -148,21 +165,31 @@ async def lifespan(_app: FastAPI):
             _client_id = None
         _document_cache.clear()
         _document_meta.clear()
+        if AUTH_MODE == "dev":
+            dev_auth.sessions.clear()
 
 
 app = FastAPI(
     title="OJPC Processing API",
     description="Case search, storage, and retrieval for the Processing team UI.",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_allowed_origins(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(auth.EntraAuthenticationMiddleware, mode=AUTH_MODE)
+if AUTH_MODE == "entra":
+    # In Entra, CORS wraps authentication so permitted preflights need no token.
+    # Local mode accepts only its same-origin Vite proxy, never cross-origin
+    # requests that could skip the local request gates via CORS middleware.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_allowed_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
 
 
 class SearchRequest(BaseModel):
@@ -238,10 +265,10 @@ class OverrideRequest(BaseModel):
     """Manual reviewer outcome for one charge + remedy (+ scenario).
 
     `overridden_by` is required and comes from the caller, the same way
-    `signed_by` and `recorded_by` do: there is no authenticated principal to
-    read it from, and an override nobody is named on is not reviewable. It is
-    therefore an assertion by the client, not a verified identity - see the
-    note in ../README.md.
+    `signed_by` and `recorded_by` do: the access token proves who is calling
+    by tenant and object ID but carries no name, and an override nobody is
+    named on is not reviewable. The name is therefore still an assertion by
+    the client - see the note in ../README.md.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -452,6 +479,36 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/processing/auth/me")
+def current_user(request: Request) -> dict[str, Any]:
+    return request.state.principal
+
+
+@app.get("/api/processing/auth/identity")
+def current_identity(request: Request) -> dict[str, str]:
+    """Verified stable IDs for enrollment; this endpoint never returns client data."""
+    return {name: request.state.principal[name] for name in ("tid", "oid")}
+
+
+if AUTH_MODE == "dev":
+    class DevLoginRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        profile: Literal["osu-developer", "ojpc-staff"]
+
+    @app.get("/api/processing/auth/dev")
+    def dev_discovery() -> dict[str, Any]:
+        return dev_auth.discovery()
+
+    @app.post("/api/processing/auth/dev/login")
+    def dev_login(body: DevLoginRequest) -> dict[str, Any]:
+        return dev_auth.sessions.login(body.profile)
+
+    @app.post("/api/processing/auth/dev/logout")
+    def dev_logout(request: Request) -> dict[str, str]:
+        dev_auth.sessions.logout(request.headers.get("authorization"))
+        return {"status": "signed_out"}
+
+
 @app.get("/api/processing/cases")
 def list_cases() -> dict[str, Any]:
     connection, _ = _require_db()
@@ -483,9 +540,14 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
     trimmed = body.case_number.strip()
     if not trimmed:
         raise HTTPException(status_code=400, detail="Case number is required.")
+    if AUTH_MODE == "dev":
+        dev_data.require_synthetic_case(trimmed)
+        # Do not let a force-refresh request reach the live court scraper.
+        if not get_cases_from_db(connection, trimmed):
+            raise HTTPException(status_code=404, detail="Synthetic case not found.")
 
     try:
-        if body.force_refresh:
+        if body.force_refresh and AUTH_MODE != "dev":
             payload = search_and_store_case(
                 connection,
                 client_id=client_id,
@@ -770,7 +832,12 @@ def case_documents(
 ) -> dict[str, Any]:
     trimmed = case_number.strip()
     try:
-        docs = list_case_documents(trimmed, timeout=45)
+        if AUTH_MODE == "dev":
+            docs = dev_data.synthetic_documents(trimmed)
+        else:
+            docs = list_case_documents(trimmed, timeout=45)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
@@ -788,6 +855,8 @@ def case_documents(
 
 @app.get("/api/processing/cases/documents/{doc_id}")
 def get_document(doc_id: str) -> Response:
+    if AUTH_MODE == "dev":
+        return Response(content=dev_data.synthetic_pdf(doc_id), media_type="application/pdf")
     if doc_id in _document_cache:
         content, content_type = _document_cache[doc_id]
         return Response(
@@ -986,6 +1055,8 @@ def export_case(body: ExportRequest) -> Response:
             case_id=body.case_id,
             signed_by=body.signed_by,
         )
+        if AUTH_MODE == "dev":
+            content = dev_data.sign_dev_workbook(content)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001

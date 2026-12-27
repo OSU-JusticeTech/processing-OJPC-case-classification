@@ -40,16 +40,17 @@
   pip install -r processing/requirements.txt   # Windows: py -3 -m pip install -r processing\requirements.txt
   cd frontend
   npm install
-  cp ../submission/.env.example ../submission/.env   # first time only (Windows: copy)
-  npm run dev:all                              # starts Processing API + Submission API + UI
+  npm run setup:dev                            # first time only: Developer Mode, no Microsoft account
+  npm run dev:local                            # starts Processing API + Submission API + UI
   ```
 
-  Open http://localhost:5173, enter any email and password (nothing is checked), click **Sign In**, accept the disclaimer, then **Case Search** to get started or **Application** if you already have a CHS spreadsheet.
+  Open http://localhost:5173, click **Continue in Developer Mode** and accept the disclaimer. Developer Mode uses synthetic data only: search for `SYN-1001`, or open **Application** and use the synthetic spreadsheet it offers. For real sign-in and live case search, fill in the Microsoft settings ([`docs/authentication.md`](docs/authentication.md)), run `npm run setup:entra`, then `npm run dev:all`.
 
   Script variants (run from `frontend/`):
 
   | Script | Starts |
   |---|---|
+  | `npm run dev:local` | Developer Mode: all three, synthetic data, no Microsoft account |
   | `npm run dev:all` | Processing `:8000` + Submission `:8080` + UI |
   | `npm run dev:processing` | Processing API + UI (no upload/PDF features) |
   | `npm run dev:submission` | Submission API + UI (no case search) |
@@ -65,12 +66,12 @@
   - Frontend: `cd frontend && npm run test:run && npm run build`
   - Java: `cd submission && ./mvnw test`
 
-- **API Keys / Accounts:** No third-party API keys are needed. The only environment variables are:
+- **API Keys / Accounts:** No third-party API keys or client secrets are needed. Microsoft sign-in needs the directory and application IDs listed under Microsoft authentication below. The other environment variables are:
   - `submission/.env` (copy from `submission/.env.example`): `SERVER_PORT=8080`, `MAX_UPLOAD_SIZE=10MB`
   - Optional, Processing API: `OJPC_DB_PATH` (default `processing/data/ojpc.sqlite`), `OJPC_REQUIRE_PUBLISHED_RULESET=1` (refuses to give eligibility answers until a ruleset is `published`)
   - Leave `VITE_API_URL` unset so the browser uses the Vite proxy.
   - Any real client files (SQLite DB, blue sheets, CHS spreadsheets) live in `data/` (gitignored, never committed). OJPC typically stores client files in their SharePoint behind a login, with a VPN required offsite.
-  - There are no logins or accounts in the app itself yet (auth is bypassed) - More details in the Microsoft Authentication section.
+  - The app has no passwords of its own; see the Microsoft authentication section.
 
 ## 3. Where Everything Lives
 
@@ -97,17 +98,18 @@ Current layout, for reference:
 
 ### Not completed or deferred
 
-- **Authentication and authorization:** On `main`, login is a stub; any email and password are accepted, but both must be filled in. Microsoft sign-in is built on a separate branch that still needs live testing before it can be merged. See [Microsoft authentication (feature/microsoft-authentication branch)](#microsoft-authentication-featuremicrosoft-authentication-branch) below.
-- **Sign-out data clearing:** On `main`, sign-out does not clear the tab's application workflows, so the next person to use that tab can see the previous user's applications. The authentication branch fixes this.
+- **Live Microsoft sign-in:** The code is in place, but it has not been run against real OJPC and OSU accounts because the Microsoft registrations and directory IDs do not exist yet. Until they are configured, Microsoft sign-in is refused and only Developer Mode works. See [Microsoft authentication](#microsoft-authentication).
 - **Deployment:** Website deployment was deferred. No production host has been selected and no deployment exists. Hosting options and costs are compared in the [Deployment and Hosting Cost Analysis](https://buckeyemailosu-my.sharepoint.com/:w:/r/personal/mamais_5_osu_edu/Documents/OJPC-case-classification/Transition%20Folder/Joint/OJPC_Cost_Analysis.docx?d=w0dd6b4198344497ab6eab6bea468677d&csf=1&web=1&e=8PH8sO) doc.
 - **Legal approval:** The ruleset remains `in_review`, without recorded attorney approval. Outputs are provisional until the open questions and rules are reviewed.
 - **Municipal questionnaire:** The Municipal form workflow has no probation questionnaire because the required questionnaire template/specification is not available.
 
-### Microsoft authentication (feature/microsoft-authentication branch)
+### Microsoft authentication
 
-Real sign-in is built on the [`feature/microsoft-authentication`](https://github.com/scala-anon/processing-OJPC-case-classification/tree/feature/microsoft-authentication) branch, not on `main`. It was merged in #17 and reverted in #20 because it needs live testing with real OJPC and OSU accounts first. The full design, setup steps and test plan are in [`docs/authentication.md`](https://github.com/scala-anon/processing-OJPC-case-classification/blob/feature/microsoft-authentication/docs/authentication.md) on that branch.
+The full design, setup steps and test plan are in [`docs/authentication.md`](docs/authentication.md).
 
-**What the branch adds:**
+**History:** it was merged twice before and reverted both times. #11 was reverted in #12 because OSU accounts could not sign in; OSU requires an administrator to approve the app. #17 was reverted in #20 because Developer Mode locked people out of the application pages: choosing any spreadsheet other than the synthetic one ended the session. That is fixed, and such a file now shows an error on the upload page.
+
+**What it does:**
 
 - **Microsoft sign-in** for the browser app (MSAL, authorization code flow with PKCE). There is no client secret, and the app never sees Microsoft passwords.
 - **Both APIs check every request.** Processing and Submission each verify their own Microsoft access token: signature, issuer, audience, client and scope. A missing or invalid token gets 401; a valid token without access gets 403.
@@ -116,15 +118,12 @@ Real sign-in is built on the [`feature/microsoft-authentication`](https://github
 - **Client data cleared on sign-out.** Application drafts are kept in memory only, never in `sessionStorage`. Signing out, session expiry, an account change, refreshing or closing the tab clears them. A refresh now loses unsaved work; this is deliberate.
 - **Tests:** Python, Java and frontend tests for sign-in, token checks and sign-out clearing, all using synthetic tokens.
 
-**What is left before it can be merged:**
+**What is left before staff can sign in:**
 
 - Confirm with OJPC IT that staff accounts use Microsoft 365 / Microsoft Entra ID, and get the OJPC and OSU directory (tenant) IDs from their administrators.
 - Register the three Microsoft Entra applications (the browser app and the two APIs) under an organizational owner, not a student's personal account, and get administrator consent where each organization requires it.
 - Once a production host is chosen, register its exact HTTPS sign-in and sign-out URLs.
 - Run the live checks listed under "Automated and live verification" in `docs/authentication.md`, using real OJPC and OSU accounts and synthetic client data.
-- Bring the branch up to date with `main`. It doesn't yet have the changes merged after the revert, such as #21 (case-number tabs).
-
-**Merge note:** because #20 reverted the earlier merge, merging the branch again will not bring the authentication code back, since Git treats those commits as already merged. Revert the revert first (`git revert 1a2bc7e`), then merge the branch's newer commits.
 
 ### Known limitations
 
@@ -133,7 +132,7 @@ Real sign-in is built on the [`feature/microsoft-authentication`](https://github
 These limits were set by the OJPC sponsor. Any feature that goes beyond them needs OJPC's agreement first.
 
 - **Hamilton County only.** OJPC scoped the project to Hamilton County, so case search covers the Hamilton County Clerk site and the supported court forms are the Hamilton County Common Pleas and Municipal forms only.
-- **No data storage.** OJPC does not want the tool to use any cloud database or file storage, because they already keep client records in their own client management system and don't want a duplicate. That is why the Application side keeps workflows only in the browser session, cleared when the tab closes, and stores nothing server-side. It also rules out many features that would need saved data, such as resuming work on another day or computer, sharing applications between staff, and history or reporting.
+- **No data storage.** OJPC does not want the tool to use any cloud database or file storage, because they already keep client records in their own client management system and don't want a duplicate. That is why the Application side keeps workflows only in the browser tab's memory, cleared on refresh, sign-out or closing the tab, and stores nothing server-side. It also rules out many features that would need saved data, such as resuming work on another day or computer, sharing applications between staff, and history or reporting.
 
 #### Legal
 
@@ -142,8 +141,8 @@ These limits were set by the OJPC sponsor. Any feature that goes beyond them nee
 
 #### Technical
 
-- Processing data uses a local SQLite database. Application workflow data is kept in this browser tab's `sessionStorage`; it survives refreshes, but closing the tab clears it.
-- There is no hosted service, shared database, or production authentication.
+- Processing data uses a local SQLite database. Application workflow data is kept in the browser tab's memory; refreshing, closing the tab or signing out clears it.
+- There is no hosted service or shared database, and Microsoft sign-in is not yet configured for real accounts.
 - The Clerk scraper depends on the structure and availability of `courtclerk.org`.
 
 ### Categorized next steps (Backlog)
@@ -159,9 +158,8 @@ Each item in the table has one category, and full details are on each team's Tre
 | feature / improvement | Add role-specific workflows, attorney approval/notes, and an audit history. | Backlog card link pending |
 | feature / improvement | Improve court-record association and docket navigation; assess direct spreadsheet-to-form transfer. | Backlog card link pending |
 | testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/processing/eligibility-validation.md) |
-| deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | [Trello Card](https://trello.com/c/mgWdoTru) - Blocked due to authentication not implemented |
-| security | Implement authentication/access controls; finish live testing of the Microsoft authentication branch and merge it. | See [Microsoft authentication](#microsoft-authentication-featuremicrosoft-authentication-branch) and [Trello Card](https://trello.com/c/wlS5o1Zy) |
-| security | Clear Client Cases on Sign-Out: clear all applications on sign-out (done on the authentication branch). | [Backlog Trello Card](https://trello.com/c/c9zNwinI) |
+| deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | [Trello Card](https://trello.com/c/mgWdoTru) - Blocked until Microsoft sign-in is configured |
+| security | Configure Microsoft sign-in with the real registrations and finish live testing. | See [Microsoft authentication](#microsoft-authentication) and [Trello Card](https://trello.com/c/wlS5o1Zy) |
 | security | Session Timeout for Client Data: clear applications after a period of inactivity. | [Backlog Trello Card](https://trello.com/c/fGCQJBdQ)  |
 | testing | Security & Accessibility Review: review data handling, keyboard and screen reader use before real client data is used. | [Backlog Trello Card](https://trello.com/c/OXlHeKxX) |
 | bug fix | Keep Sign-Off on Done Applications: don't ask for sign-off again when reopening an unchanged Done application. | [Backlog Trello Card](https://trello.com/c/8aa2spu4) |

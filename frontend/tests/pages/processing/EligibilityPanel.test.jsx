@@ -1,3 +1,10 @@
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
 // EligibilityPanel calls useAuth, which throws outside an AuthProvider. These
 // tests render the panel directly, so stand in for the provider rather than
 // wrapping every case.

@@ -13,6 +13,7 @@ function Field({ label, value }) {
 }
 
 export default function ResultStep({
+  development = false,
   caseRecord,
   notice,
   error,
@@ -29,7 +30,7 @@ export default function ResultStep({
   return (
     <main className="processing-page">
       <p className="breadcrumb">Dashboard / Case Search / Result</p>
-      <h1>Clerk search result</h1>
+      <h1>{development ? 'Synthetic case result' : 'Clerk search result'}</h1>
       <p className="page-intro">
         Review the information retrieved for this case before validating it
         against the court documents.
@@ -57,14 +58,14 @@ export default function ResultStep({
           <Field label="Category" value={caseRecord?.case_category} />
           <Field label="Status" value={caseRecord?.status} />
           <Field label="Filed date" value={caseRecord?.filed_date} />
-          <Field label="Source" value={source === 'database' ? 'Stored record' : 'Clerk of Courts'} />
+          <Field label="Source" value={development ? 'Synthetic local record' : source === 'database' ? 'Stored record' : 'Clerk of Courts'} />
         </div>
         {caseRecord?.case_caption && (
           <div className="case-group">
             <Field label="Case caption" value={caseRecord.case_caption} />
           </div>
         )}
-        {fromDatabase && (
+        {fromDatabase && !development && (
           <p className="hint">
             This came from the stored record, not a fresh Clerk request. If the
             docket has changed since it was saved, or it was stored from an
@@ -124,7 +125,7 @@ export default function ResultStep({
             onClick={onRefresh}
             disabled={busy}
           >
-            {busy ? 'Refreshing…' : 'Refresh from Clerk'}
+            {busy ? 'Refreshing…' : development ? 'Reload synthetic case' : 'Refresh from Clerk'}
           </button>
         )}
         <button
