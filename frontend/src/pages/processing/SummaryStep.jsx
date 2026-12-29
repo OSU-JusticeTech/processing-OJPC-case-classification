@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { downloadCaseWorkbook } from '../../api/processing.js'
 import EligibilityPanel, { outcomeLabel } from './EligibilityPanel.jsx'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
@@ -28,6 +30,10 @@ export default function SummaryStep({
   eligibilityError = null,
   onEligibilityRefresh = () => {},
   onHome,
+  // Set when this is one of several cases for a person found by name.
+  queue = null,
+  busy = false,
+  error = null,
 }) {
   const [downloadError, setDownloadError] = useState(null)
   const [downloading, setDownloading] = useState(false)
@@ -82,8 +88,9 @@ export default function SummaryStep({
 
   return (
     <main className="processing-page">
-      <p className="breadcrumb">Dashboard / Case Search / Summary</p>
+      <Breadcrumb trail={['Case search']} current="Summary" />
       <h1>Case summary</h1>
+      <ParseWarning anomalies={caseRecord?.anomalies} />
       <p className="page-intro">
         Review the validated case information and provisional eligibility
         results. Download the CHS workbook for the Submission workflow, or
@@ -217,12 +224,36 @@ export default function SummaryStep({
         // evaluation than the one tied to the signature.
         readOnly={Boolean(signature?.signedBy)}
         onRefresh={signature?.signedBy ? undefined : onEligibilityRefresh}
+        anomalies={caseRecord?.anomalies || []}
       />
+
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {queue && (
+        <p>
+          Case {queue.position} of {queue.total} for {queue.name}.
+          {!queue.onNext && ' This is the last one.'}
+        </p>
+      )}
 
       <div className="action-row result-actions">
         <button type="button" className="button-secondary" onClick={onHome}>
           Home
         </button>
+        {queue?.onNext && (
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy}
+            onClick={queue.onNext}
+          >
+            {busy ? 'Opening…' : 'Validate next case'}
+          </button>
+        )}
         <button
           type="button"
           className="button-primary"

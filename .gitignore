@@ -42,6 +42,12 @@ scratch/
 *.db
 *.sqlite
 *.sqlite3
+# SQLite writes recent rows to the -wal sidecar before they reach the main
+# file, so the sidecars carry the same data and are ignored with it.
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 *.mdb
 
 # =============================================================================

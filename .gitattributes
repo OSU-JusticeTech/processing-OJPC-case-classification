@@ -1,0 +1,26 @@
+# Line endings for the deployment scripts.
+#
+# These matter on a mixed-platform checkout. A .command file with CRLF will not
+# run on macOS, and a shell script with CRLF fails inside a Linux container
+# with "bad interpreter: no such file or directory". A .bat file with LF can
+# misbehave on older Windows shells. Pinning each one means the same clone
+# works whatever git's autocrlf setting happens to be on that machine.
+#
+# Deliberately no "* text=auto" here: that would renormalize the whole tree.
+
+*.sh        text eol=lf
+*.command   text eol=lf
+*.bat       text eol=crlf
+*.cmd       text eol=crlf
+
+Caddyfile       text eol=lf
+Dockerfile      text eol=lf
+*.Dockerfile    text eol=lf
+docker-compose.yml text eol=lf
+
+# Binary, so git never tries to translate line endings inside them.
+*.xlsx  binary
+*.xls   binary
+*.xlsm  binary
+*.pdf   binary
+*.sqlite binary

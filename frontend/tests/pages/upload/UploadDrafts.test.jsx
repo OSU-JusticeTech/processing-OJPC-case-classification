@@ -53,8 +53,8 @@ async function startDraftWithUpload() {
   return fileInput
 }
 
-function sidebarDashboardLink() {
-  return within(screen.getByRole('navigation', { name: 'Application' })).getByRole('link', { name: 'Dashboard' })
+function breadcrumbDashboardLink() {
+  return within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Dashboard' })
 }
 
 // A saved application that has moved past Upload
@@ -90,14 +90,15 @@ describe('Draft applications', () => {
     await userEvent.click(screen.getByRole('button', { name: /next/i }))
 
     expect(screen.getByText('Client info page')).toBeInTheDocument()
-    await userEvent.click(sidebarDashboardLink())
+    const mainNav = screen.getByRole('navigation', { name: 'Main' })
+    await userEvent.click(within(mainNav).getByRole('link', { name: 'Dashboard' }))
     expect(screen.getByText('First Client')).toBeInTheDocument()
   })
 
   it('leaves a draft with nothing uploaded without asking', async () => {
     renderApp()
     await userEvent.click(screen.getByRole('button', { name: 'New application' }))
-    await userEvent.click(sidebarDashboardLink())
+    await userEvent.click(breadcrumbDashboardLink())
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
@@ -106,17 +107,17 @@ describe('Draft applications', () => {
   describe('leaving a draft after uploading', () => {
     it('asks to save, and Save adds it to the Dashboard', async () => {
       await startDraftWithUpload()
-      await userEvent.click(sidebarDashboardLink())
+      await userEvent.click(breadcrumbDashboardLink())
 
       const dialog = screen.getByRole('dialog', { name: 'Save this application?' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-      expect(screen.getByRole('heading', { name: 'Application Dashboard' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
       expect(screen.getByText('First Client')).toBeInTheDocument()
     })
 
     it("discards the draft on Don't save", async () => {
       await startDraftWithUpload()
-      await userEvent.click(sidebarDashboardLink())
+      await userEvent.click(breadcrumbDashboardLink())
       await userEvent.click(screen.getByRole('button', { name: "Don't save" }))
 
       expect(screen.getByRole('heading', { name: 'No applications yet' })).toBeInTheDocument()
@@ -125,16 +126,17 @@ describe('Draft applications', () => {
 
     it('stays on Upload on Cancel', async () => {
       await startDraftWithUpload()
-      await userEvent.click(sidebarDashboardLink())
+      await userEvent.click(breadcrumbDashboardLink())
       await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
       expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
       expect(screen.getByText('first.xlsx uploaded')).toBeInTheDocument()
     })
 
-    it('also asks from the Application tab', async () => {
+    it('also asks from the Dashboard tab', async () => {
       await startDraftWithUpload()
-      await userEvent.click(screen.getByRole('link', { name: 'Application' }))
+      const mainNav = screen.getByRole('navigation', { name: 'Main' })
+      await userEvent.click(within(mainNav).getByRole('link', { name: 'Dashboard' }))
 
       expect(screen.getByRole('dialog', { name: 'Save this application?' })).toBeInTheDocument()
     })

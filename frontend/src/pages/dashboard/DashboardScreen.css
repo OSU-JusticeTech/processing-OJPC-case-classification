@@ -65,7 +65,8 @@
 }
 
 .dashboard-case-file {
-  font-size: 13px;
+  font-size: 14px;
+  letter-spacing: 0.16px;
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
 }
@@ -80,17 +81,9 @@
   color: var(--color-error);
   font: inherit;
   font-size: 14px;
+  letter-spacing: 0.16px;
   cursor: pointer;
 }
-
-.dashboard-error {
-  margin: 0 0 16px;
-  padding: 12px 16px;
-  border-radius: 8px;
-  background: var(--color-error-bg);
-  color: var(--color-error);
-}
-
 .dashboard-case-remove svg {
   width: 16px;
   height: 16px;
@@ -116,7 +109,7 @@
 .dashboard-confirm-cancel,
 .dashboard-confirm-remove {
   padding: 6px 12px;
-  border-radius: 6px;
+  border-radius: 0;
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -140,10 +133,11 @@
   gap: 4px;
   flex-shrink: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: 999px; /* Carbon tag */
   background: var(--color-surface-selected);
   color: var(--color-text-muted);
   font-size: 14px;
+  letter-spacing: 0.16px;
   font-weight: 600;
   white-space: nowrap;
 }

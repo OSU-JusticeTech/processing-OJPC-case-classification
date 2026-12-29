@@ -8,6 +8,7 @@ import { clientFromSpreadsheet } from '../client-info/clientInfo.js'
 import { createInitialWorkflow, useWorkflow } from '../../state/WorkflowContext.jsx'
 import SaveDialog from './SaveDialog.jsx'
 import './UploadScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 export default function UploadScreen() {
   const navigate = useNavigate()
@@ -109,11 +110,11 @@ export default function UploadScreen() {
   return (
     <>
     <main className="page upload-page">
-      <p className="breadcrumb">Dashboard / New Case</p>
-      <h1>Start a New Application</h1>
+      <Breadcrumb current="New application" />
+      <h1>New application</h1>
 
       <section className="card">
-        <h2 className="card-title">Upload Eligibility Spreadsheet</h2>
+        <h2 className="card-title">Upload eligibility spreadsheet</h2>
         <FileDropzone
           onFileSelected={handleFileSelected}
           onInvalidFile={handleInvalidFile}
@@ -129,7 +130,7 @@ export default function UploadScreen() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Extracted Information</h2>
+        <h2 className="card-title">Extracted information</h2>
         <ExtractedInfo
           data={data}
           selectedCaseIds={selectedCaseIds}
@@ -138,7 +139,7 @@ export default function UploadScreen() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Application Preparation Summary</h2>
+        <h2 className="card-title">Application preparation summary</h2>
         <div className="application-prep">
           <ApplicationSummary
             cases={data?.cases ?? []}

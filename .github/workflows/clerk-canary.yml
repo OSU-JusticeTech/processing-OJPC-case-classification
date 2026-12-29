@@ -1,0 +1,64 @@
+name: Clerk canary
+
+# Asks courtclerk.org one question a day: can we still read a case off it?
+#
+# Everything in the normal suite parses pages we saved, which proves the
+# parser still does what it did -- not that it still understands the Clerk.
+# Only a real request tells us that, and the cost of finding out late is
+# that a reviewer finds out instead, mid-application.
+#
+# Deliberately NOT a required check and not run on pull requests. It fails
+# when the Clerk is merely down, which is no reason to block a merge. It
+# reports; a human decides whether the site changed or was just having a
+# bad morning. A failure here is the signal to run
+# processing/scripts/reparse_snapshots.py and see what it did to the cases
+# already collected.
+
+on:
+  schedule:
+    # 13:20 UTC daily, a little after the Clerk's business day starts.
+    # Off the hour on purpose: scheduled runs bunch up on the hour and
+    # GitHub drops them when its queue is busy.
+    - cron: '20 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  canary:
+    name: canary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v7
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Install dependencies
+        run: python -m pip install -r processing/requirements.txt
+
+      - name: Ask the Clerk for the public demo case
+        run: python -m pytest processing/tests/scraper/test_live_canary.py -v
+        env:
+          PYTHONPATH: processing/src
+          # Without this the canary skips, which is what keeps it out of
+          # every other run.
+          OJPC_LIVE_CANARY: '1'
+
+      - name: What a failure here means
+        if: failure()
+        run: |
+          echo "The live Clerk check failed. In order of likelihood:"
+          echo "  1. courtclerk.org is down or slow. Re-run this workflow."
+          echo "  2. The Clerk changed its markup. Run"
+          echo "     processing/scripts/reparse_snapshots.py against a"
+          echo "     collected database to see what it did to stored cases."
+          echo "  3. We are being blocked. Check for an access_denied in the"
+          echo "     failure above before retrying anything."

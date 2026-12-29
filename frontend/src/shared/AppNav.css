@@ -1,38 +1,46 @@
+/*
+ * Carbon UI Shell header: a 48px dark bar spanning the full viewport, with
+ * the brand at the leading edge and account actions at the trailing edge.
+ */
+
 .app-nav {
-  background: var(--color-white);
-  border-bottom: 1px solid var(--color-border);
+  position: sticky;
+  top: 0;
+  z-index: 8000;
+  background: var(--shell-bg);
+  border-bottom: 1px solid var(--shell-border);
 }
 
 .app-nav-inner {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 12px 24px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 16px 24px;
+  min-height: 48px;
+  padding: 0 var(--spacing-05);
 }
 
 .app-nav-brand {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: var(--spacing-04);
+  padding-right: var(--spacing-06);
 }
 
+/* The OJPC ring is the one place the full brand palette survives. */
 .app-nav-logo {
   position: relative;
-  width: 28px;
-  height: 28px;
+  width: 24px;
+  height: 24px;
   border-radius: 50%;
   background: conic-gradient(
     from 0deg,
-    var(--color-gold) 0deg 85deg,
+    var(--brand-gold) 0deg 85deg,
     transparent 85deg 95deg,
-    var(--color-navy) 95deg 175deg,
+    var(--brand-navy) 95deg 175deg,
     transparent 175deg 185deg,
-    var(--color-black) 185deg 265deg,
+    #ffffff 185deg 265deg,
     transparent 265deg 275deg,
-    var(--color-sky) 275deg 355deg,
+    var(--brand-sky) 275deg 355deg,
     transparent 355deg 360deg
   );
 }
@@ -40,66 +48,112 @@
 .app-nav-logo::after {
   content: '';
   position: absolute;
-  inset: 6px;
+  inset: 5px;
   border-radius: 50%;
-  background: var(--color-white);
+  background: var(--shell-bg);
 }
 
 .app-nav-title {
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-inverse);
+  white-space: nowrap;
 }
 
 .app-nav-links {
   display: flex;
   flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 16px;
+  align-self: stretch;
   flex: 1;
+  gap: 0;
 }
 
+/*
+ * Shell nav items are full-height targets. The selected item is marked by a
+ * 3px rule along the bottom edge, not by a pill or a rounded background.
+ */
 .app-nav-links a {
+  display: flex;
+  align-items: center;
+  padding: 0 var(--spacing-05);
   font-size: 14px;
-  font-weight: 600;
-  color: var(--color-text-muted);
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: 0.16px;
+  color: var(--text-inverse-secondary);
   text-decoration: none;
-  padding: 4px 0;
-  border-bottom: 2px solid transparent;
+  border-bottom: 3px solid transparent;
+  transition: background 70ms cubic-bezier(0, 0, 0.38, 0.9);
 }
 
 .app-nav-links a:hover {
-  color: var(--color-navy);
+  background: var(--shell-hover);
+  color: var(--text-inverse);
+  text-decoration: none;
 }
 
 .app-nav-links a.is-active {
-  color: var(--color-navy);
-  border-bottom-color: var(--color-navy);
+  color: var(--text-inverse);
+  border-bottom-color: var(--text-inverse);
+}
+
+.app-nav-links a:focus-visible {
+  outline: 2px solid var(--text-inverse);
+  outline-offset: -2px;
 }
 
 .app-nav-user {
   display: flex;
   align-items: center;
-  gap: 12px;
+  align-self: stretch;
+  gap: var(--spacing-05);
   margin-left: auto;
+  padding-left: var(--spacing-05);
 }
 
 .app-nav-email {
-  font-size: 13px;
-  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  color: var(--text-inverse-secondary);
 }
 
+/* Carbon ghost button, sized to the shell. */
 .app-nav-logout {
-  padding: 6px 12px;
+  padding: 0 var(--spacing-05);
+  align-self: stretch;
   background: transparent;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--color-navy);
+  border: none;
+  border-radius: 0;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.16px;
+  color: var(--text-inverse);
   cursor: pointer;
+  transition: background 70ms cubic-bezier(0, 0, 0.38, 0.9);
 }
 
 .app-nav-logout:hover {
-  background: var(--color-navy-bg);
+  background: var(--shell-hover);
+}
+
+.app-nav-logout:focus-visible {
+  outline: 2px solid var(--text-inverse);
+  outline-offset: -2px;
+}
+
+@media (max-width: 720px) {
+  .app-nav-inner {
+    padding: 0 var(--spacing-05) var(--spacing-02);
+  }
+
+  .app-nav-links a {
+    padding: var(--spacing-03) var(--spacing-04);
+  }
+
+  .app-nav-user {
+    padding-left: 0;
+  }
 }

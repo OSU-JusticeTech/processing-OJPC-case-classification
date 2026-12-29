@@ -5,8 +5,14 @@ vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
 }))
 
 
-import { render, screen } from '@testing-library/react'
+import { render as renderBare, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import SummaryStep from '../../../src/pages/processing/SummaryStep.jsx'
+
+// The breadcrumb links back to the Dashboard, so the screen needs a router.
+function render(ui, options) {
+  return renderBare(ui, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>, ...options })
+}
 
 const caseRecord = {
   id: 1,
@@ -265,5 +271,20 @@ describe('SummaryStep eligibility results', () => {
 
     expect(screen.queryByText(/CHS export is on hold/i)).toBeNull()
     expect(screen.getByRole('button', { name: /download/i })).toBeEnabled()
+  })
+
+  it('leads on to the next case of a person found by name', () => {
+    const onNext = vi.fn()
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        eligibility={eligibility}
+        onHome={vi.fn()}
+        queue={{ name: 'SYNTH ALEX', position: 1, total: 2, onNext }}
+      />,
+    )
+    expect(screen.getByText(/case 1 of 2 for SYNTH ALEX/i)).toBeInTheDocument()
+    screen.getByRole('button', { name: /validate next case/i }).click()
+    expect(onNext).toHaveBeenCalled()
   })
 })

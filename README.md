@@ -55,15 +55,22 @@ copy ..\submission\.env.example ..\submission\.env
 npm run dev:all
 ```
 
-macOS / Linux equivalent:
+macOS / Linux equivalent. Use a virtual environment: a Homebrew or system
+Python refuses to install into itself (PEP 668), so a bare `pip install`
+fails there. The npm scripts look for `.venv/` in the repository root, so
+you do not have to activate it first.
 
 ```bash
-python3 -m pip install -r processing/requirements.txt
+python3 -m venv .venv
+.venv/bin/python -m pip install -r processing/requirements.txt
 cd frontend
 npm install
 cp ../submission/.env.example ../submission/.env   # first time only
 npm run dev:all
 ```
+
+`.venv/` is gitignored. To run Python directly, either activate it
+(`source .venv/bin/activate`) or call `.venv/bin/python`.
 
 Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
 the MVP: there are no accounts, and any email/password is accepted (see
@@ -176,7 +183,7 @@ There is no production deployment or hosting provider selected. Hosting options 
 ## Tests
 
 ```powershell
-# Processing (Python)
+# Processing (Python) -- on macOS/Linux use .venv/bin/python in place of py -3
 $env:PYTHONPATH = "processing/src"
 py -3 -m pytest processing/tests -q
 
@@ -189,6 +196,123 @@ npm run build        # catches syntax errors the dev server can hide
 cd submission
 .\mvnw.cmd test
 ```
+
+---
+
+## Whose case is whose
+
+Every lookup used to attach to a single shared client row. That was not
+just untidy: the felony tally in R.C. 2953.32(A)(1)(i) is counted across a
+person's whole record, so one person's assessment counted the felonies of
+everybody else who had ever been looked up on the same installation. The
+same case, on the same screen, gave a different legal answer depending on
+who had been searched before it.
+
+Cases now belong to people, case-first: a case that is new to the database
+gets its own person, named from the docket's own caption where it has one
+(`STATE OF OHIO vs. ...`) and `Unidentified (<case number>)` where it does
+not -- never a guessed name, because a wrong name is what would attract
+somebody else's case later. A reviewer puts cases together with **Same
+person as another record?** on the Stored cases screen; the other name is
+kept as an alias. Nothing is matched up automatically, because automatic
+name matching is how two different John Smiths come to share a tally.
+
+Where a person has more than one case, **Assess this person's whole
+record** widens the assessment from the one case to all of them, which is
+the scope the statute actually reads on. The two answers differ, so the
+screen says which one is showing.
+
+## Talking to the Clerk
+
+Requests go through `ClerkSession`, which retries transient failures and
+paces itself. Retries cover what is nobody's decision -- a dropped
+connection, a 502 from a reverse proxy, a 429 -- because without them a
+single blip reaches the reviewer as "Search failed" for a case that would
+have loaded a second later. 403 and 404 are left alone: those are answers,
+not failures, and retrying a block only makes it a worse block.
+
+Pacing holds a gap between requests on the same session, one second by
+default. A single lookup never notices it. **Reuse one session across a run
+of lookups**, because both the pacing and the cookie jar live on the
+session, and a loop that builds a fresh one per case defeats both:
+
+```python
+from scraper.hamilton_clerk import clerk_session, search_case_by_number
+
+with clerk_session() as session:
+    for number in case_numbers:
+        result = search_case_by_number(number, session=session)
+```
+
+A shared session also stops re-fetching the search page for every case,
+which halves the requests a multi-case lookup makes.
+
+`OJPC_CLERK_MIN_INTERVAL` and `OJPC_CLERK_RETRIES` override the defaults;
+an unusable value falls back rather than silently disabling pacing.
+
+A "no such case" is checked before it is believed. The court is guessed from
+the case-number format, and when that guess is wrong the site answers
+correctly that the court we asked has no such case -- a false negative that
+reads as authoritative and sends the reviewer away from a case that exists.
+A narrowed search that misses is retried once against every court before the
+miss is accepted. A page we cannot classify at all becomes an error rather
+than a miss, for the same reason: "this case does not exist" is the worst
+thing to say when the truth is "we stopped understanding the site".
+
+The two checks answer different questions, and both are needed. The canary
+asks whether today's parser can still read the live site. The reparse
+harness asks whether the records already collected still match the pages
+they came from. A Clerk change breaks the first on the day it happens and
+the second for every case stored before it.
+
+The harness runs from the app, not from CI, because the database it checks
+never leaves the machine the app runs on. `GET /api/processing/cases/integrity`
+re-reads every stored page and reports the drift; the Stored cases screen
+calls it on load and shows what it finds, and `deploy/check-ojpc.sh` runs it
+too. It is read-only in both places: nothing is rewritten on the strength of
+a reparse, because a parser that has got worse would otherwise overwrite good
+records with its own mistake. It reports, and a person decides.
+
+One scheduled job, `.github/workflows/clerk-canary.yml`, asks the real site
+for the public demo case once a day and checks that it still parses into the
+shape we expect -- charges, ORC codes, no anomalies. It is not a required
+check and never runs on a pull request, because it fails when the Clerk is
+simply down. Run it by hand with:
+
+```bash
+cd processing
+OJPC_LIVE_CANARY=1 python -m pytest tests/scraper/test_live_canary.py -v
+```
+
+---
+
+## Checking stored cases against their source pages
+
+Every Clerk scrape keeps the page it came from, verbatim, in the `snapshots`
+table. That matters because the scraper's worst failure is not a crash: when
+the Clerk changes its markup the parser keeps working and quietly returns
+less, and a criminal docket with no counts reads downstream exactly like a
+docket with nothing on it. The parser now refuses that silently-smaller
+answer -- a result that fails its checks is stored with status `suspect` and
+shown with a warning rather than presented as reliable.
+
+The stored pages are what let that check reach backwards. To re-run today's
+parser over them and see whether the records still match their own sources:
+
+```bash
+cd processing
+python scripts/reparse_snapshots.py --db data/ojpc.sqlite
+```
+
+It reads and reports; it never writes. Exit 1 means at least one stored
+record no longer matches the page it came from, so a scheduled run reports
+without anyone watching it. `--include-history` also sweeps superseded
+pages, which is noisier: an older page legitimately holds fewer charges than
+the case has now.
+
+Worth running after any change to the scraper, since it checks the parser
+against every real page collected so far rather than the handful in
+`processing/tests/scraper/fixtures/`.
 
 ---
 
@@ -208,7 +332,7 @@ processing/          Processing Python service, self-contained
   src/workflow.py    shared search/store/view helpers
   tests/             pytest suite, grouped to mirror src/
   tests/golden/      golden-suite eligibility cases (synthetic only)
-  scripts/           Processing API launcher, demo data seeding
+  scripts/           Processing API launcher, demo seeds, snapshot reparse
   requirements.txt   Processing Python dependencies
 docs/processing/     Processing docs (eligibility validation, changing the law)
 docs/submission/     Submission docs, blank CHS templates, samples, mockups, diagrams
