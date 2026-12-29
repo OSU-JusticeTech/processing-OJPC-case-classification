@@ -193,3 +193,53 @@ def test_choosing_nothing_is_refused(client):
     )
 
     assert response.status_code == 400
+
+
+def test_a_case_naming_somebody_else_is_flagged_and_can_be_separated(
+    client, criminal_html
+):
+    mine = criminal_html.replace("SYNTHETIC DEFENDANT", "ALEX B SYNTH")
+    other = criminal_html.replace("B 1700608", "B 2200111").replace(
+        "SYNTHETIC DEFENDANT", "BOB OTHERPERSON"
+    )
+    with _clerk_returning({"B 1700608": mine, "B 2200111": other}):
+        pulled = client.post(
+            "/api/processing/clients/from-name",
+            json={
+                "full_name": "SYNTH, ALEX B",
+                "case_numbers": ["B 1700608", "B 2200111"],
+            },
+        ).json()
+
+    from api import server as api_server
+
+    # As the old shared record would be: no alias vouching for the name.
+    api_server._connection.execute("UPDATE clients SET aliases = NULL")
+
+    def conflicts():
+        # Scoped to the case that is fine: the count still spans the record.
+        return client.get(
+            "/api/processing/eligibility", params={"case_number": "B 1700608"}
+        ).json()["name_conflicts"]
+
+    assert conflicts() == [
+        {"case_number": "B 2200111", "docket_name": "BOB OTHERPERSON"}
+    ]
+    stored = client.get("/api/processing/cases").json()["cases"]
+    case_id = next(c["id"] for c in stored if c["case_number"] == "B 2200111")
+    moved = client.post(f"/api/processing/cases/{case_id}/separate").json()
+
+    assert moved["client_id"] != pulled["client_id"]
+    assert conflicts() == []
+    assert client.post(
+        f"/api/processing/cases/{case_id}/separate"
+    ).status_code == 400
+
+
+def test_continuing_on_a_record_that_does_not_exist_is_refused(client):
+    response = client.post(
+        "/api/processing/clients/from-name",
+        json={"full_name": "X", "case_numbers": ["B 1"], "client_id": 9999},
+    )
+
+    assert response.status_code == 400

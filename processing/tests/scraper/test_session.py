@@ -145,13 +145,8 @@ def test_later_requests_on_one_session_are_spaced(monkeypatch):
     assert len(calls) == 3
 
 
-def test_a_fresh_session_per_case_has_nothing_to_pace_against(monkeypatch):
-    """Why reuse matters, stated as a test.
-
-    Pacing lives on the session, so a loop that builds one per case defeats
-    it completely. This is the behaviour callers must avoid, pinned so the
-    reason stays visible.
-    """
+def test_separate_sessions_share_one_gap(monkeypatch):
+    """The Clerk sees one server, however many sessions are behind it."""
     calls: list[str] = []
     _stub_transport(monkeypatch, calls)
 
@@ -161,7 +156,36 @@ def test_a_fresh_session_per_case_has_nothing_to_pace_against(monkeypatch):
         session.get("https://www.courtclerk.org/x")
         session.close()
 
-    assert time.monotonic() - started < 0.2
+    assert time.monotonic() - started >= 0.4
+
+
+def test_simultaneous_pulls_take_turns(monkeypatch):
+    """Two reviewers at once must not double the rate, or overlap."""
+    spans: list[tuple[float, float]] = []
+
+    def fake(self, method, url, *args, **kwargs):
+        began = time.monotonic()
+        time.sleep(0.02)
+        spans.append((began, time.monotonic()))
+        return MagicMock(status_code=200, url=url)
+
+    monkeypatch.setattr(requests.Session, "request", fake)
+
+    def pull():
+        with clerk_session(min_interval=0.05) as session:
+            for _ in range(3):
+                session.get("https://www.courtclerk.org/x")
+
+    threads = [threading.Thread(target=pull) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+
+    spans.sort()
+    assert len(spans) == 9
+    for (_, ended), (began, _) in zip(spans, spans[1:]):
+        assert began - ended >= 0.045
 
 
 # --- request count across a multi-case lookup ----------------------------
@@ -183,6 +207,7 @@ def test_a_shared_session_stops_refetching_the_search_page(monkeypatch):
 
 
 def test_an_unshared_session_fetches_the_search_page_every_time(monkeypatch):
+    monkeypatch.setenv("OJPC_CLERK_MIN_INTERVAL", "0")
     calls: list[str] = []
     _stub_transport(monkeypatch, calls)
 
@@ -211,11 +236,15 @@ class _FlakyHandler(BaseHTTPRequestHandler):
 
     failures = 2
     seen = 0
+    status = 503
+    retry_after: str | None = None
 
     def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's spelling
         type(self).seen += 1
         if type(self).seen <= type(self).failures:
-            self.send_response(503)
+            self.send_response(type(self).status)
+            if type(self).retry_after:
+                self.send_header("Retry-After", type(self).retry_after)
             self.end_headers()
             self.wfile.write(b"busy")
             return
@@ -272,3 +301,35 @@ def test_retries_give_up_rather_than_hammer(flaky_server):
         assert _FlakyHandler.seen == 2
     finally:
         _FlakyHandler.failures = 2
+
+
+def test_retries_keep_the_gap_too(flaky_server):
+    """urllib3 sends its first retry at once unless told otherwise."""
+    session = ClerkSession(min_interval=0.3, retries=1)
+    started = time.monotonic()
+    try:
+        session.get(flaky_server + "/anything", timeout=10)
+    finally:
+        session.close()
+
+    assert _FlakyHandler.seen == 2
+    assert time.monotonic() - started >= 0.3
+
+
+def test_a_long_retry_after_is_handed_back_not_waited_out(
+    flaky_server, monkeypatch
+):
+    """Everybody queues behind the request in flight, so it cannot sleep an hour."""
+    monkeypatch.setattr(_FlakyHandler, "status", 429)
+    monkeypatch.setattr(_FlakyHandler, "retry_after", "3600")
+    session = ClerkSession(min_interval=0, retries=3)
+    started = time.monotonic()
+    try:
+        response = session.get(flaky_server + "/anything", timeout=10)
+    finally:
+        session.close()
+
+    assert response.status_code == 429
+    assert _FlakyHandler.seen == 1
+    assert session.refused is True
+    assert time.monotonic() - started < 5

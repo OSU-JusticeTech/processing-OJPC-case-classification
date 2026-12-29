@@ -42,3 +42,12 @@ def pytest_collection_modifyitems(config, items):
     for item in items:
         if "live" in item.keywords:
             item.add_marker(skip)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_clerk_turn():
+    """The gap between Clerk requests is process-wide, so tests share it."""
+    from scraper.hamilton_clerk import _CLERK_TURN
+
+    _CLERK_TURN.reset()
+    yield

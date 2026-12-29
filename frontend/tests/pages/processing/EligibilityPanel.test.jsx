@@ -666,4 +666,16 @@ describe('EligibilityPanel', () => {
     )
     expect(screen.getByText(/no charges stored/i)).toBeInTheDocument()
   })
+
+  it('warns when the record holds a case naming somebody else', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          name_conflicts: [{ case_number: 'B 2', docket_name: 'BOB OTHERPERSON' }],
+        })}
+      />,
+    )
+    expect(screen.getByText(/may hold another person/i)).toBeInTheDocument()
+    expect(screen.getByText(/B 2 names BOB OTHERPERSON/)).toBeInTheDocument()
+  })
 })

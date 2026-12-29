@@ -582,6 +582,24 @@ describe('StoredScreen people and multi-case records', () => {
     })
   })
 
+  it('moves a case that is not this person\'s to its own record', async () => {
+    const calls = []
+    mockPeopleApi({
+      onFetch: (href, init) => {
+        if (href.includes('/separate')) calls.push([href, init.method])
+      },
+    })
+    renderScreen()
+    await openFirstCase()
+    await userEvent.click(
+      await screen.findByRole('button', { name: /not this person/i }),
+    )
+
+    await waitFor(() => expect(calls).toHaveLength(1))
+    expect(calls[0][0]).toMatch(/\/cases\/\d+\/separate$/)
+    expect(calls[0][1]).toBe('POST')
+  })
+
   it('does not offer the whole record for a person with one case', async () => {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
       const href = String(url)

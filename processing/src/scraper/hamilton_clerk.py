@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import os
 import re
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -20,6 +21,7 @@ from urllib.parse import urljoin
 import requests
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import MaxRetryError, ResponseError
 from urllib3.util.retry import Retry
 
 PARSER_NAME = "hamilton_clerk"
@@ -85,9 +87,9 @@ DEFAULT_HEADERS = {
 CLERK_MIN_INTERVAL_ENV = "OJPC_CLERK_MIN_INTERVAL"
 CLERK_RETRIES_ENV = "OJPC_CLERK_RETRIES"
 
-# One second between requests. A single lookup never notices it -- the gap is
-# only enforced against the previous request on the same session -- but a
-# client with eight cases becomes a steady walk instead of a burst.
+# One second between requests, counted across everybody using this server. A
+# single lookup barely notices it, but a client with ninety cases becomes a
+# steady walk instead of a burst.
 DEFAULT_MIN_INTERVAL = 1.0
 
 # Three attempts after the first. Past that a site is not having a blip.
@@ -98,6 +100,14 @@ DEFAULT_RETRIES = 3
 # again. 429 is included because it is the site telling us the rate is the
 # problem, and urllib3 honours its Retry-After.
 RETRY_STATUSES = (429, 500, 502, 503, 504)
+
+# The site telling us to go away or slow down, rather than answering.
+REFUSED_STATUSES = frozenset({403, 429})
+
+# Every request waits its turn behind the one in flight, so obeying an
+# hour-long Retry-After in place would freeze the app for everybody. Past
+# this, give the response back and let the caller stop asking.
+MAX_RETRY_AFTER = 30.0
 
 # Labels that look like conviction / count lines in the summary table
 _COUNT_LABEL_RE = re.compile(r"^Count\s*:?\s*(\d+)\s*$", re.I)
@@ -159,6 +169,72 @@ def _env_number(name: str, default: float) -> float:
     return value if value >= 0 else default
 
 
+class _ClerkTurn:
+    """One request to the Clerk at a time, with a gap after each.
+
+    Shared by every session in the process, because the Clerk sees one
+    server however many reviewers are behind it. A gap held per session let
+    two people pulling large records arrive at twice the rate, and a fresh
+    session per lookup had no gap at all.
+
+    Per process, so it holds only while the API runs as a single worker.
+    It does (deploy/processing.Dockerfile), and the shared SQLite connection
+    already requires that.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._last_request_at: float | None = None
+
+    @contextmanager
+    def take(self, min_interval: float) -> Iterator[None]:
+        with self._lock:
+            if min_interval > 0 and self._last_request_at is not None:
+                waited = time.monotonic() - self._last_request_at
+                if waited < min_interval:
+                    time.sleep(min_interval - waited)
+            try:
+                yield
+            finally:
+                # Measured from the end of the last request, so a slow
+                # response already counts towards the gap.
+                self._last_request_at = time.monotonic()
+
+    def reset(self) -> None:
+        """Forget the last request. For tests."""
+        self._last_request_at = None
+
+
+_CLERK_TURN = _ClerkTurn()
+
+
+class _PacedRetry(Retry):
+    """Retries that keep the same gap as ordinary requests.
+
+    urllib3 sends its first retry immediately, which would answer "slow
+    down" with a second request in the same instant.
+    """
+
+    min_interval = 0.0
+
+    def new(self, **kw: Any) -> _PacedRetry:
+        retry = super().new(**kw)
+        retry.min_interval = self.min_interval
+        return retry
+
+    def get_backoff_time(self) -> float:
+        return max(super().get_backoff_time(), self.min_interval)
+
+    def increment(self, method=None, url=None, response=None, *args, **kwargs):
+        if response is not None:
+            wait = self.get_retry_after(response)
+            if wait is not None and wait > MAX_RETRY_AFTER:
+                # urllib3 hands the response back, since raise_on_status is
+                # off, and the caller reads its status like any other.
+                raise MaxRetryError(None, url, ResponseError("asked to wait"))
+        return super().increment(method, url, response, *args, **kwargs)
+
+
 class ClerkSession(requests.Session):
     """A requests Session that retries transient failures and paces itself.
 
@@ -171,8 +247,10 @@ class ClerkSession(requests.Session):
     one client can have many cases, so an unpaced loop arrives at a county
     records site as a burst -- which is how a scraper earns the
     access_denied redirect this module already has a status for. The gap is
-    held per session, which is the other reason to reuse one: a fresh
-    session per case has nothing to pace against.
+    shared by every session in the process: see _ClerkTurn.
+
+    `refused` is set once the Clerk has blocked or throttled this session,
+    so a run of lookups can stop rather than ask again.
     """
 
     def __init__(
@@ -188,7 +266,7 @@ class ClerkSession(requests.Session):
             if min_interval is None
             else min_interval
         )
-        self._last_request_at: float | None = None
+        self.refused = False
         # Parsed once per session: the search form's action and method do not
         # change between cases, and re-fetching that page for every case
         # doubles our request count for nothing.
@@ -199,7 +277,7 @@ class ClerkSession(requests.Session):
             if retries is None
             else retries
         )
-        retry = Retry(
+        retry = _PacedRetry(
             total=total,
             connect=total,
             read=total,
@@ -216,29 +294,28 @@ class ClerkSession(requests.Session):
             # into a CaseSearchResult; raising would bypass all of that.
             raise_on_status=False,
         )
+        retry.min_interval = self._min_interval
         adapter = HTTPAdapter(max_retries=retry)
         self.mount("https://", adapter)
         self.mount("http://", adapter)
 
     def request(self, method, url, *args, **kwargs):  # type: ignore[override]
-        if self._min_interval > 0 and self._last_request_at is not None:
-            waited = time.monotonic() - self._last_request_at
-            if waited < self._min_interval:
-                time.sleep(self._min_interval - waited)
-        try:
-            return super().request(method, url, *args, **kwargs)
-        finally:
-            # Measured from the end of the last request, so a slow response
-            # already counts towards the gap.
-            self._last_request_at = time.monotonic()
+        with _CLERK_TURN.take(self._min_interval):
+            response = super().request(method, url, *args, **kwargs)
+        if (
+            response.status_code in REFUSED_STATUSES
+            or "access_denied" in response.url
+        ):
+            self.refused = True
+        return response
 
 
 @contextmanager
 def clerk_session(**kwargs: Any) -> Iterator[ClerkSession]:
     """One session for a run of lookups.
 
-    Reuse is what makes the pacing and the cookie jar mean anything, and it
-    is how a multi-case lookup stops re-fetching the search page per case.
+    Reuse is what makes the cookie jar mean anything, and it is how a
+    multi-case lookup stops re-fetching the search page per case.
     """
     session = ClerkSession(**kwargs)
     try:
