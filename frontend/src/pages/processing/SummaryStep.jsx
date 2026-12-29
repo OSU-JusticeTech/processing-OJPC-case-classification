@@ -30,6 +30,10 @@ export default function SummaryStep({
   eligibilityError = null,
   onEligibilityRefresh = () => {},
   onHome,
+  // Set when this is one of several cases for a person found by name.
+  queue = null,
+  busy = false,
+  error = null,
 }) {
   const [downloadError, setDownloadError] = useState(null)
   const [downloading, setDownloading] = useState(false)
@@ -223,10 +227,33 @@ export default function SummaryStep({
         anomalies={caseRecord?.anomalies || []}
       />
 
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+
+      {queue && (
+        <p>
+          Case {queue.position} of {queue.total} for {queue.name}.
+          {!queue.onNext && ' This is the last one.'}
+        </p>
+      )}
+
       <div className="action-row result-actions">
         <button type="button" className="button-secondary" onClick={onHome}>
           Home
         </button>
+        {queue?.onNext && (
+          <button
+            type="button"
+            className="button-secondary"
+            disabled={busy}
+            onClick={queue.onNext}
+          >
+            {busy ? 'Opening…' : 'Validate next case'}
+          </button>
+        )}
         <button
           type="button"
           className="button-primary"

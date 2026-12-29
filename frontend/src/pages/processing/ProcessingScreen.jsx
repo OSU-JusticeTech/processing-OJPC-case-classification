@@ -36,6 +36,9 @@ export default function ProcessingScreen() {
     date_of_birth: '',
   })
   const [nameResults, setNameResults] = useState(null)
+  // The person confirmed from a name search, and the cases to validate for
+  // them in turn. Null when the reviewer started from a case number.
+  const [person, setPerson] = useState(null)
   const [busy, setBusy] = useState(false)
   // Progress of a pull that takes several requests, and the way to end it.
   const [pull, setPull] = useState(null)
@@ -65,6 +68,8 @@ export default function ProcessingScreen() {
     clearDocumentCache()
     setStep(STEP_SEARCH)
     setCaseNumber('')
+    setPerson(null)
+    setNameResults(null)
     setBusy(false)
     setError(null)
     setNotice(null)
@@ -82,7 +87,10 @@ export default function ProcessingScreen() {
    * forceRefresh skips the stored record and re-queries the Clerk, which is
    * the only way to correct a case saved from a stale or incomplete scrape.
    */
-  async function runSearch(trimmed, { forceRefresh = false } = {}) {
+  async function runSearch(
+    trimmed,
+    { forceRefresh = false, nextStep = STEP_RESULT } = {},
+  ) {
     setError(null)
     setNotice(null)
     setAnomalies([])
@@ -134,7 +142,7 @@ export default function ProcessingScreen() {
                 ? `Loaded stored case ${trimmed}.`
                 : `${trimmed} was retrieved from the Clerk and stored.`),
       )
-      setStep(STEP_RESULT)
+      setStep(nextStep)
     } catch (err) {
       setError(err.message || 'Search failed. Please try again.')
     } finally {
@@ -149,6 +157,11 @@ export default function ProcessingScreen() {
     setError(null)
     try {
       const result = await searchByName(nameQuery)
+      // A search that could not be answered is not a search that found nobody.
+      if (result.status !== 'found' && result.status !== 'not_found') {
+        setError(result.message || 'Name search failed. Please try again.')
+        return
+      }
       setNameResults(result)
       setStep(STEP_NAME)
     } catch (err) {
@@ -159,18 +172,18 @@ export default function ProcessingScreen() {
   }
 
   /**
-   * A paralegal has said which listing is their client.
+   * The reviewer has confirmed who this is.
    *
-   * Everything on that listing is pulled onto one record, because the
+   * Every case they confirmed is pulled onto one record, because the
    * felony tally in R.C. 2953.32(A)(1)(i) is counted across a person's
    * whole record and cases split across records assess as several lighter
-   * histories. Then the normal flow takes over at the first case.
+   * histories. Then validation opens on the first case.
    */
   async function handleChooseCandidate(selection) {
     const total = selection.case_numbers.length
     let remaining = selection.case_numbers
     let clientId = null
-    let first = null
+    const pulled = new Set()
     let failed = 0
     const messages = []
 
@@ -190,7 +203,7 @@ export default function ProcessingScreen() {
         )
         const next = outcome.deferred || []
         clientId = outcome.client_id ?? clientId
-        first = first || outcome.pulled?.[0]
+        for (const number of outcome.pulled || []) pulled.add(number)
         failed += outcome.failed?.length || 0
         for (const record of outcome.left_behind || []) {
           messages.push(
@@ -214,7 +227,9 @@ export default function ProcessingScreen() {
         setError(`Stopped. ${unfinished(remaining.length, total)}`)
         return
       }
-      if (!first) {
+      // In the order they were confirmed, not the order they arrived.
+      const cases = selection.case_numbers.filter((n) => pulled.has(n))
+      if (cases.length === 0) {
         setError('None of those cases could be retrieved.')
         return
       }
@@ -223,9 +238,9 @@ export default function ProcessingScreen() {
           `${failed} of ${total} cases could not be retrieved, so this record is incomplete.`,
         )
       }
-      setCaseNumber(first)
-      await runSearch(first)
-      if (messages.length) setNotice(messages.join(' '))
+      setPerson({ name: selection.name, cases, message: messages.join(' ') })
+      setCaseNumber(cases[0])
+      await runSearch(cases[0], { nextStep: STEP_VALIDATE })
     } catch (err) {
       setError(
         `${err.message || 'Could not pull those cases.'} ${unfinished(remaining.length, total)}`,
@@ -235,6 +250,25 @@ export default function ProcessingScreen() {
       setPull(null)
     }
   }
+
+  // Where this case sits among the confirmed person's, and how to move on.
+  const position = person ? person.cases.indexOf(caseRecord?.case_number) : -1
+  const nextCase = position >= 0 ? person.cases[position + 1] : undefined
+  const queue =
+    position >= 0
+      ? {
+          name: person.name,
+          message: person.message,
+          position: position + 1,
+          total: person.cases.length,
+          onNext: nextCase
+            ? () => {
+                setCaseNumber(nextCase)
+                return runSearch(nextCase, { nextStep: STEP_VALIDATE })
+              }
+            : null,
+        }
+      : null
 
   async function handleSearch(e) {
     e.preventDefault()
@@ -298,8 +332,6 @@ export default function ProcessingScreen() {
         <NameResultsStep
           query={nameResults?.query}
           groups={nameResults?.groups || []}
-          anomalies={nameResults?.anomalies || []}
-          resultCount={nameResults?.result_count || 0}
           busy={busy}
           error={error}
           pull={pull}
@@ -337,6 +369,8 @@ export default function ProcessingScreen() {
       )}
       {step === STEP_VALIDATE && (
         <ValidationStep
+          key={caseRecord?.id}
+          queue={queue}
           caseRecord={caseRecord}
           busy={busy}
           error={error}
@@ -350,6 +384,9 @@ export default function ProcessingScreen() {
       {step === STEP_SUMMARY && (
         <SummaryStep
           caseRecord={caseRecord}
+          queue={queue}
+          busy={busy}
+          error={error}
           signature={signature}
           eligibility={eligibility}
           eligibilityError={eligibilityError}

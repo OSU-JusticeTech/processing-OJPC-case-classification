@@ -340,6 +340,8 @@ def search_by_name(
                 f"{len(candidates)} result"
                 f"{'' if len(candidates) == 1 else 's'}. "
                 "Confirm which of these is your client before pulling a case."
+                if candidates
+                else anomalies[0]
             ),
             retrieved_at=retrieved_at,
         )
@@ -368,6 +370,22 @@ def search_by_name(
     finally:
         if owns_session:
             session.close()
+
+
+_CASE_YEAR_RE = re.compile(r"^(?:C?/)?(?:[A-Z]{1,2}\s?)?(\d{2})(?=/|\d{5}|[A-Z]{2,3}\d)")
+
+
+def filed_year(case_number: str) -> int | None:
+    """The year a case number carries, or None when its format is unfamiliar.
+
+    For recognising a case at a glance. The docket has the real filing date.
+    """
+    match = _CASE_YEAR_RE.match(case_number.strip().upper())
+    if match is None:
+        return None
+    short = int(match.group(1))
+    century = 2000 if short <= datetime.now().year % 100 else 1900
+    return century + short
 
 
 def group_candidates(
@@ -408,6 +426,7 @@ def group_candidates(
                 "date_of_birth": candidate.date_of_birth,
                 "courts": [],
                 "case_numbers": [],
+                "cases": [],
                 "row_count": 0,
                 "undated": candidate.undated,
             },
@@ -418,6 +437,13 @@ def group_candidates(
         for number in candidate.case_numbers:
             if number not in entry["case_numbers"]:
                 entry["case_numbers"].append(number)
+                entry["cases"].append(
+                    {
+                        "case_number": number,
+                        "court": candidate.court,
+                        "filed_year": filed_year(number),
+                    }
+                )
 
     out = []
     for entry in grouped.values():

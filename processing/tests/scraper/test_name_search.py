@@ -19,6 +19,7 @@ from scraper.hamilton_names import (
     NameCandidate,
     build_name_params,
     check_name_result_invariants,
+    filed_year,
     group_candidates,
     parse_name_results,
     search_by_name,
@@ -316,3 +317,29 @@ def test_every_listing_carries_a_stable_key(results_html):
     keys = [g["key"] for g in group_candidates(candidates)]
 
     assert len(keys) == len(set(keys))
+
+
+@pytest.mark.parametrize(
+    ("number", "year"),
+    [
+        ("B 1700608", 2017), ("A 9707417", 1997), ("/17/CRA/1937", 2017),
+        ("C/19/CRB/23456", 2019), ("17CV01234", 2017), ("DR1500123", 2015),
+        ("SOMETHING ELSE", None), ("", None),
+    ],
+)
+def test_the_year_is_read_off_the_case_number(number, year):
+    assert filed_year(number) == year
+
+
+def test_each_case_says_where_and_when(results_html):
+    candidates, _ = parse_name_results(BeautifulSoup(results_html, "html.parser"))
+    alex = next(
+        g for g in group_candidates(candidates) if g["date_of_birth"] == "01/02/1980"
+    )
+
+    assert alex["cases"] == [
+        {"case_number": "B 1700608", "court": "Common Pleas Criminal",
+         "filed_year": 2017},
+        {"case_number": "/17/CRA/1937", "court": "Municipal Criminal",
+         "filed_year": 2017},
+    ]

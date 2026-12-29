@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -165,7 +166,7 @@ def attach_named_cases(
         raise ValueError(f"No person {client_id}.")
 
     name = full_name.strip()
-    born = (date_of_birth or "").strip() or None
+    born = _iso_date(date_of_birth)
     target = client_id
     pulled: list[str] = []
     to_fetch: list[str] = []
@@ -200,7 +201,7 @@ def attach_named_cases(
             same_person = (
                 born is not None
                 and owner["full_name"] == name
-                and owner["date_of_birth"] == born
+                and _iso_date(owner["date_of_birth"]) == born
             )
             whole = owner["full_name"] != DEMO_CLIENT_NAME and (
                 same_person or not others
@@ -309,6 +310,18 @@ def attach_named_cases(
         "left_behind": list(left_behind.values()),
         "message": message,
     }
+
+
+def _iso_date(raw: str | None) -> str | None:
+    """The Clerk's mm/dd/yyyy as the ISO date the database and forms use.
+
+    Anything else is kept as it came rather than dropped.
+    """
+    text = (raw or "").strip()
+    try:
+        return datetime.strptime(text, "%m/%d/%Y").date().isoformat()
+    except ValueError:
+        return text or None
 
 
 def _new_client(connection: sqlite3.Connection, name: str) -> int:
