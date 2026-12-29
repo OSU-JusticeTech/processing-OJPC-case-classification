@@ -414,6 +414,11 @@ public class ChsSpreadsheetParser {
         if (text.startsWith("eligible")) {
             return Boolean.TRUE;
         }
+        // A reviewer may write only the remedy. Matched whole, because a cell
+        // that merely begins with "seal" can go on to say the opposite.
+        if (text.equals("seal") || text.equals("expunge")) {
+            return Boolean.TRUE;
+        }
         return null;
     }
 

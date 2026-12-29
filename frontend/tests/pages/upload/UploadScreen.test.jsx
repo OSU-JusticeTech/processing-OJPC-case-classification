@@ -3,8 +3,14 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import UploadScreen from '../../../src/pages/upload/UploadScreen.jsx'
-import { WorkflowProvider } from '../../../src/state/WorkflowContext.jsx'
+import { useWorkflow, WorkflowProvider } from '../../../src/state/WorkflowContext.jsx'
 import { backendCase, backendResponse, mockFetchJson, xlsxFile } from '../../fixtures.js'
+
+// Shows the filing action each case carries into the application forms
+function CaseActions() {
+  const { workflow } = useWorkflow()
+  return <output>{workflow.cases.map((c) => `${c.caseNumber}: ${c.action || 'none'}`).join(', ')}</output>
+}
 
 function renderScreen() {
   const { container } = render(
@@ -12,6 +18,7 @@ function renderScreen() {
       <WorkflowProvider>
         <MemoryRouter>
           <UploadScreen />
+          <CaseActions />
         </MemoryRouter>
       </WorkflowProvider>
     </AuthProvider>,
@@ -78,6 +85,23 @@ describe('UploadScreen', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Select case C-18-CRB-000000' }))
     expect(totalApplications()).toBe('0')
     expect(screen.getByRole('button', { name: /next/i })).toBeDisabled()
+  })
+
+  it('does not choose a filing action for a barred case that staff select', async () => {
+    mockFetchJson(backendResponse({
+      cases: [backendCase({
+        caseNumber: 'B-1900000',
+        eligibility: 'Seal: Statutory bar | Expunge: Statutory bar',
+        eligible: false,
+      })],
+    }))
+    const { input } = renderScreen()
+    await userEvent.upload(input, xlsxFile())
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Select case B-1900000' }))
+    await userEvent.click(screen.getByRole('button', { name: /next/i }))
+
+    expect(screen.getByRole('status')).toHaveTextContent('B-1900000: none')
   })
 
   it('shows the server error when the upload fails', async () => {

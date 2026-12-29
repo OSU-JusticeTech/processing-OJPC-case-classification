@@ -248,6 +248,14 @@ class ChsSpreadsheetParserTests {
         assertNull(parseWithEligibility("Not evaluated").cases().get(0).eligible());
     }
 
+    @Test
+    void readsABareRemedyNameAsEligible() throws Exception {
+        assertTrue(parseWithEligibility("Seal").cases().get(0).eligible());
+        assertTrue(parseWithEligibility("Expunge").cases().get(0).eligible());
+        assertFalse(parseWithEligibility("Seal - statutory bar").cases().get(0).eligible());
+        assertNull(parseWithEligibility("Seal? Check with attorney").cases().get(0).eligible());
+    }
+
     /** One non-conviction row carrying the given eligibility cell. */
     private UploadResponse parseWithEligibility(String eligibility) throws Exception {
         byte[] workbookBytes;

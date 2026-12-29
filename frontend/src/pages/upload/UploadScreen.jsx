@@ -97,10 +97,8 @@ export default function UploadScreen() {
             caseInfo.court === 'HamCo Muni' ? 'MUNICIPAL' : null
         ),
         resultDate: caseInfo.resultDate ?? caseInfo.convictionDate ?? caseInfo.decisionDate ?? '',
-        action: caseInfo.action ?? (
-          caseInfo.eligibility?.toLowerCase().includes('expunge') ? 'EXPUNGE' :
-            caseInfo.eligibility?.toLowerCase().includes('seal') ? 'SEAL' : ''
-        ),
+        // Set by uploadSpreadsheet; null means no remedy is open, so staff choose
+        action: caseInfo.action ?? '',
       }))
     // Moving past Upload saves the application to the Dashboard
     setWorkflow((current) => ({ ...current, cases, forms: null, signature: null, draft: false }))
