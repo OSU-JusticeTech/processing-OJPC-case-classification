@@ -10,6 +10,7 @@ import json
 import os
 import re
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -165,7 +166,7 @@ def attach_named_cases(
         raise ValueError(f"No person {client_id}.")
 
     name = full_name.strip()
-    born = (date_of_birth or "").strip() or None
+    born = _iso_date(date_of_birth)
     target = client_id
     pulled: list[str] = []
     to_fetch: list[str] = []
@@ -200,7 +201,7 @@ def attach_named_cases(
             same_person = (
                 born is not None
                 and owner["full_name"] == name
-                and owner["date_of_birth"] == born
+                and _iso_date(owner["date_of_birth"]) == born
             )
             whole = owner["full_name"] != DEMO_CLIENT_NAME and (
                 same_person or not others
@@ -311,6 +312,18 @@ def attach_named_cases(
     }
 
 
+def _iso_date(raw: str | None) -> str | None:
+    """The Clerk's mm/dd/yyyy as the ISO date the database and forms use.
+
+    Anything else is kept as it came rather than dropped.
+    """
+    text = (raw or "").strip()
+    try:
+        return datetime.strptime(text, "%m/%d/%Y").date().isoformat()
+    except ValueError:
+        return text or None
+
+
 def _new_client(connection: sqlite3.Connection, name: str) -> int:
     return int(
         connection.execute(
@@ -332,7 +345,7 @@ def _identify_client(
     ).fetchone()
     aliases = _split_aliases(row["aliases"])
     old = row["full_name"]
-    if old != name and old not in aliases and not old.startswith("Unidentified ("):
+    if _is_new_name(old, [name, *aliases]) and not old.startswith("Unidentified ("):
         aliases.append(old)
     connection.execute(
         "UPDATE clients SET full_name = ?, aliases = ?, "
@@ -450,6 +463,16 @@ def _name_words(name: str) -> frozenset[str]:
     return frozenset(re.findall(r"[A-Z]+", name.upper()))
 
 
+def _is_new_name(name: str, known: list[str]) -> bool:
+    """Not just the same words in another order.
+
+    Name results print the surname first and captions print it last.
+    """
+    return bool(name) and name not in known and _name_words(name) not in {
+        _name_words(k) for k in known
+    }
+
+
 def name_conflicts(
     connection: sqlite3.Connection, client_id: int
 ) -> list[dict[str, str]]:
@@ -533,7 +556,9 @@ def merge_clients(
     for name in [source["full_name"]] + [
         a.strip() for a in (source["aliases"] or "").split(";") if a.strip()
     ]:
-        if name and name not in {target["full_name"], DEMO_CLIENT_NAME, *known}:
+        if name != DEMO_CLIENT_NAME and _is_new_name(
+            name, [target["full_name"], *known]
+        ):
             known.append(name)
     connection.execute(
         "UPDATE clients SET aliases = ? WHERE id = ?",

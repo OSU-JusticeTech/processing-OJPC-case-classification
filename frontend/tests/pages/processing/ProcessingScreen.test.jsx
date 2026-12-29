@@ -346,7 +346,7 @@ describe('ProcessingScreen Case Search workflow', () => {
   })
 })
 
-describe('pulling a large record by name', () => {
+describe('finding a person by name', () => {
   const ALL = ['C 1', 'C 2', 'C 3']
 
   function mockPull(outcomes) {
@@ -360,12 +360,30 @@ describe('pulling a large record by name', () => {
           query: { last_name: 'SYNTH' },
           result_count: 3,
           groups: [
-            { key: 'a', name: 'SYNTH ALEX', courts: [], case_numbers: ALL },
+            {
+              key: 'a',
+              name: 'SYNTH ALEX',
+              date_of_birth: '01/02/1980',
+              cases: ALL.map((case_number) => ({ case_number, court: 'Criminal' })),
+            },
           ],
         }
       } else if (href.includes('/clients/from-name')) {
         sent.push(JSON.parse(init.body))
         body = await outcomes[sent.length - 1]
+      } else if (init?.body) {
+        const { case_number: number } = JSON.parse(init.body)
+        const record = {
+          ...criminalPayload.case,
+          id: ALL.indexOf(number) + 1,
+          case_number: number,
+        }
+        // POST /search and POST /cases/validate
+        body = number
+          ? { ...criminalPayload, case: record }
+          : { case: { ...criminalPayload.case, case_number: 'C 1' } }
+      } else if (href.includes('/documents')) {
+        body = { documents: [] }
       }
       return { ok: true, status: 200, json: async () => body }
     })
@@ -376,8 +394,8 @@ describe('pulling a large record by name', () => {
     const view = renderScreen()
     await userEvent.type(screen.getByLabelText(/last name/i), 'SYNTH')
     await userEvent.click(screen.getByRole('button', { name: /search by name/i }))
-    await userEvent.click(await screen.findByRole('checkbox'))
-    await userEvent.click(screen.getByRole('button', { name: /^pull 3 cases/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /^select synth/i }))
+    await userEvent.click(screen.getByRole('button', { name: /^confirm and validate 3 cases/i }))
     return view
   }
 
@@ -394,7 +412,8 @@ describe('pulling a large record by name', () => {
     ])
     await startPull()
 
-    expect(await screen.findByRole('heading', { name: /clerk search result/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: /validate case information/i })).toBeInTheDocument()
+    expect(screen.getByText('Case 1 of 3 for SYNTH ALEX')).toBeInTheDocument()
     expect(sent.map((b) => [b.case_numbers, b.client_id])).toEqual([
       [ALL, null],
       [['C 2', 'C 3'], 7],
@@ -412,7 +431,7 @@ describe('pulling a large record by name', () => {
       /refusing.*2 of 3 cases are not on the record yet/i,
     )
     expect(sent).toHaveLength(1)
-    expect(screen.queryByRole('heading', { name: /clerk search result/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /validate case information/i })).not.toBeInTheDocument()
   })
 
   it.each(['the Stop button', 'leaving the page'])('sends nothing more after %s', async (how) => {
@@ -420,7 +439,7 @@ describe('pulling a large record by name', () => {
     const sent = mockPull([new Promise((resolve) => { finish = resolve })])
     const { unmount } = await startPull()
 
-    expect(await screen.findByText(/0 of 3 cases done/i)).toBeInTheDocument()
+    expect(await screen.findByText(/0 of 3 done/i)).toBeInTheDocument()
     if (how === 'leaving the page') unmount()
     else await userEvent.click(screen.getByRole('button', { name: /^stop$/i }))
     finish(batch(['C 1'], ['C 2', 'C 3']))
@@ -429,5 +448,33 @@ describe('pulling a large record by name', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent(/2 of 3 cases/i)
     }
     await waitFor(() => expect(sent).toHaveLength(1))
+  })
+
+  it('goes through the person\'s cases one after another', async () => {
+    mockPull([batch(['C 3', 'C 1'], [], { failed: [{ case_number: 'C 2' }] })])
+    await startPull()
+
+    expect(await screen.findByText('Case 1 of 2 for SYNTH ALEX')).toBeInTheDocument()
+    expect(screen.getByLabelText(/case number/i)).toHaveValue('C 1')
+    expect(screen.getByText(/1 of 3 cases could not be retrieved/i)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: /skip this case/i }))
+    expect(await screen.findByText('Case 2 of 2 for SYNTH ALEX')).toBeInTheDocument()
+    expect(screen.getByLabelText(/case number/i)).toHaveValue('C 3')
+    expect(screen.queryByRole('button', { name: /skip this case/i })).not.toBeInTheDocument()
+  })
+
+  it('does not call an unanswered search "nobody found"', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: 'too_broad', message: 'Add a first name.', groups: [] }),
+    })
+    renderScreen()
+    await userEvent.type(screen.getByLabelText(/last name/i), 'SYNTH')
+    await userEvent.click(screen.getByRole('button', { name: /search by name/i }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Add a first name.')
+    expect(screen.queryByText(/nobody was found/i)).not.toBeInTheDocument()
   })
 })

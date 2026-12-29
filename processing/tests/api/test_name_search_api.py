@@ -163,7 +163,8 @@ def test_the_confirmed_identity_is_recorded(client, criminal_html):
         (body["client_id"],),
     ).fetchone()
     assert row[0] == "SYNTH, ALEX B"
-    assert row[1] == "01/02/1980"
+    # ISO, like every other date in the database.
+    assert row[1] == "1980-01-02"
 
 
 def test_a_case_that_cannot_be_retrieved_is_reported_not_hidden(

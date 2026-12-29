@@ -62,10 +62,9 @@ export default function SearchStep({
       <section className="card">
         <h2 className="card-title">Don&rsquo;t have the case number?</h2>
         <p className="hint">
-          Search the Clerk by name and pick your client from what comes back.
-          A date of birth narrows it a long way, but the Clerk does not print
-          one for every case, so you will still have to confirm which listing
-          is theirs.
+          Search by name, confirm which person is yours, and go on to
+          validate their cases. A date of birth tells apart people with the
+          same name.
         </p>
 
         <form className="search-form" onSubmit={onNameSearch}>

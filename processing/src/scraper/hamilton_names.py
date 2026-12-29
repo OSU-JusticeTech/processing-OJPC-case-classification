@@ -29,6 +29,7 @@ from .hamilton_clerk import (
     ClerkSession,
     clerk_base_url,
     looks_like_a_miss,
+    normalize_case_number,
 )
 
 RESULTS_TABLE_ID = "cns_results_table"
@@ -37,6 +38,9 @@ RESULTS_TABLE_ID = "cns_results_table"
 #        | Common Pleas Case # | Case Summary | Ticket # | Ticket Search
 _EXPECTED_CELLS = 9
 _NAME, _DOB, _COURT, _MUNI, _, _COMMON = 0, 1, 2, 3, 4, 5
+# The ticket columns link to a different search. A ticket number is not a case
+# number: looking one up finds nothing.
+_CASE_CELLS = slice(3, 7)
 
 # Past this, a reviewer cannot meaningfully read the list and should narrow
 # the search instead. Not a scraping limit -- a human one.
@@ -113,7 +117,7 @@ def build_name_params(
     return params
 
 
-def _case_numbers_from_row(cells: list, row) -> tuple[str, ...]:
+def _case_numbers_from_row(cells: list) -> tuple[str, ...]:
     """Case numbers this row points at, from its own links.
 
     Read off the hrefs rather than the printed text because the link is
@@ -122,10 +126,14 @@ def _case_numbers_from_row(cells: list, row) -> tuple[str, ...]:
     wrongness this project keeps finding.
     """
     numbers: list[str] = []
-    for anchor in row.find_all("a", href=True):
+    for anchor in (a for c in cells[_CASE_CELLS] for a in c.find_all("a", href=True)):
         match = _CASE_LINK_RE.search(anchor["href"])
         if match:
-            number = requests.utils.unquote(match.group(1)).replace("+", " ").strip()
+            # Normalised here because the search and the stored case are, and
+            # "A   12345" must still be recognised as the case it becomes.
+            number = normalize_case_number(
+                requests.utils.unquote(match.group(1)).replace("+", " ")
+            )
             if number and number not in numbers:
                 numbers.append(number)
     if numbers:
@@ -137,7 +145,7 @@ def _case_numbers_from_row(cells: list, row) -> tuple[str, ...]:
         cells[_MUNI].get_text(" ", strip=True) if len(cells) > _MUNI else "",
         cells[_COMMON].get_text(" ", strip=True) if len(cells) > _COMMON else "",
     ]
-    return tuple(p for p in printed if p)
+    return tuple(normalize_case_number(p) for p in printed if p)
 
 
 def parse_name_results(soup: BeautifulSoup) -> tuple[list[NameCandidate], list[str]]:
@@ -164,7 +172,7 @@ def parse_name_results(soup: BeautifulSoup) -> tuple[list[NameCandidate], list[s
                 name=name,
                 date_of_birth=dob or None,
                 court=cells[_COURT].get_text(" ", strip=True),
-                case_numbers=_case_numbers_from_row(cells, row),
+                case_numbers=_case_numbers_from_row(cells),
             )
         )
 
@@ -199,9 +207,10 @@ def check_name_result_invariants(
 
     by_name: dict[str, set[str]] = {}
     for candidate in candidates:
-        by_name.setdefault(candidate.name.strip().upper(), set()).add(
-            (candidate.date_of_birth or "").strip()
-        )
+        if not candidate.undated:
+            by_name.setdefault(candidate.name.strip().upper(), set()).add(
+                (candidate.date_of_birth or "").strip()
+            )
     shared = {n: d for n, d in by_name.items() if len(d) > 1}
     if shared:
         worst = max(len(d) for d in shared.values())
@@ -340,6 +349,8 @@ def search_by_name(
                 f"{len(candidates)} result"
                 f"{'' if len(candidates) == 1 else 's'}. "
                 "Confirm which of these is your client before pulling a case."
+                if candidates
+                else anomalies[0]
             ),
             retrieved_at=retrieved_at,
         )
@@ -368,6 +379,22 @@ def search_by_name(
     finally:
         if owns_session:
             session.close()
+
+
+_CASE_YEAR_RE = re.compile(r"^(?:[CM]?/)?(?:[A-Z]{1,2}\s?)?(\d{2})(?=/|\d{5}|[A-Z]{2,3}\d)")
+
+
+def filed_year(case_number: str) -> int | None:
+    """The year a case number carries, or None when its format is unfamiliar.
+
+    For recognising a case at a glance. The docket has the real filing date.
+    """
+    match = _CASE_YEAR_RE.match(case_number.strip().upper())
+    if match is None:
+        return None
+    short = int(match.group(1))
+    century = 2000 if short <= datetime.now().year % 100 else 1900
+    return century + short
 
 
 def group_candidates(
@@ -408,6 +435,7 @@ def group_candidates(
                 "date_of_birth": candidate.date_of_birth,
                 "courts": [],
                 "case_numbers": [],
+                "cases": [],
                 "row_count": 0,
                 "undated": candidate.undated,
             },
@@ -418,6 +446,13 @@ def group_candidates(
         for number in candidate.case_numbers:
             if number not in entry["case_numbers"]:
                 entry["case_numbers"].append(number)
+                entry["cases"].append(
+                    {
+                        "case_number": number,
+                        "court": candidate.court,
+                        "filed_year": filed_year(number),
+                    }
+                )
 
     out = []
     for entry in grouped.values():

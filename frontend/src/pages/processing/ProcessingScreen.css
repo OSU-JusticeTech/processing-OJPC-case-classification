@@ -622,59 +622,66 @@
   margin-bottom: var(--spacing-05);
 }
 
-/* One listing the Clerk has under a name. Set apart from its neighbours
- * because choosing the wrong one attaches a stranger's record to a client. */
-.name-candidate {
-  padding: var(--spacing-05);
-  border: 1px solid var(--border-subtle-01);
-  border-left: 3px solid var(--border-interactive);
-  margin-bottom: var(--spacing-05);
-}
-
-.name-candidate > * + * {
-  margin-top: var(--spacing-03);
-}
-
-.name-candidate-head {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-05);
-  align-items: center;
-  justify-content: space-between;
-}
-
-.name-candidate-cases {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--spacing-03);
+/* Name search: the people found, then the cases of the one chosen. */
+.person-list,
+.person-cases {
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-/* A listing is a whole clickable target: the checkbox is small and the
- * consequence of mis-ticking one is somebody else's record. */
-.name-candidate {
-  display: block;
+.person-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--spacing-05);
+  padding: var(--spacing-05);
+  background: var(--layer-01);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.person-row p,
+.person-other p {
+  margin: var(--spacing-02) 0 0;
+}
+
+/* Long records scroll here, so the confirm button is never pages away. */
+.person-cases {
+  max-height: 20rem;
+  margin-top: var(--spacing-05);
+  overflow-y: auto;
+}
+
+.person-cases li,
+.person-other {
+  padding: var(--spacing-03) 0;
+}
+
+.person-other + .person-other {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.person-filter {
+  max-width: 24rem;
+  margin-bottom: var(--spacing-05);
+}
+
+.person-filter input {
+  width: 100%;
+}
+
+.person-undated {
+  margin-top: var(--spacing-05);
+}
+
+.person-undated summary {
+  padding: var(--spacing-03) 0;
   cursor: pointer;
 }
 
-.name-candidate.is-picked {
-  border-left-color: var(--support-success);
-  background: var(--layer-accent-01);
-}
-
-.name-candidate-id {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-03);
-}
-
-.name-confirm {
+.person-confirm {
   position: sticky;
   bottom: 0;
-}
-
-.name-confirm > * + * {
-  margin-top: var(--spacing-03);
+  padding: var(--spacing-05) 0;
+  background: var(--background);
 }

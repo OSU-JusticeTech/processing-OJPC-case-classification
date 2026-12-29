@@ -19,6 +19,7 @@ from scraper.hamilton_names import (
     NameCandidate,
     build_name_params,
     check_name_result_invariants,
+    filed_year,
     group_candidates,
     parse_name_results,
     search_by_name,
@@ -316,3 +317,69 @@ def test_every_listing_carries_a_stable_key(results_html):
     keys = [g["key"] for g in group_candidates(candidates)]
 
     assert len(keys) == len(set(keys))
+
+
+@pytest.mark.parametrize(
+    ("number", "year"),
+    [
+        ("B 1700608", 2017), ("A 9707417", 1997), ("/17/CRA/1937", 2017),
+        ("C/19/CRB/23456", 2019), ("17CV01234", 2017), ("DR1500123", 2015),
+        ("M/18/TRD/12345", 2018),
+        ("SOMETHING ELSE", None), ("", None),
+    ],
+)
+def test_the_year_is_read_off_the_case_number(number, year):
+    assert filed_year(number) == year
+
+
+def test_each_case_says_where_and_when(results_html):
+    candidates, _ = parse_name_results(BeautifulSoup(results_html, "html.parser"))
+    alex = next(
+        g for g in group_candidates(candidates) if g["date_of_birth"] == "01/02/1980"
+    )
+
+    assert alex["cases"] == [
+        {"case_number": "B 1700608", "court": "Common Pleas Criminal",
+         "filed_year": 2017},
+        {"case_number": "/17/CRA/1937", "court": "Municipal Criminal",
+         "filed_year": 2017},
+    ]
+
+
+def test_ticket_numbers_are_not_cases():
+    """The real site links tickets with casenumber= too, double-encoded."""
+    row = (
+        "<tr><td>SYNTH ALEX</td><td>01/02/1980</td><td>Municipal</td>"
+        "<td>/19/TRD/0042</td>"
+        '<td><a href="s.php?casenumber=%2F19%2FTRD%2F0042">Summary</a></td>'
+        "<td></td><td></td><td>19/1234567</td>"
+        '<td><a href="t.php?casenumber=19%252F1234567">Ticket</a></td></tr>'
+        "<tr><td>SYNTH DANA</td><td>03/04/1985</td><td>Municipal</td>"
+        "<td></td><td></td><td></td><td></td><td>19/7654321</td>"
+        '<td><a href="t.php?casenumber=19%252F7654321">Ticket</a></td></tr>'
+    )
+    html = f'<table id="cns_results_table">{row}</table>'
+    candidates, _ = parse_name_results(BeautifulSoup(html, "html.parser"))
+
+    assert [c.case_numbers for c in candidates] == [("/19/TRD/0042",), ()]
+
+
+def test_padded_case_numbers_match_what_gets_stored():
+    row = (
+        "<tr><td>SYNTH ALEX</td><td></td><td>Civil</td><td></td><td></td><td></td>"
+        '<td><a href="s.php?casenumber=A+++12345">Summary</a></td><td></td><td></td></tr>'
+    )
+    html = f'<table id="cns_results_table">{row}</table>'
+    candidates, _ = parse_name_results(BeautifulSoup(html, "html.parser"))
+
+    assert candidates[0].case_numbers == ("A 12345",)
+
+
+def test_a_missing_date_of_birth_is_not_a_second_date():
+    def row(born):
+        return NameCandidate("SYNTH ALEX", born, "Criminal", ("B 1",))
+
+    assert not any(
+        "more than one date" in a
+        for a in check_name_result_invariants([row("01/02/1980"), row(None)])
+    )

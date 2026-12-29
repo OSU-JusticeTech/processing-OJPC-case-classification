@@ -214,7 +214,7 @@ def test_a_record_already_identified_as_this_client_is_continued(conn, clerk):
 
 
 def test_an_undated_listing_does_not_erase_what_is_known(conn, clerk):
-    owner = _person(conn, "ALEX SYNTH")
+    owner = _person(conn, "ALEX OLDNAME")
     conn.execute(
         "UPDATE clients SET date_of_birth = '01/02/1980' WHERE id = ?", (owner,)
     )
@@ -224,7 +224,7 @@ def test_an_undated_listing_does_not_erase_what_is_known(conn, clerk):
     row = conn.execute(
         "SELECT full_name, aliases, date_of_birth FROM clients WHERE id = ?", (owner,)
     ).fetchone()
-    assert tuple(row) == ("SYNTH ALEX", "ALEX SYNTH", "01/02/1980")
+    assert tuple(row) == ("SYNTH ALEX", "ALEX OLDNAME", "01/02/1980")
 
 
 # --- databases from before cases had owners -------------------------------
@@ -300,3 +300,12 @@ def test_merging_the_default_record_away_keeps_the_row(conn):
 
     assert ensure_demo_client(conn) == default
     assert _cases_by_person(conn) == {"ALEX SYNTH": ["B 1"]}
+
+
+def test_the_same_name_in_another_order_is_not_an_alias(conn, clerk):
+    """Results print the surname first; captions print it last."""
+    out = _attach(conn, ["B 1", "B 2"])
+
+    assert conn.execute(
+        "SELECT aliases FROM clients WHERE id = ?", (out["client_id"],)
+    ).fetchone()[0] is None
