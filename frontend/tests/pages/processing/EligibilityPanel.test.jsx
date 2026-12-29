@@ -678,4 +678,15 @@ describe('EligibilityPanel', () => {
     expect(screen.getByText(/may hold another person/i)).toBeInTheDocument()
     expect(screen.getByText(/B 2 names BOB OTHERPERSON/)).toBeInTheDocument()
   })
+
+  it('says when one prosecution under two numbers was counted once', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          counted_once: [{ case_number: 'B 1', same_as: '/17/CRA/1' }],
+        })}
+      />,
+    )
+    expect(screen.getByText(/B 1 and \/17\/CRA\/1 are the same prosecution/)).toBeInTheDocument()
+  })
 })

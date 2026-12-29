@@ -32,6 +32,7 @@ from db.reparse import reparse_all
 from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
+from eligibility.linked_cases import counted_once
 from eligibility.inputs import DEGREE_MAP
 from eligibility.overrides import (
     OverrideError,
@@ -683,6 +684,7 @@ def _with_case_anomalies(
     # Not narrowed to case_id: the felony count spans the whole record even
     # when one case is on screen.
     payload["name_conflicts"] = name_conflicts(connection, client_id)
+    payload["counted_once"] = counted_once(connection, client_id)
     return payload
 
 

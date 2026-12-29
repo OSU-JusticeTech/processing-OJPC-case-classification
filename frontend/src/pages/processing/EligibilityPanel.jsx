@@ -569,6 +569,18 @@ export default function EligibilityPanel({
         </div>
       )}
 
+      {payload.counted_once?.map((pair) => (
+        <p
+          className="banner banner--caution"
+          role="note"
+          key={`${pair.case_number}|${pair.same_as}`}
+        >
+          {pair.case_number} and {pair.same_as} are the same prosecution
+          according to the docket, so convictions that appear in both are
+          counted once.
+        </p>
+      ))}
+
       <div className="summary-row">
         <Stat
           label={SUMMARY_LABEL.likely_eligible}

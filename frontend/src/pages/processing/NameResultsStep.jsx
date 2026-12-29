@@ -18,10 +18,25 @@ import Breadcrumb from '../../shared/Breadcrumb.jsx'
  * changes the felony count in R.C. 2953.32.
  */
 
-// Past this, narrowing the search is quicker than reading the list.
-const LONG_LIST = 50
+// Past this, offer a filter.
+const LONG_LIST = 10
 
-const words = (name) => new Set((name || '').toUpperCase().match(/[A-Z]+/g))
+const wordList = (name) => (name || '').toUpperCase().match(/[A-Z]+/g) || []
+const words = (name) => new Set(wordList(name))
+
+const hasCharges = (entry) => /criminal|traffic/i.test(entry.court || '')
+
+/** Stricter, for undated cases: surname and first name match, in order. */
+function startsTheSame(a, b) {
+  const [short, long] = [wordList(a), wordList(b)].sort((x, y) => x.length - y.length)
+  return short.length > 1 && short.every((word, i) => long[i] === word)
+}
+
+/** Every word typed appears in the name or the date of birth. */
+function matchesFilter(person, filter) {
+  const text = `${person.name} ${person.born || ''}`.toUpperCase()
+  return filter.toUpperCase().split(/\s+/).every((word) => text.includes(word))
+}
 
 /** One name could be a shorter spelling of the other. */
 function couldBeSameName(a, b) {
@@ -106,7 +121,9 @@ export default function NameResultsStep({
   onBack,
 }) {
   const people = useMemo(() => toPeople(groups), [groups])
+  const ticketsOnly = groups.filter((group) => !group.cases?.length).length
   const [person, setPerson] = useState(null)
+  const [filter, setFilter] = useState('')
   const [ticked, setTicked] = useState(() => new Set())
   const searched = [query?.first_name, query?.last_name].filter(Boolean).join(' ')
 
@@ -129,6 +146,30 @@ export default function NameResultsStep({
   }
 
   if (!person) {
+    const shown = people.filter((entry) => matchesFilter(entry, filter))
+    const dated = shown.filter((entry) => entry.born)
+    const undatedPeople = shown.filter((entry) => !entry.born)
+    const list = (entries) => (
+      <ul className="person-list">
+        {entries.map((entry) => (
+          <li className="person-row" key={entry.key}>
+            <div>
+              <strong>{entry.name}</strong>
+              <p>{bornText(entry)}</p>
+              <p className="hint">{describe(entry)}</p>
+            </div>
+            <button
+              type="button"
+              className="button-secondary"
+              aria-label={`Select ${entry.name}, ${bornText(entry).toLowerCase()}`}
+              onClick={() => open(entry)}
+            >
+              Select
+            </button>
+          </li>
+        ))}
+      </ul>
+    )
     return (
       <main className="processing-page">
         <Breadcrumb trail={['Case search']} current="Choose a person" />
@@ -139,30 +180,39 @@ export default function NameResultsStep({
             : `The Clerk has these people for ${searched || 'that name'}. Use the date of birth to tell apart people with the same name.`}
         </p>
         {people.length > LONG_LIST && (
-          <p className="banner banner--caution" role="note">
-            {people.length} is a lot to look through. Search again with a first
-            name or date of birth to shorten the list.
+          <div className="person-filter">
+            <label htmlFor="person-filter" className="field-label">
+              Filter by name or date of birth
+            </label>
+            <input
+              id="person-filter"
+              type="text"
+              autoComplete="off"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value)}
+            />
+            <p className="hint" role="status">
+              Showing {shown.length} of {people.length}
+            </p>
+          </div>
+        )}
+        {ticketsOnly > 0 && (
+          <p className="hint">
+            {plural(ticketsOnly, 'more listing')} had no case number, only a
+            traffic ticket number, so there is nothing to validate.
           </p>
         )}
-        <ul className="person-list">
-          {people.map((entry) => (
-            <li className="person-row" key={entry.key}>
-              <div>
-                <strong>{entry.name}</strong>
-                <p>{bornText(entry)}</p>
-                <p className="hint">{describe(entry)}</p>
-              </div>
-              <button
-                type="button"
-                className="button-secondary"
-                aria-label={`Select ${entry.name}, ${bornText(entry).toLowerCase()}`}
-                onClick={() => open(entry)}
-              >
-                Select
-              </button>
-            </li>
-          ))}
-        </ul>
+        {list(dated)}
+        {undatedPeople.length > 0 && (
+          // Open when it is all there is, so the page never looks empty.
+          <details className="person-undated" open={dated.length === 0}>
+            <summary>
+              {plural(undatedPeople.length, 'name')} with cases that have no
+              date of birth
+            </summary>
+            {list(undatedPeople)}
+          </details>
+        )}
         <div className="action-row result-actions">
           <button type="button" className="button-secondary" onClick={onBack}>
             New search
@@ -178,14 +228,21 @@ export default function NameResultsStep({
   const spellings = person.born
     ? similar.filter((other) => other.born === person.born)
     : []
-  const undated = person.born ? similar.filter((other) => !other.born) : []
+  // Civil matters do not count here, and leaving them out also drops the
+  // businesses and estates filed under a common name.
+  const undated = person.born
+    ? people
+        .filter((other) => !other.born && startsTheSame(other.name, person.name))
+        .map((other) => ({ ...other, cases: other.cases.filter(hasCharges) }))
+        .filter((other) => other.cases.length > 0)
+    : []
+  const undatedCount = undated.reduce((sum, other) => sum + other.cases.length, 0)
 
   function confirm() {
     // Charges are what validation is for, so those cases come first.
     const chosen = [person, ...spellings, ...undated]
       .flatMap((entry) => entry.cases)
       .filter((entry) => ticked.has(entry.case_number))
-    const hasCharges = (entry) => /criminal|traffic/i.test(entry.court || '')
     onChoose({
       name: person.name,
       date_of_birth: person.born,
@@ -255,20 +312,27 @@ export default function NameResultsStep({
               </div>
             )
           })}
-          {undated.map((other) => (
-            <details className="person-other" key={other.key}>
+          {undated.length > 0 && (
+            <details className="person-other">
               <summary>
-                <strong>{other.name}</strong>, no date of birth (
-                {plural(other.cases.length, 'case')})
+                {plural(undatedCount, 'criminal or traffic case')} under this
+                name with no date of birth
               </summary>
-              <CaseChoices
-                cases={other.cases}
-                ticked={ticked}
-                busy={busy}
-                onToggle={toggle}
-              />
+              {undated.map((other) => (
+                <div key={other.key}>
+                  <p>
+                    <strong>{other.name}</strong>
+                  </p>
+                  <CaseChoices
+                    cases={other.cases}
+                    ticked={ticked}
+                    busy={busy}
+                    onToggle={toggle}
+                  />
+                </div>
+              ))}
             </details>
-          ))}
+          )}
         </section>
       )}
 

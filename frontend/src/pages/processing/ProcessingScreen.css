@@ -661,6 +661,24 @@
   border-top: 1px solid var(--border-subtle);
 }
 
+.person-filter {
+  max-width: 24rem;
+  margin-bottom: var(--spacing-05);
+}
+
+.person-filter input {
+  width: 100%;
+}
+
+.person-undated {
+  margin-top: var(--spacing-05);
+}
+
+.person-undated summary {
+  padding: var(--spacing-03) 0;
+  cursor: pointer;
+}
+
 .person-confirm {
   position: sticky;
   bottom: 0;

@@ -26,6 +26,7 @@ const GROUPS = [
   listing('SYNTH ALEXIS', '01/02/1980', [['B 1900005', CRIMINAL, 2019]]),
   listing('SYNTH ALEX', null, [['B 1200007', CRIMINAL, 2012]], 4),
   listing('SYNTH ALEX', null, [['B 1300008', CRIMINAL, 2013]], 5),
+  listing('SYNTH ALEX PLUMBING LLC', null, [['A 1100009', 'Common Pleas Civil', 2011]], 6),
 ]
 
 function renderStep(props = {}) {
@@ -51,14 +52,33 @@ describe('choosing a person', () => {
   it('lists people, not cases, and tells namesakes apart by date of birth', () => {
     renderStep()
 
-    // Six listings, but the two undated ones share a row.
-    expect(screen.getAllByRole('button', { name: /^select/i })).toHaveLength(5)
+    // Seven listings, but the two undated SYNTH ALEX ones share a row.
+    expect(screen.getAllByRole('button', { name: /^select/i })).toHaveLength(6)
     expect(screen.getByRole('button', { name: ALEX_1980 })).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Select SYNTH ALEX, born 09/09/1991' }),
     ).toBeInTheDocument()
     expect(screen.queryByText('B 1000001')).not.toBeInTheDocument()
     expect(screen.queryByText(/best match|most likely|recommended/i)).toBeNull()
+  })
+
+  it('filters a long list by name or date of birth', async () => {
+    renderStep({
+      groups: Array.from({ length: 12 }, (_, i) =>
+        listing('SYNTH ALEX', `01/02/${1970 + i}`, [[`B ${i}`, CRIMINAL, 2010]]),
+      ),
+    })
+    await userEvent.type(screen.getByLabelText(/filter by name/i), 'alex 1975')
+
+    expect(screen.getAllByRole('button', { name: /^select/i })).toHaveLength(1)
+    expect(screen.getByText('Showing 1 of 12')).toBeInTheDocument()
+  })
+
+  it('says so when a listing has no case to open', () => {
+    renderStep({ groups: [...GROUPS, listing('SYNTH DANA', '03/04/1985', [])] })
+
+    expect(screen.getByText(/1 more listing had no case number/i)).toBeInTheDocument()
+    expect(screen.queryByText('SYNTH DANA')).not.toBeInTheDocument()
   })
 
   it('says plainly when nobody was found', () => {
@@ -101,6 +121,8 @@ describe('confirming the person', () => {
     expect(other).not.toBeChecked()
     expect(box(/B 1200007/)).not.toBeChecked()
     // A different first name, and a different date, are other people.
+    // A business's civil case is nobody's conviction.
+    expect(screen.queryByText(/PLUMBING/)).not.toBeInTheDocument()
     expect(screen.queryByText(/ALEXIS/)).not.toBeInTheDocument()
     expect(screen.queryByText(/B 2200111/)).not.toBeInTheDocument()
 

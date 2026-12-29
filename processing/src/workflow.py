@@ -345,7 +345,7 @@ def _identify_client(
     ).fetchone()
     aliases = _split_aliases(row["aliases"])
     old = row["full_name"]
-    if old != name and old not in aliases and not old.startswith("Unidentified ("):
+    if _is_new_name(old, [name, *aliases]) and not old.startswith("Unidentified ("):
         aliases.append(old)
     connection.execute(
         "UPDATE clients SET full_name = ?, aliases = ?, "
@@ -463,6 +463,16 @@ def _name_words(name: str) -> frozenset[str]:
     return frozenset(re.findall(r"[A-Z]+", name.upper()))
 
 
+def _is_new_name(name: str, known: list[str]) -> bool:
+    """Not just the same words in another order.
+
+    Name results print the surname first and captions print it last.
+    """
+    return bool(name) and name not in known and _name_words(name) not in {
+        _name_words(k) for k in known
+    }
+
+
 def name_conflicts(
     connection: sqlite3.Connection, client_id: int
 ) -> list[dict[str, str]]:
@@ -546,7 +556,9 @@ def merge_clients(
     for name in [source["full_name"]] + [
         a.strip() for a in (source["aliases"] or "").split(";") if a.strip()
     ]:
-        if name and name not in {target["full_name"], DEMO_CLIENT_NAME, *known}:
+        if name != DEMO_CLIENT_NAME and _is_new_name(
+            name, [target["full_name"], *known]
+        ):
             known.append(name)
     connection.execute(
         "UPDATE clients SET aliases = ? WHERE id = ?",
