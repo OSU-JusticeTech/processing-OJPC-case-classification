@@ -15,6 +15,7 @@ import pytest
 
 from scraper.hamilton_docs import (
     CourtDocumentMeta,
+    fetch_case_documents,
     fetch_document_bytes,
     list_case_documents,
 )
@@ -154,3 +155,63 @@ def test_an_html_error_page_is_not_returned_as_a_document():
 
     with pytest.raises(RuntimeError, match="error page"):
         fetch_document_bytes(_meta(), session=session)
+
+
+# --- an empty list for a bad reason is not an empty case -----------------
+#
+# Every failure here used to come back as `[]`, which on screen is
+# indistinguishable from a case that genuinely has no filings. That is the
+# same silent-smaller answer the case summary parser was fixed for.
+
+
+def _docs_session(*, status: int = 200, html: str = ""):
+    session = MagicMock()
+    session.get.return_value = MagicMock(status_code=status, text=html)
+    return session
+
+
+def test_a_clean_listing_reports_no_anomalies():
+    listing = fetch_case_documents("B 9900001", session=_listing_session())
+
+    assert len(listing.documents) == 2
+    assert listing.anomalies == []
+
+
+def test_a_failed_request_says_so_instead_of_returning_nothing():
+    listing = fetch_case_documents(
+        "B 9900001", session=_docs_session(status=503, html="busy")
+    )
+
+    assert listing.documents == []
+    assert any("HTTP 503" in a for a in listing.anomalies)
+    assert any("may have filings that are not shown" in a for a in listing.anomalies)
+
+
+def test_a_missing_table_is_reported_as_ambiguous():
+    """Either no filings or a changed page, and we cannot tell which."""
+    listing = fetch_case_documents(
+        "B 9900001",
+        session=_docs_session(html="<html><body>nothing here</body></html>"),
+    )
+
+    assert listing.documents == []
+    assert any("changed the page" in a for a in listing.anomalies)
+
+
+def test_rows_that_cannot_be_read_are_reported():
+    """The drift case: the table is there, its columns are not what we know."""
+    html = """
+    <html><body><table id="case_docs_table">
+      <tr><td>03/06/2025</td><td>Entry</td><td>x</td></tr>
+      <tr><td>01/02/2025</td><td>Entry</td><td>y</td></tr>
+    </table></body></html>
+    """
+    listing = fetch_case_documents("B 9900001", session=_docs_session(html=html))
+
+    assert listing.documents == []
+    assert any("2 rows but none could be read" in a for a in listing.anomalies)
+
+
+def test_list_case_documents_still_returns_just_the_documents():
+    """The old signature stays, for callers that only want the rows."""
+    assert len(list_case_documents("B 9900001", session=_listing_session())) == 2

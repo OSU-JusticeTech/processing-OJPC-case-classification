@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sqlite3
+from datetime import datetime
 from typing import Any
 
 from bs4 import BeautifulSoup
@@ -17,7 +19,15 @@ from export.chs import build_chs_workbook
 from db import initialize_database, search_and_store
 from db.connection import DEFAULT_DB_PATH, has_rules_schema
 from db.ingest import IngestResult
-from scraper.hamilton_clerk import CaseSearchResult, parse_case_summary
+from scraper.hamilton_clerk import (
+    PARSED_STATUSES,
+    CaseSearchResult,
+    ClerkSession,
+    check_invariants,
+    clerk_session,
+    defendant_from_caption,
+    parse_case_summary,
+)
 
 # The client the UI falls back to when a request names no case. Overridable so
 # a demo can put its own seeded client there: the assessment view with no case
@@ -59,6 +69,515 @@ def ensure_demo_client(connection: sqlite3.Connection) -> int:
     return client_id
 
 
+def client_for_case(
+    connection: sqlite3.Connection,
+    *,
+    case_number: str,
+    defendant_name: str | None = None,
+) -> int:
+    """The person a looked-up case belongs to, creating them if new.
+
+    Case-first, because a case number is what the reviewer has in front of
+    them and making them name a person first would change how they work.
+    So each case that is new to the database gets its own person, and cases
+    are only put together when somebody says they are the same person.
+
+    This replaces a single shared record that every lookup was attached to.
+    That was not just untidy: the felony tally in R.C. 2953.32(A)(1)(i) is
+    counted across a person's whole record, so one person's assessment was
+    counting the felonies of everybody else who had ever been looked up on
+    the same installation. Assessments changed as unrelated searches piled
+    up.
+
+    Named from the docket's own caption where it has one, because that name
+    is what a search by name will later have to match against, and because
+    "Unidentified (B 1700608)" tells a reviewer the truth: we have a case
+    and no confirmed identity for it yet.
+    """
+    existing = connection.execute(
+        "SELECT client_id FROM cases WHERE case_number = ? ORDER BY id LIMIT 1",
+        (case_number,),
+    ).fetchone()
+    if existing is not None:
+        return int(existing[0])
+
+    name = (defendant_name or "").strip() or f"Unidentified ({case_number})"
+    client_id = int(
+        connection.execute(
+            "INSERT INTO clients (full_name) VALUES (?) RETURNING id", (name,)
+        ).fetchone()[0]
+    )
+    connection.commit()
+    return client_id
+
+
+# Every table that hangs a row off a person. Merging has to move all of
+# them: a fact or a grouping decision left behind would quietly stop
+# applying to the record it was recorded about.
+_CLIENT_SCOPED_TABLES = ("cases", "facts", "clump_groups", "evaluations")
+
+
+# Cases fetched per call. Small, so the reviewer sees progress and can stop;
+# the caller sends `deferred` back to carry on.
+PULL_BATCH = 10
+
+# This many errors in a row is the site having trouble, not bad case numbers.
+_GIVE_UP_AFTER_ERRORS = 3
+
+
+def attach_named_cases(
+    connection: sqlite3.Connection,
+    *,
+    full_name: str,
+    date_of_birth: str | None,
+    case_numbers: list[str],
+    client_id: int | None = None,
+    timeout: float = 45,
+    limit: int = PULL_BATCH,
+) -> dict[str, Any]:
+    """Pull the cases a reviewer picked, all onto one person.
+
+    Called only after a human has confirmed which candidate is their
+    client. The tool does not decide that and must never be changed to:
+    name and date of birth do not identify anybody in the Clerk's data.
+
+    Every case lands on one record, which is the point -- the felony tally
+    in R.C. 2953.32(A)(1)(i) is counted across a person's whole record, and
+    a client whose cases sit on separate records gets assessed as several
+    lighter histories.
+
+    At most `limit` cases are fetched per call and the rest come back as
+    `deferred`. Cases already stored cost no request and do not count, so
+    sending the same list again always moves forward. `client_id` is the
+    record an earlier call returned.
+
+    Only the ticked cases move. A stored case may sit on a record holding
+    other people's cases -- databases from before cases had owners pooled
+    everything on one -- so its record is taken over whole only when every
+    case on it was ticked. Otherwise the rest stay put and are reported in
+    `left_behind`.
+    """
+    asked = list(dict.fromkeys(n.strip() for n in case_numbers if n and n.strip()))
+    if not asked:
+        raise ValueError("No case numbers were chosen.")
+    if client_id is not None and connection.execute(
+        "SELECT 1 FROM clients WHERE id = ?", (client_id,)
+    ).fetchone() is None:
+        raise ValueError(f"No person {client_id}.")
+
+    name = full_name.strip()
+    born = _iso_date(date_of_birth)
+    target = client_id
+    pulled: list[str] = []
+    to_fetch: list[str] = []
+    left_behind: dict[int, dict[str, Any]] = {}
+
+    to_move: list[int] = []
+
+    for number in asked:
+        stored = find_cases_by_number(connection, number)
+        if not stored:
+            to_fetch.append(number)
+            continue
+        for row in stored:
+            # Read again rather than off the row: an earlier case in this
+            # loop may have brought this one along.
+            owner = connection.execute(
+                "SELECT c.id, c.full_name, c.date_of_birth FROM clients c "
+                "JOIN cases ca ON ca.client_id = c.id WHERE ca.id = ?",
+                (row["id"],),
+            ).fetchone()
+            owner_id = int(owner["id"])
+            if owner_id == target:
+                continue
+            others = [
+                r["case_number"]
+                for r in connection.execute(
+                    "SELECT case_number FROM cases WHERE client_id = ?",
+                    (owner_id,),
+                )
+                if r["case_number"] not in asked
+            ]
+            same_person = (
+                born is not None
+                and owner["full_name"] == name
+                and _iso_date(owner["date_of_birth"]) == born
+            )
+            whole = owner["full_name"] != DEMO_CLIENT_NAME and (
+                same_person or not others
+            )
+            if whole and target is None:
+                target = owner_id
+            elif whole:
+                merge_clients(
+                    connection, source_client_id=owner_id, target_client_id=target
+                )
+            else:
+                to_move.append(int(row["id"]))
+                if others:
+                    left_behind[owner_id] = {
+                        "client_id": owner_id,
+                        "name": owner["full_name"],
+                        "case_count": len(others),
+                    }
+        pulled.append(number)
+
+    if to_move:
+        if target is None:
+            target = _new_client(connection, name)
+        _move_cases(connection, case_ids=to_move, target_client_id=target)
+
+    failed: list[dict[str, str]] = []
+    deferred = to_fetch[limit:]
+    stopped: str | None = None
+    errors_in_a_row = 0
+
+    with clerk_session() as session:
+        for index, number in enumerate(to_fetch[:limit]):
+            payload = search_and_store_case(
+                connection, case_number=number, timeout=timeout, session=session
+            )
+            search = payload.get("search") or {}
+            status = search.get("status") or "error"
+            case = payload.get("case") or {}
+
+            if status in PARSED_STATUSES and case.get("client_id") is not None:
+                errors_in_a_row = 0
+                owner_id = int(case["client_id"])
+                if target is None:
+                    target = owner_id
+                elif owner_id != target:
+                    merge_clients(
+                        connection,
+                        source_client_id=owner_id,
+                        target_client_id=target,
+                    )
+                pulled.append(number)
+                continue
+
+            if session.refused or status in {"blocked", "form_missing"}:
+                # Every further request would get the same answer and make a
+                # block worse. This case goes back on the list: it was never
+                # really asked for.
+                deferred = to_fetch[index:]
+                stopped = (
+                    "The Clerk's site is refusing or limiting requests, so the "
+                    "pull stopped. Wait a while before continuing."
+                )
+                break
+
+            failed.append(
+                {
+                    "case_number": number,
+                    "status": status,
+                    "message": search.get("message") or "",
+                }
+            )
+            errors_in_a_row = errors_in_a_row + 1 if status == "error" else 0
+            if errors_in_a_row >= _GIVE_UP_AFTER_ERRORS:
+                deferred = to_fetch[index + 1:]
+                stopped = (
+                    "The Clerk's site failed several times in a row, so the "
+                    "pull stopped. Try again later."
+                )
+                break
+
+    if target is not None:
+        _identify_client(connection, client_id=target, name=name, born=born)
+
+    if target is None:
+        message = "None of the chosen cases could be retrieved."
+    else:
+        message = f"{len(pulled)} case{'' if len(pulled) == 1 else 's'} pulled."
+    if failed and target is not None:
+        message += f" {len(failed)} could not be retrieved."
+    if deferred:
+        message += f" {len(deferred)} still to pull."
+    for record in left_behind.values():
+        count = record["case_count"]
+        message += (
+            f" {count} other case{'' if count == 1 else 's'} stayed on the "
+            f"record \"{record['name']}\" because "
+            f"{'it was' if count == 1 else 'they were'} not chosen."
+        )
+
+    return {
+        "client_id": target,
+        "pulled": pulled,
+        "failed": failed,
+        "deferred": deferred,
+        "stopped": stopped,
+        "left_behind": list(left_behind.values()),
+        "message": message,
+    }
+
+
+def _iso_date(raw: str | None) -> str | None:
+    """The Clerk's mm/dd/yyyy as the ISO date the database and forms use.
+
+    Anything else is kept as it came rather than dropped.
+    """
+    text = (raw or "").strip()
+    try:
+        return datetime.strptime(text, "%m/%d/%Y").date().isoformat()
+    except ValueError:
+        return text or None
+
+
+def _new_client(connection: sqlite3.Connection, name: str) -> int:
+    return int(
+        connection.execute(
+            "INSERT INTO clients (full_name) VALUES (?) RETURNING id", (name,)
+        ).fetchone()[0]
+    )
+
+
+def _identify_client(
+    connection: sqlite3.Connection, *, client_id: int, name: str, born: str | None
+) -> None:
+    """Record who the reviewer said this is.
+
+    A name being replaced is kept as an alias, and an undated listing does
+    not erase a date of birth somebody already recorded.
+    """
+    row = connection.execute(
+        "SELECT full_name, aliases FROM clients WHERE id = ?", (client_id,)
+    ).fetchone()
+    aliases = _split_aliases(row["aliases"])
+    old = row["full_name"]
+    if _is_new_name(old, [name, *aliases]) and not old.startswith("Unidentified ("):
+        aliases.append(old)
+    connection.execute(
+        "UPDATE clients SET full_name = ?, aliases = ?, "
+        "date_of_birth = COALESCE(?, date_of_birth) WHERE id = ?",
+        (name, "; ".join(a for a in aliases if a != name) or None, born, client_id),
+    )
+    connection.commit()
+
+
+def _split_aliases(raw: str | None) -> list[str]:
+    return [a.strip() for a in (raw or "").split(";") if a.strip()]
+
+
+def _move_cases(
+    connection: sqlite3.Connection, *, case_ids: list[int], target_client_id: int
+) -> None:
+    """Move cases, and what was recorded about their charges, to a person.
+
+    Facts about the person rather than a charge stay where they are, and so
+    do past evaluations, which describe the record as it was then. A
+    grouping that spans a moved case and one left behind loses the moved
+    charges: charges of two different people cannot count as one offense.
+    """
+    marks = ", ".join("?" for _ in case_ids)
+    connection.execute(
+        f"UPDATE cases SET client_id = ? WHERE id IN ({marks})",
+        (target_client_id, *case_ids),
+    )
+    if has_rules_schema(connection):
+        charges = f"(SELECT id FROM charges WHERE case_id IN ({marks}))"
+        connection.execute(
+            f"UPDATE facts SET client_id = ? WHERE charge_id IN {charges}",
+            (target_client_id, *case_ids),
+        )
+        connection.execute(
+            f"""
+            UPDATE clump_groups SET client_id = ?
+            WHERE id IN (SELECT clump_group_id FROM clump_members
+                         WHERE charge_id IN {charges})
+              AND id NOT IN (SELECT clump_group_id FROM clump_members
+                             WHERE charge_id NOT IN {charges})
+            """,
+            (target_client_id, *case_ids, *case_ids),
+        )
+        connection.execute(
+            f"""
+            DELETE FROM clump_members
+            WHERE charge_id IN {charges}
+              AND clump_group_id NOT IN
+                  (SELECT id FROM clump_groups WHERE client_id = ?)
+            """,
+            (*case_ids, target_client_id),
+        )
+    connection.commit()
+
+
+def _docket_name(connection: sqlite3.Connection, snapshot_id: int | None) -> str | None:
+    """The defendant named by the page a case was read from."""
+    fields = _summary_fields_from_snapshot(connection, snapshot_id)
+    return defendant_from_caption(_field_value(fields, "Case Caption", "case caption"))
+
+
+def separate_case(connection: sqlite3.Connection, *, case_id: int) -> dict[str, Any]:
+    """Give one case its own person, because it is somebody else's.
+
+    The undo for cases that share a record and should not.
+    """
+    row = connection.execute(
+        "SELECT client_id, case_number, snapshot_id FROM cases WHERE id = ?",
+        (case_id,),
+    ).fetchone()
+    if row is None:
+        raise ValueError(f"Case id {case_id} was not found.")
+    siblings = connection.execute(
+        "SELECT COUNT(*) FROM cases WHERE client_id = ?", (row["client_id"],)
+    ).fetchone()[0]
+    if siblings < 2:
+        raise ValueError("This case is already on its own record.")
+
+    name = (
+        _docket_name(connection, row["snapshot_id"])
+        or f"Unidentified ({row['case_number']})"
+    )
+    client_id = _new_client(connection, name)
+    _move_cases(connection, case_ids=[case_id], target_client_id=client_id)
+    return {"client_id": client_id, "full_name": name}
+
+
+def separate_pooled_cases(connection: sqlite3.Connection, client_id: int) -> int:
+    """Split up the shared record older versions put every lookup on.
+
+    Nobody ever said those cases were one person's, so each becomes its own
+    record, as a new lookup would. Only scraped cases: seeded demo cases
+    have no snapshot and belong together on purpose. Does nothing once done.
+    """
+    rows = connection.execute(
+        "SELECT id, case_number, snapshot_id FROM cases "
+        "WHERE client_id = ? AND snapshot_id IS NOT NULL",
+        (client_id,),
+    ).fetchall()
+    for row in rows:
+        name = (
+            _docket_name(connection, row["snapshot_id"])
+            or f"Unidentified ({row['case_number']})"
+        )
+        _move_cases(
+            connection,
+            case_ids=[int(row["id"])],
+            target_client_id=_new_client(connection, name),
+        )
+    return len(rows)
+
+
+def _name_words(name: str) -> frozenset[str]:
+    return frozenset(re.findall(r"[A-Z]+", name.upper()))
+
+
+def _is_new_name(name: str, known: list[str]) -> bool:
+    """Not just the same words in another order.
+
+    Name results print the surname first and captions print it last.
+    """
+    return bool(name) and name not in known and _name_words(name) not in {
+        _name_words(k) for k in known
+    }
+
+
+def name_conflicts(
+    connection: sqlite3.Connection, client_id: int
+) -> list[dict[str, str]]:
+    """Cases on a shared record whose docket names somebody else.
+
+    Validating a case renamed the old shared record after that one client,
+    so some pooled records look like an ordinary person's. They cannot be
+    split automatically -- a real person's cases can carry different
+    spellings too -- so this points at them and a reviewer decides. Merging
+    keeps the other name as an alias, which is what clears a case here.
+    """
+    cases = connection.execute(
+        "SELECT case_number, snapshot_id FROM cases WHERE client_id = ? ORDER BY id",
+        (client_id,),
+    ).fetchall()
+    if len(cases) < 2:
+        return []
+    client = connection.execute(
+        "SELECT full_name, aliases FROM clients WHERE id = ?", (client_id,)
+    ).fetchone()
+    known = [
+        words
+        for n in [client["full_name"], *_split_aliases(client["aliases"])]
+        if (words := _name_words(n))
+    ]
+    out = []
+    for case in cases:
+        name = _docket_name(connection, case["snapshot_id"])
+        words = _name_words(name or "")
+        if words and not any(words <= k or k <= words for k in known):
+            out.append({"case_number": case["case_number"], "docket_name": name})
+    return out
+
+
+def merge_clients(
+    connection: sqlite3.Connection,
+    *,
+    source_client_id: int,
+    target_client_id: int,
+) -> dict[str, Any]:
+    """Put one person's cases onto another, because they are the same person.
+
+    The other half of case-first. Each new case starts as its own person,
+    so nothing pools by accident; this is how a reviewer says "these are
+    the same person" once they know, and it is the only way cases come to
+    share a record.
+
+    Deliberately one-directional and explicit. The alternative -- matching
+    people up by name -- is how two different John Smiths end up sharing a
+    felony tally, which is the bug this whole change exists to fix.
+
+    The source's name is kept as an alias rather than dropped. A name the
+    Clerk printed is evidence about who this person is, and it is what a
+    later search by name will have to match against.
+    """
+    if source_client_id == target_client_id:
+        raise ValueError("A person cannot be merged into themselves.")
+
+    rows = {
+        int(r["id"]): r
+        for r in connection.execute(
+            "SELECT id, full_name, aliases FROM clients WHERE id IN (?, ?)",
+            (source_client_id, target_client_id),
+        ).fetchall()
+    }
+    for needed in (source_client_id, target_client_id):
+        if needed not in rows:
+            raise ValueError(f"No person {needed}.")
+
+    source, target = rows[source_client_id], rows[target_client_id]
+
+    moved: dict[str, int] = {}
+    for table in _CLIENT_SCOPED_TABLES:
+        cursor = connection.execute(
+            f"UPDATE {table} SET client_id = ? WHERE client_id = ?",
+            (target_client_id, source_client_id),
+        )
+        moved[table] = cursor.rowcount
+
+    known = [a.strip() for a in (target["aliases"] or "").split(";") if a.strip()]
+    for name in [source["full_name"]] + [
+        a.strip() for a in (source["aliases"] or "").split(";") if a.strip()
+    ]:
+        if name != DEMO_CLIENT_NAME and _is_new_name(
+            name, [target["full_name"], *known]
+        ):
+            known.append(name)
+    connection.execute(
+        "UPDATE clients SET aliases = ? WHERE id = ?",
+        ("; ".join(known) or None, target_client_id),
+    )
+
+    # The app holds on to the default record's id for as long as it runs.
+    if source["full_name"] != DEMO_CLIENT_NAME:
+        connection.execute("DELETE FROM clients WHERE id = ?", (source_client_id,))
+    connection.commit()
+
+    return {
+        "target_client_id": target_client_id,
+        "merged_name": source["full_name"],
+        "aliases": known,
+        "moved": moved,
+    }
+
+
 def find_cases_by_number(
     connection: sqlite3.Connection, case_number: str
 ) -> list[sqlite3.Row]:
@@ -76,11 +595,20 @@ def find_cases_by_number(
 
 
 def list_stored_cases(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Stored cases, each carrying the person it belongs to.
+
+    The person travels with the row because a case number alone cannot tell
+    a reviewer whether two cases are one person's record or two people's,
+    and that distinction decides the felony tally.
+    """
     rows = connection.execute(
         """
-        SELECT id, case_number, court, case_category, status, judge
-        FROM cases
-        ORDER BY case_number, id
+        SELECT ca.id, ca.case_number, ca.court, ca.case_category, ca.status,
+               ca.judge, ca.client_id, cl.full_name,
+               (SELECT COUNT(*) FROM cases sib WHERE sib.client_id = ca.client_id)
+                   AS case_count
+        FROM cases ca JOIN clients cl ON cl.id = ca.client_id
+        ORDER BY ca.case_number, ca.id
         """
     )
     return [
@@ -91,6 +619,45 @@ def list_stored_cases(connection: sqlite3.Connection) -> list[dict[str, Any]]:
             "case_category": row["case_category"],
             "status": row["status"],
             "judge": row["judge"],
+            "client_id": int(row["client_id"]),
+            "client_name": row["full_name"],
+            # How many cases sit under this person, so the UI can say when
+            # an assessment covers more than the case being looked at.
+            "client_case_count": int(row["case_count"]),
+        }
+        for row in rows
+    ]
+
+
+def list_people(connection: sqlite3.Connection) -> list[dict[str, Any]]:
+    """Everyone with at least one case, and what they hold.
+
+    People with no cases are left out. The app creates one empty record at
+    startup for seeding, and a list of people should show people, not
+    bookkeeping.
+    """
+    rows = connection.execute(
+        """
+        SELECT cl.id, cl.full_name, cl.date_of_birth, cl.aliases,
+               COUNT(ca.id) AS case_count,
+               GROUP_CONCAT(ca.case_number, ', ') AS case_numbers
+        FROM clients cl JOIN cases ca ON ca.client_id = cl.id
+        GROUP BY cl.id
+        ORDER BY cl.full_name, cl.id
+        """
+    )
+    return [
+        {
+            "id": int(row["id"]),
+            "full_name": row["full_name"],
+            "date_of_birth": row["date_of_birth"],
+            "aliases": [
+                a.strip() for a in (row["aliases"] or "").split(";") if a.strip()
+            ],
+            "case_count": int(row["case_count"]),
+            "case_numbers": [
+                n.strip() for n in (row["case_numbers"] or "").split(",") if n.strip()
+            ],
         }
         for row in rows
     ]
@@ -257,6 +824,94 @@ def _client_dict(connection: sqlite3.Connection, client_id: int) -> dict[str, An
     }
 
 
+def _anomalies_for_stored_case(
+    *,
+    case_number: str,
+    case_category: str,
+    fields: list[dict[str, str]],
+    charges: list[dict[str, Any]],
+) -> list[str]:
+    """Re-run the parser's checks against a case as it is stored.
+
+    The flag has to be a property of the record, not of the one HTTP
+    response that created it. A case stored from a bad scrape is opened
+    again from the database tomorrow, and without this it loads clean: the
+    reviewer sees a criminal case with no charges and a reassuring "loaded
+    stored case" notice, which is the exact failure the checks exist to
+    stop, one step later.
+
+    Recomputed rather than persisted, so it always reflects the parser in
+    use rather than whatever was true the day the page was fetched -- and
+    so a parser fix clears the flag without a migration.
+
+    Judged against the stored charges, not the parse. If the page yielded
+    nothing but staff have since entered the charges by hand, the record is
+    whole and saying otherwise is noise.
+    """
+    # No page to judge. Seeded and hand-entered cases have no snapshot, and
+    # inventing anomalies for them would flag the whole demo database.
+    if not fields:
+        return []
+
+    return check_invariants(
+        requested_case_number=case_number,
+        fields=[(f.get("label", ""), f.get("value", "")) for f in fields],
+        # Only emptiness is read here, so the stored rows stand in for the
+        # parsed ones.
+        convictions=charges,
+        case_category=case_category,
+    )
+
+
+def anomalies_for_client(
+    connection: sqlite3.Connection,
+    *,
+    client_id: int,
+    case_id: int | None = None,
+) -> list[dict[str, Any]]:
+    """Per-case parse warnings for every case an assessment covers.
+
+    An eligibility assessment is a record-level answer -- the felony count
+    in R.C. 2953.32(A)(1)(i) is counted across every case a client has --
+    so the warning on it has to be record-level too. Reading it off the one
+    case a reviewer happens to be looking at misses the dangerous shape: a
+    client with one readable case and one that failed to parse gets a full
+    set of charge cards, and charge cards read as the whole picture.
+
+    Scoped to one case when the assessment was, so the two always agree
+    about what they are describing.
+    """
+    sql = (
+        "SELECT id, case_number, case_category, snapshot_id, client_id "
+        "FROM cases WHERE client_id = ?"
+    )
+    params: list[Any] = [client_id]
+    if case_id is not None:
+        sql += " AND id = ?"
+        params.append(case_id)
+    sql += " ORDER BY id"
+
+    out: list[dict[str, Any]] = []
+    for case in connection.execute(sql, params).fetchall():
+        category = case["case_category"]
+        charges = (
+            []
+            if category == "civil"
+            else _charges_for_case(connection, int(case["id"]))
+        )
+        anomalies = _anomalies_for_stored_case(
+            case_number=case["case_number"],
+            case_category=category,
+            fields=_summary_fields_from_snapshot(connection, case["snapshot_id"]),
+            charges=charges,
+        )
+        if anomalies:
+            out.append(
+                {"case_number": case["case_number"], "anomalies": anomalies}
+            )
+    return out
+
+
 def case_record_from_row(
     connection: sqlite3.Connection, case: sqlite3.Row
 ) -> dict[str, Any]:
@@ -306,6 +961,15 @@ def case_record_from_row(
         or fields,
         "charges": enriched_charges,
         "charges_applicable": category != "civil",
+        # Empty on a record that still matches its own source page. Every
+        # screen that shows a case gets this, so the warning cannot be lost
+        # by moving to the next step.
+        "anomalies": _anomalies_for_stored_case(
+            case_number=case["case_number"],
+            case_category=category,
+            fields=fields,
+            charges=enriched_charges,
+        ),
         "confirmed_facts": _confirmed_facts_for_case(
             connection,
             client_id=int(case["client_id"]),
@@ -334,6 +998,9 @@ def search_result_payload(
         "case_category": result.case_category,
         "case_status": result.case_status,
         "message": result.message or None,
+        # Empty on a clean parse. Non-empty means the record is shown with a
+        # warning rather than trusted; see scraper.check_invariants.
+        "anomalies": list(result.anomalies),
         "fields": [{"label": label, "value": value} for label, value in result.fields],
         "convictions": [
             {
@@ -362,11 +1029,17 @@ def search_result_payload(
 def search_and_store_case(
     connection: sqlite3.Connection,
     *,
-    client_id: int,
+    client_id: int | None = None,
     case_number: str,
     timeout: float = 45,
+    session: ClerkSession | None = None,
 ) -> dict[str, Any]:
-    """Always scrape then ingest (CLI / forced refresh)."""
+    """Always scrape then ingest (CLI / forced refresh).
+
+    `client_id` is ignored for lookups and kept only so existing callers
+    keep working: who a case belongs to is decided by client_for_case, from
+    the case itself, not by whoever happens to be holding the session.
+    """
     trimmed = case_number.strip()
     if not trimmed:
         raise ValueError("Case number is required.")
@@ -374,9 +1047,17 @@ def search_and_store_case(
     existing = find_cases_by_number(connection, trimmed)
     result, ingest = search_and_store(
         connection,
-        client_id=client_id,
         case_number=trimmed,
         timeout=timeout,
+        session=session,
+        # Resolved from the scrape, not from the session: see client_for_case.
+        # A lookup that finds nothing leaves no empty person behind, and one
+        # that finds a case can name the person from its caption.
+        resolve_client=lambda scrape: client_for_case(
+            connection,
+            case_number=trimmed,
+            defendant_name=scrape.defendant_name,
+        ),
     )
     stored = get_cases_from_db(connection, trimmed)
     return {
@@ -392,13 +1073,15 @@ def search_and_store_case(
 def resolve_case_for_ui(
     connection: sqlite3.Connection,
     *,
-    client_id: int,
+    client_id: int | None = None,
     case_number: str,
     timeout: float = 45,
 ) -> dict[str, Any]:
     """Smart Search: load stored case if present, otherwise Clerk → store.
 
     This is the Case Search button behavior for the redesigned UI.
+
+    `client_id` is ignored: see search_and_store_case.
     """
     trimmed = case_number.strip()
     if not trimmed:
@@ -407,16 +1090,23 @@ def resolve_case_for_ui(
     existing = get_cases_from_db(connection, trimmed)
     if existing:
         case = existing[0]
+        # The stored record is re-checked against its own source page on the
+        # way out, so a case saved from a bad scrape cannot come back clean
+        # just because it is coming from the database this time.
+        stored_anomalies = list(case.get("anomalies") or [])
         return {
             "source": "database",
             "was_already_stored": True,
             "created_case": False,
-            "notice": f"Loaded stored case {trimmed}.",
+            "notice": (
+                None if stored_anomalies else f"Loaded stored case {trimmed}."
+            ),
             "case": case,
             "stored_cases": existing,
             "search": {
                 "case_number": trimmed,
-                "status": "found",
+                "status": "suspect" if stored_anomalies else "found",
+                "anomalies": stored_anomalies,
                 "court": case.get("court"),
                 "case_category": case.get("case_category"),
                 "case_status": case.get("status"),
@@ -446,12 +1136,11 @@ def resolve_case_for_ui(
 
     payload = search_and_store_case(
         connection,
-        client_id=client_id,
         case_number=trimmed,
         timeout=timeout,
     )
     search = payload["search"]
-    if search.get("status") != "found":
+    if search.get("status") not in PARSED_STATUSES:
         return {
             **payload,
             "source": "clerk",
@@ -477,14 +1166,15 @@ def save_validation(
 ) -> dict[str, Any]:
     """Persist clerk/attorney corrections from the validation page."""
     case_row = connection.execute(
-        "SELECT id, client_id, case_number FROM cases WHERE id = ?",
+        "SELECT ca.id, ca.client_id, ca.case_number, c.full_name "
+        "FROM cases ca JOIN clients c ON c.id = ca.client_id WHERE ca.id = ?",
         (case_id,),
     ).fetchone()
     if case_row is None:
         raise ValueError(f"Case id {case_id} was not found.")
 
     client_id = int(case_row["client_id"])
-    full_name = (client.get("full_name") or "").strip() or DEMO_CLIENT_NAME
+    full_name = (client.get("full_name") or "").strip() or case_row["full_name"]
     connection.execute(
         """
         UPDATE clients
@@ -708,4 +1398,5 @@ def open_workflow_db(
         path, check_same_thread=check_same_thread
     )
     client_id = ensure_demo_client(connection)
+    separate_pooled_cases(connection, client_id)
     return connection, client_id

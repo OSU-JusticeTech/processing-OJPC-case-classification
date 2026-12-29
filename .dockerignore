@@ -1,0 +1,53 @@
+# Keeps the Docker build context small, and keeps confidential working files
+# out of it entirely. The deploy/ images use the repository root as their build
+# context, so anything not excluded here is sent to the Docker daemon even when
+# no Dockerfile copies it.
+
+# Confidential: real client records and local databases. Never in an image,
+# never in a build context. See data/README.md.
+data/
+processing/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.db
+
+# Credentials. Only the committed .env.example files are safe.
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Version control and CI.
+.git/
+.github/
+
+# Build output and dependencies: the images build these themselves.
+node_modules/
+**/node_modules/
+frontend/dist/
+submission/target/
+**/__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Agent and editor config (also gitignored).
+.claude/
+.cursor/
+CLAUDE.md
+AGENTS.md
+.vscode/
+.idea/
+.DS_Store
+
+# Docs and mockups are not build inputs. The court PDF templates the
+# Submission API packages live in submission/src/main/resources/, not here.
+docs/

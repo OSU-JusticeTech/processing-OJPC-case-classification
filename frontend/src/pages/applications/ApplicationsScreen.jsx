@@ -16,6 +16,7 @@ import MunicipalForm, {
 } from './MunicipalForm.jsx'
 import { MissingIcon } from './FieldLabel.jsx'
 import './ApplicationsScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 export const COURTS = [
   { courtForm: 'COMMON_PLEAS', label: 'Hamilton County Common Pleas' },
@@ -47,7 +48,7 @@ const FORMS = {
   },
 }
 
-// Tab id for a court's Formatted Client Information tab; the other tabs use case ids
+// Tab id for a court's Formatted client information tab; the other tabs use case ids
 const CLIENT_TAB = 'client'
 
 export function prefillForms(cases, client) {
@@ -63,7 +64,7 @@ export function prefillForms(cases, client) {
   )
 }
 
-// A court tab opens on its Formatted Client Information tab, or its first case if it has no form
+// A court tab opens on its Formatted client information tab, or its first case if it has no form
 function firstTab(courtForm, cases) {
   return FORMS[courtForm] ? CLIENT_TAB : cases.find((c) => c.courtForm === courtForm).id
 }
@@ -94,7 +95,7 @@ function tabStatus(missing) {
   return missing === 0 ? 'is-complete' : 'has-missing'
 }
 
-// One tab per court. Each court has a Formatted Client Information tab and one tab per application, labelled by case number.
+// One tab per court. Each court has a Formatted client information tab and one tab per application, labelled by case number.
 export default function ApplicationsScreen() {
   const navigate = useNavigate()
   const { workflow, setWorkflow } = useWorkflow()
@@ -146,8 +147,8 @@ export default function ApplicationsScreen() {
   return (
     <>
     <main className="page">
-      <p className="breadcrumb">Dashboard / {client.fullName} / Review &amp; Edit</p>
-      <h1>Review &amp; Edit Applications</h1>
+      <Breadcrumb trail={[client.fullName]} current="Review &amp; edit" />
+      <h1>Review &amp; edit</h1>
 
       <div className="court-tabs" role="tablist" aria-label="Courts">
         {courts.map((court) => (
@@ -167,8 +168,8 @@ export default function ApplicationsScreen() {
       <div className="application-tabs" role="tablist" aria-label="Applications">
         {clientLines && (
           <StatusTab
-            label="Formatted Client Information"
-            name="Formatted Client Information"
+            label="Formatted client information"
+            name="Formatted client information"
             missing={missingClientLabels(clientLines)}
             showCount={false}
             statusColor={false}
@@ -193,7 +194,7 @@ export default function ApplicationsScreen() {
       ) : (
         <>
           <section className="card">
-            <h2 className="card-title">Case Information</h2>
+            <h2 className="card-title">Case information</h2>
             <CaseInformation caseInfo={active} />
           </section>
 
@@ -262,7 +263,7 @@ function FormattedClientInfo({ lines, formTitle, onEdit }) {
   return (
     <section className="card">
       <h2 className="card-title">
-        Formatted Client Information
+        Formatted client information
         {missing > 0 && (
           <span className="missing-icon" title="Some client information is missing">
             <span aria-hidden="true">⚠</span>

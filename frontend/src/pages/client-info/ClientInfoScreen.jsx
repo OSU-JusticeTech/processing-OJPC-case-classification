@@ -13,6 +13,7 @@ import {
   validateClientInfo,
 } from './clientInfo.js'
 import './ClientInfoScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 const FORMAT_WARNING_LABELS = {
   dateOfBirth: 'Date of birth',
@@ -112,12 +113,12 @@ export default function ClientInfoScreen() {
   return (
     <>
     <main className="page">
-      <p className="breadcrumb">Dashboard / New Case / Client Info</p>
-      <h1>Client Information</h1>
+      <Breadcrumb trail={['New application']} current="Client information" />
+      <h1>Client information</h1>
 
       <form className="client-info-form" noValidate onSubmit={handleContinue}>
         <section className="card">
-          <h2 className="card-title">Personal Information</h2>
+          <h2 className="card-title">Personal information</h2>
           <div className="client-form-grid">
             <div className="form-field">
               <ClientFieldLabel htmlFor="client-first-name" missing={missingFieldSet.has('firstName')}>First name</ClientFieldLabel>
@@ -423,7 +424,7 @@ export default function ClientInfoScreen() {
         </section>
 
         <section className="card">
-          <h2 className="card-title">Reason(s) for Request</h2>
+          <h2 className="card-title">Reasons for request</h2>
           <fieldset className="form-fieldset">
             <legend className="field-label">
               Select all that apply

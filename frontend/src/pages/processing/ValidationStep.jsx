@@ -8,6 +8,8 @@ import {
   putCachedDocument,
 } from './documentCache.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
 
 const DEGREE_OPTIONS = ['', 'F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM', 'unknown']
 const OUTCOME_OPTIONS = [
@@ -115,6 +117,8 @@ export default function ValidationStep({
   error,
   onBack,
   onConfirmed,
+  // Set when this is one of several cases for a person found by name.
+  queue = null,
 }) {
   const [client, setClient] = useState(() => emptyClient(caseRecord))
   const [caseFields, setCaseFields] = useState(() => emptyCase(caseRecord))
@@ -128,6 +132,9 @@ export default function ValidationStep({
     hydrateClientFacts(caseRecord),
   )
   const [documents, setDocuments] = useState([])
+  // Reasons the documents list may be short. An empty list for a bad
+  // reason must not read like a case with no filings.
+  const [docAnomalies, setDocAnomalies] = useState([])
   const [docsLoading, setDocsLoading] = useState(true)
   const [docsError, setDocsError] = useState(null)
   const [activeDoc, setActiveDoc] = useState(null)
@@ -154,7 +161,10 @@ export default function ValidationStep({
       setDocsError(null)
       try {
         const result = await listCourtDocuments(caseRecord.case_number)
-        if (!cancelled) setDocuments(result.documents || [])
+        if (!cancelled) {
+          setDocuments(result.documents || [])
+          setDocAnomalies(result.anomalies || [])
+        }
       } catch (err) {
         if (!cancelled) {
           setDocsError(err.message || 'Could not load court documents.')
@@ -307,8 +317,19 @@ export default function ValidationStep({
           <div className="validate-left">
             <header className="validate-topbar">
               <div>
-                <p className="breadcrumb">Dashboard / Case Search / Validate</p>
+                <Breadcrumb trail={['Case search']} current="Validate" />
                 <h1>Validate case information</h1>
+                {queue && (
+                  <p>
+                    Case {queue.position} of {queue.total} for {queue.name}
+                  </p>
+                )}
+                {queue?.message && (
+                  <p className="banner banner--caution" role="note">
+                    {queue.message}
+                  </p>
+                )}
+                <ParseWarning anomalies={caseRecord?.anomalies} />
               </div>
               <div className="action-row result-actions validate-top-actions">
                 <button
@@ -319,6 +340,16 @@ export default function ValidationStep({
                 >
                   Back
                 </button>
+                {queue?.onNext && (
+                  <button
+                    type="button"
+                    className="button-secondary"
+                    onClick={queue.onNext}
+                    disabled={busy}
+                  >
+                    Skip this case
+                  </button>
+                )}
                 <button
                   type="button"
                   className="button-primary"
@@ -641,6 +672,7 @@ export default function ValidationStep({
             ) : (
               <div className="doc-list-panel">
                 <h2 className="card-title">Court documents</h2>
+                <ParseWarning anomalies={docAnomalies} />
                 <p className="hint doc-list-intro">
                   Select a document to review it beside the case fields.
                 </p>

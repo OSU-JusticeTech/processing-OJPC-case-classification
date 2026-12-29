@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import re
 import sqlite3
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from scraper.hamilton_clerk import (
@@ -312,7 +313,8 @@ def ingest_case_search(
     """Write a CaseSearchResult into snapshots/cases[/charges].
 
     Always stores a snapshot when raw_content is present (append-only evidence).
-    Only creates/updates a case row when result.status == 'found'.
+    Only creates/updates a case row when the scrape produced a summary
+    (status 'found' or 'suspect'; see scraper.PARSED_STATUSES).
     Charges are written only for criminal/traffic dockets with parsed counts.
 
     `replace_charges`:
@@ -331,7 +333,7 @@ def ingest_case_search(
     if result.raw_content or result.content_sha256:
         snapshot_id = _insert_snapshot(connection, result=result)
 
-    if result.status != "found":
+    if not result.parsed:
         connection.commit()
         return IngestResult(
             snapshot_id=snapshot_id,
@@ -367,6 +369,14 @@ def ingest_case_search(
     if replace_charges is None:
         replace_charges = not preserve_staff
 
+    # A suspect parse never deletes charges. The common anomaly is "this
+    # criminal case came back with no counts", and replacing on that would
+    # take a case that had six good charges yesterday and leave it with
+    # none -- turning a detected failure into data loss. Keep what is there,
+    # add anything new, and let the reviewer see the warning.
+    if result.suspect:
+        replace_charges = False
+
     case_id, created = _upsert_case(
         connection,
         client_id=client_id,
@@ -387,7 +397,12 @@ def ingest_case_search(
     )
     connection.commit()
 
-    if case_category == "civil":
+    if result.suspect:
+        message = (
+            "Case stored, but the scrape did not pass its checks: "
+            + " ".join(result.anomalies)
+        )
+    elif case_category == "civil":
         message = "Civil case stored (snapshot + case; no charges)."
     elif preserve_staff and not replace_charges:
         message = (
@@ -410,17 +425,27 @@ def ingest_case_search(
 def search_and_store(
     connection: sqlite3.Connection,
     *,
-    client_id: int,
+    client_id: int | None = None,
     case_number: str,
     session=None,
     timeout: float = 30,
+    resolve_client: Callable[[CaseSearchResult], int] | None = None,
 ) -> tuple[CaseSearchResult, IngestResult]:
     """Run Hamilton Clerk search and persist the outcome for a client.
 
     Re-ingest auto-preserves staff edits (see ingest_case_search).
+
+    `resolve_client` is given the scrape and returns the person it belongs
+    to. It runs after the search rather than before so that a lookup which
+    finds nothing does not leave an empty person behind -- and so the
+    person can be named from the docket's own caption.
     """
     from scraper.hamilton_clerk import search_case_by_number
 
     result = search_case_by_number(case_number, session=session, timeout=timeout)
+    if resolve_client is not None:
+        client_id = resolve_client(result)
+    if client_id is None:
+        raise ValueError("search_and_store needs a client_id or resolve_client.")
     ingest = ingest_case_search(connection, client_id=client_id, result=result)
     return result, ingest

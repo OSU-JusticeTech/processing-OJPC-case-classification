@@ -31,7 +31,7 @@ export default function LoginScreen() {
   }
 
   function handleAgree() {
-    navigate('/processing')
+    navigate('/dashboard')
   }
 
   return (

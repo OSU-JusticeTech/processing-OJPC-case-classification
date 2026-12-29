@@ -54,10 +54,10 @@ export default function DashboardScreen() {
 
   const newCaseButton = (
     <button type="button" className="button-next" onClick={handleNewCase}>
+      New application
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 5v14M5 12h14" />
       </svg>
-      New application
     </button>
   )
 
@@ -66,7 +66,7 @@ export default function DashboardScreen() {
       <AppNav />
     <main className="page dashboard-page">
       <div className="dashboard-header">
-        <h1>Application Dashboard</h1>
+        <h1>Dashboard</h1>
         {savedSessions.length > 0 && newCaseButton}
       </div>
 

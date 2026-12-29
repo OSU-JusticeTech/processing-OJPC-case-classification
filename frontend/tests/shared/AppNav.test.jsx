@@ -17,7 +17,7 @@ function renderNav(pathname = '/laws') {
 }
 
 describe('AppNav', () => {
-  it('orders the tabs with the application screens grouped under Application', () => {
+  it('orders the tabs with the Dashboard first', () => {
     // The order is the requirement, not an accident of markup, so it is
     // asserted as a sequence rather than by each link existing.
     renderNav()
@@ -25,42 +25,42 @@ describe('AppNav', () => {
       .getAllByRole('link')
       .map((link) => link.textContent.trim())
     expect(labels).toEqual([
-      'Case Search',
-      'Stored',
-      'Law Rules',
-      'Application',
+      'Dashboard',
+      'Case search',
+      'Stored cases',
+      'Law rules',
     ])
   })
 
-  it('points Law Rules at /laws', () => {
+  it('points Law rules at /laws', () => {
     renderNav('/processing')
-    expect(screen.getByRole('link', { name: 'Law Rules' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Law rules' })).toHaveAttribute(
       'href',
       '/laws',
     )
   })
 
-  it('marks Law Rules active on its own route', () => {
+  it('marks Law rules active on its own route', () => {
     renderNav('/laws')
-    expect(screen.getByRole('link', { name: 'Law Rules' })).toHaveClass(
+    expect(screen.getByRole('link', { name: 'Law rules' })).toHaveClass(
       'is-active',
     )
-    expect(screen.getByRole('link', { name: 'Stored' })).not.toHaveClass(
+    expect(screen.getByRole('link', { name: 'Stored cases' })).not.toHaveClass(
       'is-active',
     )
   })
 
   it.each(['/dashboard', '/upload', '/client-info', '/applications', '/download'])(
-    'marks Application active on %s',
+    'marks Dashboard active on %s',
     (pathname) => {
       renderNav(pathname)
-      expect(screen.getByRole('link', { name: 'Application' })).toHaveClass('is-active')
-      expect(screen.getByRole('link', { name: 'Application' })).toHaveAttribute('href', '/dashboard')
+      expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveClass('is-active')
+      expect(screen.getByRole('link', { name: 'Dashboard' })).toHaveAttribute('href', '/dashboard')
     },
   )
 
-  it('does not mark Application active on processing screens', () => {
+  it('does not mark Dashboard active on processing screens', () => {
     renderNav('/processing')
-    expect(screen.getByRole('link', { name: 'Application' })).not.toHaveClass('is-active')
+    expect(screen.getByRole('link', { name: 'Dashboard' })).not.toHaveClass('is-active')
   })
 })

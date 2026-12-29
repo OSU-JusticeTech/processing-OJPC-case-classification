@@ -14,7 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from scraper.hamilton_clerk import (
-    DEFAULT_HEADERS,
+    ClerkSession,
     build_search_params,
     clerk_base_url,
     normalize_case_number,
@@ -49,22 +49,34 @@ class CourtDocumentMeta:
     unavailable_reason: str | None = None
 
 
-def list_case_documents(
+@dataclass(frozen=True)
+class DocumentListing:
+    """Documents for a case, plus any reason the list should not be trusted.
+
+    The listing used to be a bare list, and every failure -- a 500 from the
+    site, a renamed table -- came back as an empty one. On screen that is
+    indistinguishable from a case that genuinely has no filings, which is
+    the same silent-smaller answer the case summary parser was fixed for.
+    """
+
+    documents: list[CourtDocumentMeta]
+    anomalies: list[str]
+
+
+def fetch_case_documents(
     case_number: str,
     *,
     session: requests.Session | None = None,
     timeout: float = 45,
-) -> list[CourtDocumentMeta]:
-    """Return document metadata rows for a case number from the Clerk site."""
+) -> DocumentListing:
+    """Document metadata for a case, and whether the list can be trusted."""
     case_number = normalize_case_number(case_number)
     if not case_number:
-        return []
+        return DocumentListing([], [])
 
     _, courts = build_search_params(case_number)
     owns_session = session is None
-    session = session or requests.Session()
-    if owns_session:
-        session.headers.update(DEFAULT_HEADERS)
+    session = session or ClerkSession()
 
     try:
         # Establish cookies the same way a browser search would.
@@ -80,15 +92,36 @@ def list_case_documents(
             url, headers={"Referer": search_url()}, timeout=timeout
         )
         if response.status_code != 200:
-            return []
+            return DocumentListing(
+                [],
+                [
+                    "The court documents list could not be loaded "
+                    f"(HTTP {response.status_code}). This case may have "
+                    "filings that are not shown."
+                ],
+            )
         soup = BeautifulSoup(response.text, "html.parser")
         table = soup.find("table", id="case_docs_table")
         if not table:
-            return []
+            return DocumentListing(
+                [],
+                [
+                    "No court documents table was on the page. Either this "
+                    "case has no filings, or the Clerk has changed the page "
+                    "-- check the case on the Clerk's own site."
+                ],
+            )
 
         docs: list[CourtDocumentMeta] = []
+        rows_seen = 0
         for tr in table.find_all("tr"):
             cells = tr.find_all("td")
+            # Counted before the shape check, not after: a table whose
+            # columns shrank has data rows that parse to nothing, and
+            # counting only the ones we understood would report no rows at
+            # all and no anomaly either.
+            if cells:
+                rows_seen += 1
             if len(cells) < 5:
                 continue
             date_filed = cells[0].get_text(" ", strip=True)
@@ -134,10 +167,31 @@ def list_case_documents(
                     available=True,
                 )
             )
-        return docs
+
+        anomalies: list[str] = []
+        if rows_seen and not docs:
+            anomalies.append(
+                f"The documents table held {rows_seen} "
+                f"{'row' if rows_seen == 1 else 'rows'} but none could be "
+                "read. The Clerk has most likely changed its columns."
+            )
+        return DocumentListing(docs, anomalies)
     finally:
         if owns_session:
             session.close()
+
+
+def list_case_documents(
+    case_number: str,
+    *,
+    session: requests.Session | None = None,
+    timeout: float = 45,
+) -> list[CourtDocumentMeta]:
+    """Just the documents. Prefer fetch_case_documents, which says when the
+    list is empty for a bad reason rather than a real one."""
+    return fetch_case_documents(
+        case_number, session=session, timeout=timeout
+    ).documents
 
 
 def fetch_document_bytes(
@@ -159,9 +213,7 @@ def fetch_document_bytes(
         raise ValueError(meta.unavailable_reason or "Document is not available.")
 
     owns_session = session is None
-    session = session or requests.Session()
-    if owns_session:
-        session.headers.update(DEFAULT_HEADERS)
+    session = session or ClerkSession()
 
     try:
         session.get(search_url(), timeout=timeout)

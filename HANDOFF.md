@@ -4,7 +4,7 @@
 ## 1. Quick Overview
 
 - **What it does:** A unified web app for the Ohio Justice & Policy Center (OJPC), currently supporting Hamilton County. Processing searches the Hamilton County Clerk site, evaluates record sealing/expungement eligibility under R.C. 2953.32 et seq. with cited reasoning, and exports a CHS `.xlsx` workbook. Application / Submission uploads that workbook and prepares Common Pleas or Municipal court application PDFs. The tool does not make legal decisions; the attorney does.
-- **Repo:** https://github.com/scala-anon/processing-OJPC-case-classification 
+- **Repo:** https://github.com/OSU-JusticeTech/processing-OJPC-case-classification 
 - **Previous CS Team:** CSE 5911-0040, Autumn 2026, The Ohio State University. Two OJPC teams were merged into this repo (Processing and Application).
     | Name | Role | Email |
     |---|---|---|
@@ -105,7 +105,7 @@ Current layout, for reference:
 
 ### Microsoft authentication (feature/microsoft-authentication branch)
 
-Real sign-in is built on the [`feature/microsoft-authentication`](https://github.com/scala-anon/processing-OJPC-case-classification/tree/feature/microsoft-authentication) branch, not on `main`. It was merged in #17 and reverted in #20 because it needs live testing with real OJPC and OSU accounts first. The full design, setup steps and test plan are in [`docs/authentication.md`](https://github.com/scala-anon/processing-OJPC-case-classification/blob/feature/microsoft-authentication/docs/authentication.md) on that branch.
+Real sign-in is built on the [`feature/microsoft-authentication`](https://github.com/OSU-JusticeTech/processing-OJPC-case-classification/tree/feature/microsoft-authentication) branch, not on `main`. It was merged in #17 and reverted in #20 because it needs live testing with real OJPC and OSU accounts first. The full design, setup steps and test plan are in [`docs/authentication.md`](https://github.com/OSU-JusticeTech/processing-OJPC-case-classification/blob/feature/microsoft-authentication/docs/authentication.md) on that branch.
 
 **What the branch adds:**
 

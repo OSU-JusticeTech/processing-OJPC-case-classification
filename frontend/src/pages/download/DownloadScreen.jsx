@@ -9,6 +9,7 @@ import { generatePdf } from '../../api/forms.js'
 import { useWorkflow } from '../../state/WorkflowContext.jsx'
 import DisclaimerDialog from './DisclaimerDialog.jsx'
 import './DownloadScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 // Today as YYYY-MM-DD in local time, for the date input
 function today() {
@@ -179,8 +180,8 @@ export default function DownloadScreen() {
   return (
     <>
     <main className="page">
-      <p className="breadcrumb">Dashboard / {client.fullName} / Sign &amp; Download</p>
-      <h1>Sign &amp; Download</h1>
+      <Breadcrumb trail={[client.fullName]} current="Sign &amp; download" />
+      <h1>Sign &amp; download</h1>
 
       <section className="card">
         <h2 className="card-title">Sign-off</h2>
@@ -244,7 +245,7 @@ export default function DownloadScreen() {
 
       <section className="card">
         <div className="download-header">
-          <h2 className="card-title">Download Applications</h2>
+          <h2 className="card-title">Download applications</h2>
           <button
             type="button"
             className="button-back"
@@ -302,10 +303,10 @@ export default function DownloadScreen() {
           Back
         </button>
         <button type="button" className="button-next" onClick={goToDashboard}>
+          Dashboard
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M3 11.5 12 4l9 7.5M5.5 9.5V20h5v-5h3v5h5V9.5" />
           </svg>
-          Dashboard
         </button>
       </div>
     </main>
