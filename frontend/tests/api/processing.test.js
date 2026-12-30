@@ -26,7 +26,7 @@ describe('eligibility override transport', () => {
     vi.restoreAllMocks()
   })
 
-  it('posts the override with the reviewer it is attributed to', async () => {
+  it('posts the override and leaves the reviewer to the server', async () => {
     const fetch = okJson({ charges: [] })
 
     authorizedFetch.mockClear()
@@ -36,7 +36,6 @@ describe('eligibility override transport', () => {
       scenario: 'default',
       overriddenOutcome: 'likely_ineligible',
       reason: 'Attorney read the judgment entry.',
-      overriddenBy: 'counsel@ohiojpc.org',
     })
 
     expect(payload).toEqual({ charges: [] })
@@ -50,17 +49,15 @@ describe('eligibility override transport', () => {
       scenario: 'default',
       overridden_outcome: 'likely_ineligible',
       reason: 'Attorney read the judgment entry.',
-      overridden_by: 'counsel@ohiojpc.org',
     })
   })
 
-  it('posts the clear with the reviewer it is attributed to', async () => {
+  it('posts the clear and leaves the reviewer to the server', async () => {
     const fetch = okJson({ charges: [] })
 
     await clearEligibilityOverride({
       chargeId: 11,
       remedy: 'expunge',
-      overriddenBy: 'counsel@ohiojpc.org',
     })
 
     const [url, init] = fetch.mock.calls[0]
@@ -70,7 +67,6 @@ describe('eligibility override transport', () => {
       remedy: 'expunge',
       scenario: 'default',
       reason: null,
-      overridden_by: 'counsel@ohiojpc.org',
     })
   })
 
@@ -86,7 +82,6 @@ describe('eligibility override transport', () => {
         remedy: 'seal',
         overriddenOutcome: 'likely_ineligible',
         reason: 'No author supplied.',
-        overriddenBy: '',
       }),
     ).rejects.toThrow('overridden_by is required.')
   })

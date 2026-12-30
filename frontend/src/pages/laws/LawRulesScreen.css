@@ -312,3 +312,35 @@
   margin-top: 1rem;
   max-width: 68ch;
 }
+
+/* ---- rule change requests ---- */
+
+.laws-requests {
+  margin: 16px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.laws-request {
+  padding: 16px;
+  margin-bottom: 12px;
+  background: var(--layer-02);
+}
+
+.laws-request-status {
+  margin: 6px 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.32px;
+}
+
+.laws-request-text {
+  margin: 8px 0 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.laws-request-form {
+  margin-top: 12px;
+}

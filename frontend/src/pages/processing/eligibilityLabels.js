@@ -12,6 +12,8 @@ export const OUTCOME_LABEL = {
   likely_eligible: 'No statutory bar',
   likely_ineligible: 'Statutory bar',
   needs_review: 'Review required',
+  // Not an engine value: a rule this result uses is under review.
+  on_hold: 'On hold',
 }
 
 /*
@@ -32,4 +34,5 @@ export const SUMMARY_LABEL = {
   likely_eligible: 'No statutory bar',
   likely_ineligible: 'Barred or not yet eligible',
   needs_review: 'Review required',
+  on_hold: 'On hold, rule under review',
 }

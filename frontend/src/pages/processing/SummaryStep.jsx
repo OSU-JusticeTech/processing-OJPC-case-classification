@@ -62,7 +62,8 @@ export default function SummaryStep({
         .map(() => ({ chargeId: entry.charge_id, remedy }))
     }),
   )
-  const exportBlocked = overriddenCharges.length > 0
+  const holds = eligibility?.holds || []
+  const exportBlocked = overriddenCharges.length > 0 || holds.length > 0
 
   async function handleDownload() {
     const version = sessionVersion()
@@ -109,7 +110,15 @@ export default function SummaryStep({
         </p>
       )}
 
-      {exportBlocked && (
+      {holds.length > 0 && (
+        <div className="banner banner--warning" role="status">
+          <strong>CHS export is on hold for this case.</strong> A rule its
+          results use is under review: {holds.map((hold) => hold.rule).join('; ')}.
+          It can be exported once the hold is lifted.
+        </div>
+      )}
+
+      {overriddenCharges.length > 0 && (
         <div className="banner banner--warning" role="status">
           <strong>CHS export is on hold for this case.</strong>{' '}
           {overriddenCharges.length === 1
@@ -262,9 +271,11 @@ export default function SummaryStep({
           disabled={downloading || !caseRecord?.id || exportBlocked}
           onClick={handleDownload}
           title={
-            exportBlocked
-              ? 'Blocked: an attorney override is recorded that the workbook cannot carry.'
-              : undefined
+            holds.length > 0
+              ? 'Blocked: a rule this case uses is under review.'
+              : exportBlocked
+                ? 'Blocked: an attorney override is recorded that the workbook cannot carry.'
+                : undefined
           }
         >
           {downloading ? 'Preparing…' : 'Download'}

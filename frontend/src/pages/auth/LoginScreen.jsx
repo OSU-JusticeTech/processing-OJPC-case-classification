@@ -5,16 +5,19 @@ import { useAuth } from './AuthContext.jsx'
 import DisclaimerModal from './DisclaimerModal.jsx'
 import './LoginScreen.css'
 
+const ROLE_LABEL = { staff: 'Staff', attorney: 'Attorney', rule_editor: 'Rule editor', admin: 'Admin' }
+
 export default function LoginScreen() {
   const { status, mode, devProfiles, isAuthenticating, authError, login, client, logout, user, consentService, consentKind } = useAuth()
   const location = useLocation()
   const [checkingAccess, setCheckingAccess] = useState(false)
   const [retryError, setRetryError] = useState(null)
+  const [profileId, setProfileId] = useState('osu-developer')
   const target = safeReturnTo(location.state?.returnTo || client.returnTo())
   if (status === 'restricted') return <Navigate to="/access-restricted" replace />
   if (status === 'signedIn') return <Navigate to={target} replace />
   const pending = status === 'initializing' || isAuthenticating || checkingAccess
-  const developerProfile = mode === 'dev' && devProfiles.find((profile) => profile.id === 'osu-developer')
+  const developerProfile = mode === 'dev' && devProfiles.find((profile) => profile.id === profileId)
   const apiName = consentService === 'submission' ? 'Submission' : 'Processing'
   const displayedError = authError || (status === 'interactionRequired' ? retryError : null)
   const canContinue = ['provision', 'consent', 'interaction'].includes(consentKind)
@@ -46,6 +49,12 @@ export default function LoginScreen() {
         </> :
           <p>Sign in with a personal, work, or school Microsoft account.</p>}
       {displayedError && <p className="login-error" role="alert">{displayedError}</p>}
+      {mode === 'dev' && devProfiles.length > 0 && <>
+        <label htmlFor="dev-role">Role to test</label>
+        <select id="dev-role" value={profileId} disabled={pending} onChange={(event) => setProfileId(event.target.value)}>
+          {devProfiles.map((profile) => <option key={profile.id} value={profile.id}>{ROLE_LABEL[profile.role]}</option>)}
+        </select>
+      </>}
       {mode === 'dev' ? <button type="button" disabled={pending || status !== 'signedOut' || !developerProfile}
         onClick={() => client.loginDev(developerProfile.id, target)}>
         {pending ? 'Signing in…' : 'Continue in Developer Mode'}
@@ -102,7 +111,7 @@ export function AccessRestricted() {
     <h1>Access restricted</h1>
     {mode === 'dev' ? <p>This operation is restricted in Developer Mode.</p> : <>
       <p>You are signed in to Microsoft{user?.name ? ` as ${user.name}` : ''}, but the {service === 'processing' ? 'Processing' : 'Submission'} service has not granted application access.</p>
-      <p>Ask a project administrator to approve access or check this API's Microsoft permission.</p>
+      <p>Ask a project administrator to give your account a role in the {service === 'processing' ? 'Processing' : 'Submission'} API, or to check this API's Microsoft permission.</p>
       <button type="button" disabled={busy || !user} onClick={showIdentity}>{busy ? 'Checking…' : 'Show my verified Microsoft identity'}</button>
       {identity && <section className="verified-identity" aria-label="Verified Microsoft identity">
         <p>Verified by the {service === 'processing' ? 'Processing' : 'Submission'} API:</p>

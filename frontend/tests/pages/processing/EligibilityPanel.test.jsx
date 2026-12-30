@@ -8,8 +8,9 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
 // EligibilityPanel calls useAuth, which throws outside an AuthProvider. These
 // tests render the panel directly, so stand in for the provider rather than
 // wrapping every case.
+const auth = vi.hoisted(() => ({ user: null }))
 vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
-  useAuth: () => ({ user: null, isAuthenticating: false, authError: null }),
+  useAuth: () => ({ user: auth.user, isAuthenticating: false, authError: null }),
 }))
 
 import { render, screen, waitFor, within } from '@testing-library/react'
@@ -87,6 +88,31 @@ function payload(overrides = {}) {
 }
 
 describe('EligibilityPanel', () => {
+  afterEach(() => { auth.user = null })
+
+  it.each([[['processing:read'], false], [['processing:read', 'results:override'], true]])(
+    'with permissions %j, offers an override: %s', async (permissions, offered) => {
+      auth.user = { permissions }
+      render(<EligibilityPanel payload={payload()} />)
+      await userEvent.click(screen.getAllByRole('button', { name: /view decision logic/i })[0])
+      const dialog = screen.getByRole('dialog')
+      expect(Boolean(within(dialog).queryByRole('button', { name: /override automatic result/i }))).toBe(offered)
+    })
+
+  it('shows a held result without an answer, and names the rule under review', () => {
+    const held = payload()
+    held.charges[0].default.seal = remedy('seal', 'on_hold', {
+      effective_outcome: 'on_hold', conditions: [],
+      reasons: [{ code: 'rule_under_review', citation: 'R.C. 2913.02, Theft', text: 'This result uses a rule that is under review.' }],
+    })
+    held.holds = [{ request_id: 7, status: 'open', rule: 'R.C. 2913.02, Theft' }]
+    held.summary = { likely_eligible: 1, likely_ineligible: 0, needs_review: 0, on_hold: 1 }
+    render(<EligibilityPanel payload={held} />)
+    expect(screen.getByRole('alert')).toHaveTextContent(/on hold because a rule is under review.*R\.C\. 2913\.02, Theft/)
+    expect(screen.getByText('On hold')).toBeInTheDocument()
+    expect(screen.getByText('On hold, rule under review')).toBeInTheDocument()
+  })
+
   it('says why an assessment is empty when the charges could not be read', async () => {
     // "No charges stored yet" reads like a clean record. Under a case whose
     // charges failed to parse, that is the wrong reassurance.
