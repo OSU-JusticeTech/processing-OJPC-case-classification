@@ -13,12 +13,14 @@ import json
 import os
 import sqlite3
 import sys
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,7 +29,7 @@ _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from db.connection import DEFAULT_DB_PATH
+from db.connection import DEFAULT_DB_PATH, connect, database_file
 from db.reparse import reparse_all
 from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
@@ -63,8 +65,17 @@ from scraper.hamilton_docs import (
     fetch_document_bytes,
 )
 
+# Startup's own connection: schema, migrations and seeding. Request handlers
+# must not use it; they get one each from _require_db.
 _connection: sqlite3.Connection | None = None
 _client_id: int | None = None
+_database_file: str | None = None
+# The connection the current request has opened, if any. A list because the
+# handler runs in a worker thread with a copy of this context: it can add to
+# the list it was given, but a value it set here would not be seen outside.
+_request_connections: ContextVar[list[sqlite3.Connection]] = ContextVar(
+    "request_connections"
+)
 # Session-level document cache for this API process (doc_id -> (bytes, content_type, meta)).
 _document_cache: dict[str, tuple[bytes, str]] = {}
 _document_meta: dict[str, CourtDocumentMeta] = {}
@@ -141,13 +152,21 @@ def _allowed_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _connection, _client_id
-    # FastAPI may run sync endpoints on worker threads; allow shared use.
+    global _connection, _client_id, _database_file
+    # Opened here and closed here, but tests may use it from another thread.
     _connection, _client_id = open_workflow_db(
         _db_path(), check_same_thread=False
     )
     # Layer the rules tables and seed the bundled ruleset. Idempotent.
     ensure_rules_ready(_connection)
+    _database_file = database_file(_connection)
+    if _database_file is None:
+        _connection.close()
+        _connection = _client_id = None
+        raise RuntimeError(
+            "The API needs a database file. Each request opens its own "
+            "connection, and an in-memory database is visible to only one."
+        )
     try:
         yield
     finally:
@@ -155,14 +174,32 @@ async def lifespan(_app: FastAPI):
             _connection.close()
             _connection = None
             _client_id = None
+            _database_file = None
         _document_cache.clear()
         _document_meta.clear()
+
+
+async def _close_request_connection() -> AsyncIterator[None]:
+    """Close whatever connection this request opened, however it ended.
+
+    Closing also rolls back anything the handler wrote and did not commit, so
+    a request that fails part way leaves nothing for a later one to commit.
+    """
+    opened: list[sqlite3.Connection] = []
+    token = _request_connections.set(opened)
+    try:
+        yield
+    finally:
+        _request_connections.reset(token)
+        for connection in opened:
+            connection.close()
 
 
 app = FastAPI(
     title="OJPC Processing API",
     description="Case search, storage, and retrieval for the Processing team UI.",
     lifespan=lifespan,
+    dependencies=[Depends(_close_request_connection)],
 )
 
 app.add_middleware(
@@ -319,9 +356,21 @@ class WaitingPeriodRequest(BaseModel):
 
 
 def _require_db() -> tuple[sqlite3.Connection, int]:
-    if _connection is None or _client_id is None:
+    """This request's own database connection, opened on first use.
+
+    Never shared. Requests run on several threads at once, and on one shared
+    connection they reset each other's reads and commit each other's
+    half-finished writes: lists came back short, long or blank, often with no
+    error. On separate connections SQLite keeps them apart.
+    """
+    if _database_file is None or _client_id is None:
         raise HTTPException(status_code=503, detail="Database is not initialized.")
-    return _connection, _client_id
+    opened = _request_connections.get()
+    if not opened:
+        # Opened on a worker thread and closed on the event loop, but only
+        # ever used by one of them at a time.
+        opened.append(connect(_database_file, check_same_thread=False))
+    return opened[0], _client_id
 
 
 def _client_for_case(connection: sqlite3.Connection, case_id: int) -> int:

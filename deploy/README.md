@@ -51,8 +51,8 @@ Apple Silicon and on Intel or ARM Windows.
   `PdfDemoController` and `CasePreviewController`. Its multipart limits are
   reproduced in `application-prod.properties`, without which Spring's 1 MB
   default rejects ordinary CHS workbooks with a 413.
-- **One uvicorn worker.** The Processing API holds a single process-level SQLite
-  connection, so a second worker would open a second connection to one file.
+- **One uvicorn worker.** The court document list and the gap between Clerk
+  requests are kept in the process, so a second worker would not share them.
 
 ## Where the data lives
 
