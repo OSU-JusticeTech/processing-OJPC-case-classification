@@ -502,7 +502,8 @@ def test_migrate_adds_the_override_reasoning_column_to_an_existing_database(
         assert "engine_reasons_json" not in cols
 
         assert migrate(conn) == [
-            "eligibility_overrides.engine_reasons_json added"
+            "eligibility_overrides.engine_reasons_json added",
+            "eligibility_overrides.overridden_by_account added",
         ]
         assert migrate(conn) == []
 

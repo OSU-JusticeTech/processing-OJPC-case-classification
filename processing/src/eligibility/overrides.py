@@ -160,6 +160,7 @@ def set_override(
     overridden_outcome: str,
     reason: str,
     overridden_by: str,
+    overridden_by_account: Optional[str] = None,
     engine_outcome: str,
     input_sha256: Optional[str] = None,
     engine_reasons: Optional[dict[str, Any]] = None,
@@ -191,8 +192,8 @@ def set_override(
         INSERT INTO eligibility_overrides
             (charge_id, remedy, scenario, action, overridden_outcome, reason,
              overridden_by, engine_outcome, input_sha256_at_override,
-             engine_reasons_json)
-        VALUES (?, ?, ?, 'set', ?, ?, ?, ?, ?, ?)
+             engine_reasons_json, overridden_by_account)
+        VALUES (?, ?, ?, 'set', ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             charge_id,
@@ -204,6 +205,7 @@ def set_override(
             engine_outcome,
             input_sha256,
             _encode_reasons(engine_reasons),
+            overridden_by_account,
         ),
     )
     connection.commit()
@@ -225,6 +227,7 @@ def clear_override(
     scenario: str,
     reason: str,
     overridden_by: str,
+    overridden_by_account: Optional[str] = None,
     engine_outcome: str,
     input_sha256: Optional[str] = None,
 ) -> None:
@@ -250,8 +253,9 @@ def clear_override(
         """
         INSERT INTO eligibility_overrides
             (charge_id, remedy, scenario, action, overridden_outcome, reason,
-             overridden_by, engine_outcome, input_sha256_at_override)
-        VALUES (?, ?, ?, 'clear', NULL, ?, ?, ?, ?)
+             overridden_by, engine_outcome, input_sha256_at_override,
+             overridden_by_account)
+        VALUES (?, ?, ?, 'clear', NULL, ?, ?, ?, ?, ?)
         """,
         (
             charge_id,
@@ -261,6 +265,7 @@ def clear_override(
             who,
             engine_outcome,
             input_sha256,
+            overridden_by_account,
         ),
     )
     connection.commit()

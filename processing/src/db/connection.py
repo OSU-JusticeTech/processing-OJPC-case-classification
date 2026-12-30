@@ -44,6 +44,8 @@ EXPECTED_RULES_TABLES = (
     "offenses",
     "charge_offenses",
     "offense_flags",
+    "rule_change_requests",
+    "rule_change_reviews",
     "ruleset_offense_degrees",
     "waiting_periods",
     "facts",

@@ -106,6 +106,8 @@ def token(signing_keys):
             "ver": "2.0",
             "scp": "access_as_user",
             "preferred_username": "synthetic@example.invalid",
+            "name": "Synthetic User",
+            "roles": ["staff"],
         }
         claims.update(overrides or {})
         for name in omit:
@@ -128,7 +130,8 @@ def test_any_user_in_either_configured_tenant_passes_without_an_allowlist(securi
         "/api/processing/auth/me", headers=bearer(token(tenant=tenant, user=user))
     )
     assert response.status_code == 200
-    assert response.json() == {"tid": tenant, "oid": user}
+    body = response.json()
+    assert (body["tid"], body["oid"], body["roles"]) == (tenant, user, ["staff"])
     assert response.headers["cache-control"] == "no-store"
     # No email claim is required or used to grant access.
     without_email = security_client.get(
@@ -156,7 +159,7 @@ def test_same_object_id_keeps_its_tenant_identity(security_client, token):
             "/api/processing/auth/me", headers=bearer(token(tenant=tenant, user=OJPC_USER))
         )
         assert response.status_code == 200
-        identities.append(response.json())
+        identities.append({name: response.json()[name] for name in ("tid", "oid")})
     assert identities == [{"tid": OJPC, "oid": OJPC_USER}, {"tid": OSU, "oid": OJPC_USER}]
 
 
@@ -406,7 +409,9 @@ def test_multiple_personal_pairs_and_canonical_identity_matching(security_client
     for user in (OTHER_USER, OJPC_USER):
         response = security_client.get("/api/processing/auth/me", headers=bearer(token(tenant=PERSONAL_TENANT, user=user)))
         assert response.status_code == 200
-        assert response.json() == {"tid": PERSONAL_TENANT, "oid": user}
+        assert response.json()["oid"] == user
+        # No directory administrator can assign a personal account a role.
+        assert response.json()["roles"] == ["staff"]
 
 
 @pytest.mark.parametrize("value", [
