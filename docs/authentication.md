@@ -42,8 +42,9 @@ and an empty `VITE_API_URL`. Vite and both APIs bind to `127.0.0.1`.
 
 **Verify both workflows.** Wait for both APIs to finish starting, then open
 [Developer Login](http://localhost:5173/login) and click **Continue in Developer
-Mode**. After both APIs confirm local mode, the button signs you in as
-**Synthetic OSU Developer** and returns you to the page you requested.
+Mode**. After both APIs confirm local mode, the button signs you in and returns
+you to the page you requested. **Role to test** picks which of the four
+[roles](#roles) you sign in with; it starts on Admin.
 
 1. In **Case Search**, search for `SYN-1001`. Processing loads the fictional case.
 2. Open **Application** in the navigation and choose **New application**. Click
@@ -51,6 +52,10 @@ Mode**. After both APIs confirm local mode, the button signs you in as
    **Next**. Submission parses two fictional cases and opens Client Info.
 3. In **Law Rules**, choose **Start a draft from this**, create a draft, and edit
    it. Published rules stay read-only.
+4. To try a rule review, sign in as **Staff**, request a change to R.C. 2913.02
+   in **Law Rules**, and open `SYN-1001` in **Stored cases**: its results are on
+   hold. Sign out, sign in as **Attorney**, and accept or decline the request.
+   Restarting the sandbox clears requests.
 
 Each API checks the local proxy and issues its own 15-minute session. Signing
 out or reloading returns you to Developer Login. Restarting the sandbox resets
@@ -151,10 +156,10 @@ npm run build
 The public browser routes are `/login`, `/auth/callback`, and `/access-restricted`.
 Only the APIs' health endpoints are anonymous. `/api/processing/auth/me` and
 `/api/auth/me` are protected authorization checks; they return the verified `tid`
-and `oid`. Direct requests to the APIs undergo the same checks as browser requests.
+and `oid`. The Processing check also returns the account's name, roles and permissions. Direct requests to the APIs undergo the same checks as browser requests.
 
 MSAL uses the Microsoft public-cloud `/common` authority for both work/school
-and personal accounts. Each receiving API authenticates its own delegated v2
+and personal accounts, unless `VITE_ENTRA_TENANT_ID` names one directory. Each receiving API authenticates its own delegated v2
 access token. It verifies the Microsoft RS256 signature, the exact issuer for
 the signed tenant UUID, the signing key's issuer, audience, SPA client (`azp`),
 token times, user object ID and delegated scope. Both use the fixed Microsoft
@@ -165,8 +170,8 @@ After authentication, each API applies the same record access policy:
 
 | Verified identity | Record access |
 | --- | --- |
-| Issued by the configured OJPC or OSU directory | Existing organization-wide access, including guests permitted by that directory |
-| Issued by the Microsoft personal-account directory | Only an exact `tid:oid` pair in that API's `AUTH_APPROVED_PERSONAL_USERS` |
+| Issued by the configured OJPC or OSU directory | What the [roles](#roles) in the token allow. No role, no access. Guests of that directory are treated the same way |
+| Issued by the Microsoft personal-account directory | Only an exact `tid:oid` pair in that API's `AUTH_APPROVED_PERSONAL_USERS`, always as staff |
 | Issued by any other organization | Denied |
 
 Email, UPN and display name are unsuitable for granting record access. The directory
@@ -174,6 +179,77 @@ that owns the three registrations has no special authorization. Both organizatio
 IDs remain required and must be distinct from the personal-account directory.
 Missing or invalid tokens receive **401**. A valid user token without record
 authorization or without the required scope receives **403**.
+
+<a id="roles"></a>
+
+### Roles
+
+A Microsoft administrator gives each person one or more roles. The app reads them
+from the verified access token and has no screen for assigning them. The email
+domain does not matter: an account has the roles its directory gave it.
+
+| | Staff | Attorney | Rule editor | Admin |
+| --- | --- | --- | --- | --- |
+| Search, validate, export, PDFs, view rules | Yes | Yes | Yes | Yes |
+| Request a rule change, which holds the results that use the rule | Yes | Yes | Yes | Yes |
+| Override a client's result | | Yes | | Yes |
+| Create and edit draft rules | | | Yes | Yes |
+| Review a rule change request | | Yes | Yes | Yes |
+| Review their own request | | | | Yes |
+
+Publishing rules stays outside the app for every role. See
+[Changing the law](processing/changing-the-law.md).
+
+`processing/src/api/roles.py` is the source of this table, and the API enforces it
+on every request. The screens only hide what an account cannot do. Submission
+requires any one of the four roles. Overrides, rule edits, requests and reviews
+record the signed-in account, not a name sent by the browser.
+
+#### Set up the roles in Microsoft
+
+1. On **both** API registrations, not the SPA, open **App roles** and create these
+   four. Allowed member type is **Users/Groups**. The values must match exactly.
+
+   | Display name | Value |
+   | --- | --- |
+   | Staff | `staff` |
+   | Attorney | `attorney` |
+   | Rule editor | `rule_editor` |
+   | Admin | `admin` |
+
+2. In each directory whose people will sign in, open **Enterprise applications**,
+   choose the API, then **Users and groups**, and assign each person a role. Do it
+   for both APIs: each API's token carries only that API's roles. Processing's
+   role decides what the person can do there.
+3. A change applies when the person's token is next issued. Signing out and in again
+   gets a new one.
+
+Microsoft documents [adding app roles and reading them from the token](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps)
+and [assigning people](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal).
+Assigning needs at least the Cloud Application Administrator role. Assigning a role
+to a group needs Microsoft Entra ID P1 or P2, and nested groups are not supported.
+
+#### Who assigns roles when OJPC and OSU have separate directories
+
+| Setup | Who assigns roles |
+| --- | --- |
+| People sign in through their own directory (`VITE_ENTRA_TENANT_ID` empty) | Each directory's administrator, for that directory's people. OSU IT would assign the students' roles, and could make someone an admin |
+| Everyone signs in through OJPC's directory (`VITE_ENTRA_TENANT_ID` set to OJPC's tenant ID), with students invited there as guests | OJPC's administrator, for everyone |
+
+For OJPC to control every role, use the second setup. Inviting guests is not enough
+without the setting: through `/common`, Microsoft signs a student in to OSU's
+directory, and the token carries OSU's roles. If only OJPC should be trusted, do not
+leave OSU's directory assigning roles: a token from it is still accepted.
+
+This follows from Microsoft's description of
+[multitenant applications](https://learn.microsoft.com/en-us/entra/identity-platform/howto-convert-app-to-be-multi-tenant)
+and [token claims](https://learn.microsoft.com/en-us/entra/identity-platform/access-token-claims-reference).
+**It has not been tried with real directories.** Test a guest's roles before relying
+on it.
+
+A student testing space is a separate deployment with its own registrations or
+directory settings, and synthetic data. A role in one deployment's registrations
+gives nothing in another's.
 
 ### Microsoft sign-in and each API's approval
 
@@ -344,6 +420,7 @@ leaving them in place intentionally prevents access.
 | Setting | Location / purpose |
 | --- | --- |
 | `VITE_ENTRA_CLIENT_ID` | `frontend/.env`: SPA application/client ID |
+| `VITE_ENTRA_TENANT_ID` | `frontend/.env`: optional. One directory's tenant ID, to sign everyone in through it. See [who assigns roles](#who-assigns-roles-when-ojpc-and-osu-have-separate-directories) |
 | `VITE_PROCESSING_API_SCOPE` | `frontend/.env`: `api://<processing-api-client-id>/access_as_user` |
 | `VITE_SUBMISSION_API_SCOPE` | `frontend/.env`: `api://<submission-api-client-id>/access_as_user` |
 | `VITE_AUTH_REDIRECT_URI` | `frontend/.env`: exact registered callback URL |
@@ -475,8 +552,12 @@ Run `npm audit` from `frontend/` when reviewing dependency updates.
 After administrators complete setup, perform these live acceptance checks using
 synthetic client data:
 
-- Multiple users in each verified OJPC/OSU tenant can sign in without individual
-  application enrollment, switch workflows, and consent to each API when prompted.
+- A person with each role in each verified tenant can sign in, switch workflows, and
+  consent to each API when prompted, and can do only what the [roles](#roles) table says.
+- A person with no role is refused by both APIs, and gets access after a role is
+  assigned and they sign in again. Removing the role removes access.
+- If guests are used, a student invited to OJPC's directory gets the role OJPC gave
+  them, not one from OSU.
 - A token from another organization or an unapproved personal Microsoft account cannot
   reach client data. An allowed-looking email suffix never changes the outcome.
   Review guests represented inside an allowed tenant under that tenant's policies.

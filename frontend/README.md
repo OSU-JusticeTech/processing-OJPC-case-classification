@@ -21,14 +21,9 @@ visible; the override is saved in SQLite and reloads when the case is reopened.
 Clear the override to return to the automatic result. If facts change after an
 override, the UI marks it stale.
 
-Every override records who made it: the modal sends the signed-in user's email
-as `overridden_by`, and the API rejects a blank one, so the override controls
-are disabled until someone is signed in. The email comes from the Microsoft
-account.
-
-**It is attribution, not permission.** The API requires a signed-in user, but
-the recorded name is still what the browser sends, and overriding is not
-restricted to lawyers. OJPC has not defined a lawyer role to check against.
+Only an attorney or an admin sees the override controls, and the API refuses
+anyone else. The API records the signed-in Microsoft account; the browser sends no
+name. See [roles](../docs/authentication.md#roles).
 
 API calls go through the Vite proxy:
 

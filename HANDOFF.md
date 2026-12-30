@@ -113,7 +113,7 @@ The full design, setup steps and test plan are in [`docs/authentication.md`](doc
 
 - **Microsoft sign-in** for the browser app (MSAL, authorization code flow with PKCE). There is no client secret, and the app never sees Microsoft passwords.
 - **Both APIs check every request.** Processing and Submission each verify their own Microsoft access token: signature, issuer, audience, client and scope. A missing or invalid token gets 401; a valid token without access gets 403.
-- **Access rules:** anyone in the configured OJPC or OSU Microsoft directory can use the app. Personal Microsoft accounts get access only if they are added by ID to `AUTH_APPROVED_PERSONAL_USERS`. Accounts from any other organization are denied.
+- **Access rules:** an account in the configured OJPC or OSU Microsoft directory needs a role to use the app: staff, attorney, rule editor or admin. A Microsoft administrator assigns it. Only attorneys and admins can override a result, and only rule editors and admins can edit draft rules. See [roles](docs/authentication.md#roles). Personal Microsoft accounts get access only if they are added by ID to `AUTH_APPROVED_PERSONAL_USERS`. Accounts from any other organization are denied.
 - **Developer Mode** (`npm run setup:dev`, then `npm run dev:local`): a localhost-only sign-in for testing with synthetic data, without a Microsoft account.
 - **Client data cleared on sign-out.** Application drafts are kept in memory only, never in `sessionStorage`. Signing out, session expiry, an account change, refreshing or closing the tab clears them. A refresh now loses unsaved work; this is deliberate.
 - **Tests:** Python, Java and frontend tests for sign-in, token checks and sign-out clearing, all using synthetic tokens.
@@ -122,6 +122,7 @@ The full design, setup steps and test plan are in [`docs/authentication.md`](doc
 
 - Confirm with OJPC IT that staff accounts use Microsoft 365 / Microsoft Entra ID, and get the OJPC and OSU directory (tenant) IDs from their administrators.
 - Register the three Microsoft Entra applications (the browser app and the two APIs) under an organizational owner, not a student's personal account, and get administrator consent where each organization requires it.
+- Decide who assigns roles. If OJPC should control all of them, invite the students to OJPC's directory as guests and set `VITE_ENTRA_TENANT_ID`. Then create the four roles on both APIs and assign people. The steps are in [the roles section](docs/authentication.md#roles).
 - Once a production host is chosen, register its exact HTTPS sign-in and sign-out URLs.
 - Run the live checks listed under "Automated and live verification" in `docs/authentication.md`, using real OJPC and OSU accounts and synthetic client data.
 
@@ -155,7 +156,7 @@ Each item in the table has one category, and full details are on each team's Tre
 
 | Category | One-line summary | Reference |
 |---|---|---|
-| feature / improvement | Add role-specific workflows, attorney approval/notes, and an audit history. | Backlog card link pending |
+| feature / improvement | Add attorney approval/notes on cases, and an audit history screen. | Backlog card link pending |
 | feature / improvement | Improve court-record association and docket navigation; assess direct spreadsheet-to-form transfer. | Backlog card link pending |
 | testing | Obtain attorney validation of the open legal questions and test workflows with paralegal and attorney roles. | [Eligibility validation](docs/processing/eligibility-validation.md) |
 | deployment / infrastructure | Select an OJPC-approved hosting model and complete deployment readiness work. | [Trello Card](https://trello.com/c/mgWdoTru) - Blocked until Microsoft sign-in is configured |
