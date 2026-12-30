@@ -685,3 +685,119 @@
   padding: var(--spacing-05) 0;
   background: var(--background);
 }
+
+/*
+ * Autofill: values read from court documents. The fill colour means "not yet
+ * checked by a person", so it goes away on confirm or edit.
+ */
+.autofill {
+  min-width: 0;
+}
+
+.autofill--unchecked .text-input {
+  background: var(--notification-warning);
+  border-color: var(--support-warning);
+  cursor: pointer;
+}
+
+.autofill--unchecked .text-input:focus {
+  cursor: auto;
+}
+
+.autofill--active .text-input {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.autofill-note p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  line-height: 16px;
+  letter-spacing: 0.32px;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.autofill-note .link-button {
+  margin-right: 8px;
+  text-align: left;
+}
+
+.autofill-note .link-button,
+.autofill-confirm {
+  font-size: 12px;
+  letter-spacing: 0.32px;
+}
+
+.autofill-confirm {
+  padding: 2px 8px;
+  border: 1px solid var(--color-navy);
+  background: var(--color-white);
+  color: var(--color-navy);
+  cursor: pointer;
+}
+
+.autofill-confirm:hover {
+  background: var(--color-navy-bg);
+}
+
+.source-value {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.source-viewer {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: var(--color-surface-subtle);
+}
+
+.source-pager {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: var(--color-surface-subtle);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.source-page {
+  position: relative;
+}
+
+.source-page img {
+  display: block;
+  width: 100%;
+}
+
+/* Multiplied over the page so the words under it stay readable. */
+.source-mark {
+  position: absolute;
+  box-sizing: content-box;
+  margin: -3px;
+  padding: 3px;
+  background: var(--brand-gold);
+  mix-blend-mode: multiply;
+  outline: 2px solid var(--support-warning);
+}
+
+.source-history {
+  padding: 16px;
+}
+
+.source-history-text {
+  white-space: pre-line;
+}
+
+.source-history mark {
+  background: var(--brand-gold);
+  color: inherit;
+}

@@ -6,6 +6,7 @@ Each openable row posts hidden fields to image_view_stream.php and returns a PDF
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlencode
@@ -181,6 +182,78 @@ def fetch_case_documents(
             session.close()
 
 
+@dataclass(frozen=True)
+class HistoryRow:
+    """One line of the case history. doc_id is set when it has a document."""
+
+    date: str
+    title: str
+    doc_id: str | None
+
+
+def parse_case_history(html: str, case_number: str) -> list[HistoryRow]:
+    """Rows of #case_history_table, each title without its case number.
+
+    The history gives a document its real title ("JUDGMENT ENTRY: SENTENCE")
+    where the documents list says only "Entry". The two share doc_no.
+    """
+    table = BeautifulSoup(html, "html.parser").find("table", id="case_history_table")
+    if table is None:
+        return []
+    suffix = re.compile(
+        r"\s*" + r"\s*".join(map(re.escape, case_number.split())) + r"\s*$", re.I
+    )
+    rows: list[HistoryRow] = []
+    for tr in table.find_all("tr"):
+        cells = tr.find_all("td")
+        if len(cells) < 5:
+            continue
+        lines = [
+            " ".join(line.split()) for line in cells[1].get_text("\n").splitlines()
+        ]
+        title = suffix.sub("", "\n".join(line for line in lines if line))
+        doc_no = cells[4].find("input", attrs={"name": "doc_no"})
+        rows.append(
+            HistoryRow(
+                date=cells[0].get_text(" ", strip=True),
+                title=title,
+                doc_id=(doc_no.get("value") or None) if doc_no else None,
+            )
+        )
+    return rows
+
+
+def fetch_case_history(
+    case_number: str,
+    *,
+    session: requests.Session | None = None,
+    timeout: float = 45,
+) -> list[HistoryRow]:
+    """The case history, or RuntimeError when the page does not load."""
+    case_number = normalize_case_number(case_number)
+    _, courts = build_search_params(case_number)
+    owns_session = session is None
+    session = session or ClerkSession()
+    try:
+        params = {"sec": "history", "casenumber": case_number}
+        params.update({court: "on" for court in courts})
+        response = session.get(
+            f"{doc_list_url()}?{urlencode(params)}",
+            headers={"Referer": search_url()},
+            timeout=timeout,
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"Case history failed (HTTP {response.status_code}).")
+        return parse_case_history(response.text, case_number)
+    finally:
+        if owns_session:
+            session.close()
+
+
+class AwaitingRedaction(RuntimeError):
+    """The Clerk has not released this document, and has now queued it."""
+
+
 def list_case_documents(
     case_number: str,
     *,
@@ -245,6 +318,15 @@ def fetch_document_bytes(
         header = content.find(b"%PDF")
         if 0 < header <= 4:
             content = content[header:]
+        # Asking for an unreleased document queues it for redaction and
+        # answers with a page saying so. The listing gives no warning.
+        if b"%PDF" not in content[:20] and re.search(
+            rb"redaction\s+(?:needed|queue)", content, re.I
+        ):
+            raise AwaitingRedaction(
+                "The Clerk has to redact this document before it can be viewed "
+                "online. It is now in their queue, so try again later."
+            )
         # Clerk sometimes returns an HTML error page.
         if b"%PDF" not in content[:20] and "html" in content_type.lower():
             raise RuntimeError(
