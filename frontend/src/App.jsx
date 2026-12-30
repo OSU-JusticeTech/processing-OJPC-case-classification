@@ -20,6 +20,7 @@ export function ApplicationRoutes() {
     {mode === 'dev' && <div className="local-development-banner" role="status">Local development — synthetic data only</div>}
     <WorkflowProvider key={`${epoch}:${mode}:${user?.tid ?? ''}:${user?.oid ?? ''}`}>
       <Routes>
+        <Route path="/" element={<Navigate to="/dashboard" replace />} />
         <Route path="/login" element={<LoginScreen />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route path="/access-restricted" element={<AccessRestricted />} />

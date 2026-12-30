@@ -350,7 +350,7 @@ describe('local developer logout and expiry', () => {
     render(<AuthProvider client={client}><MemoryRouter initialEntries={['/upload']}><ApplicationRoutes /></MemoryRouter></AuthProvider>)
     await userEvent.click(await screen.findByRole('button', { name: 'Continue in Developer Mode' }))
     await acceptDisclaimer()
-    await screen.findByRole('heading', { name: 'Start a New Application' })
+    await screen.findByRole('heading', { name: 'New application' })
     await userEvent.click(screen.getByRole('button', { name: 'Sign out' }))
     await screen.findByRole('heading', { name: 'Developer Login' })
     expect(screen.getByText('Local development — synthetic data only')).toBeInTheDocument()

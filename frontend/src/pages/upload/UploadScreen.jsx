@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthContext.jsx'
 import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import SaveDialog from './SaveDialog.jsx'
 import './UploadScreen.css'
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 export default function UploadScreen() {
   const navigate = useNavigate()
@@ -123,10 +124,8 @@ export default function UploadScreen() {
             caseInfo.court === 'HamCo Muni' ? 'MUNICIPAL' : null
         ),
         resultDate: caseInfo.resultDate ?? caseInfo.convictionDate ?? caseInfo.decisionDate ?? '',
-        action: caseInfo.action ?? (
-          caseInfo.eligibility?.toLowerCase().includes('expunge') ? 'EXPUNGE' :
-            caseInfo.eligibility?.toLowerCase().includes('seal') ? 'SEAL' : ''
-        ),
+        // Set by uploadSpreadsheet; null means no remedy is open, so staff choose
+        action: caseInfo.action ?? '',
       }))
     // Moving past Upload saves the application to the Dashboard
     setWorkflow((current) => ({ ...current, cases, forms: null, signature: null, draft: false }))
@@ -136,11 +135,11 @@ export default function UploadScreen() {
   return (
     <>
     <main className="page upload-page">
-      <p className="breadcrumb">Dashboard / New Case</p>
-      <h1>Start a New Application</h1>
+      <Breadcrumb current="New application" />
+      <h1>New application</h1>
 
       <section className="card">
-        <h2 className="card-title">Upload Eligibility Spreadsheet</h2>
+        <h2 className="card-title">Upload eligibility spreadsheet</h2>
         {mode === 'dev' && <div className="banner">
           <p>Download the synthetic CHS spreadsheet, then upload that file below. Local development accepts only signed synthetic workbooks or synthetic Processing exports. Do not upload real client data.</p>
           <button type="button" className="button-secondary" disabled={sampleBusy} onClick={downloadSample}>
@@ -162,7 +161,7 @@ export default function UploadScreen() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Extracted Information</h2>
+        <h2 className="card-title">Extracted information</h2>
         <ExtractedInfo
           data={data}
           selectedCaseIds={selectedCaseIds}
@@ -171,7 +170,7 @@ export default function UploadScreen() {
       </section>
 
       <section className="card">
-        <h2 className="card-title">Application Preparation Summary</h2>
+        <h2 className="card-title">Application preparation summary</h2>
         <div className="application-prep">
           <ApplicationSummary
             cases={data?.cases ?? []}

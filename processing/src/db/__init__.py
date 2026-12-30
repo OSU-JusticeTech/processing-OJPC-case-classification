@@ -30,6 +30,13 @@ from .ingest import (
     search_and_store,
 )
 from .migrate import migrate
+from .reparse import (
+    ReparseReport,
+    SnapshotReparse,
+    format_report,
+    reparse_all,
+    reparse_snapshot,
+)
 
 __all__ = [
     "DEFAULT_DB_PATH",
@@ -40,14 +47,17 @@ __all__ = [
     "IngestResult",
     "LegacySchemaError",
     "migrate",
+    "ReparseReport",
     "RULES_SCHEMA_PATH",
     "SCHEMA_PATH",
+    "SnapshotReparse",
     "SqliteVersionError",
     "apply_rules_schema",
     "apply_schema",
     "case_has_staff_edits",
     "classify_outcome",
     "connect",
+    "format_report",
     "has_rules_schema",
     "ingest_case_search",
     "initialize_database",
@@ -55,6 +65,8 @@ __all__ = [
     "list_user_tables",
     "list_user_views",
     "load_schema_sql",
+    "reparse_all",
+    "reparse_snapshot",
     "require_sqlite_version",
     "search_and_store",
     "sqlite_version_tuple",

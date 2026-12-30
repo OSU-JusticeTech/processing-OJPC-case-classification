@@ -82,6 +82,12 @@ function courtSection(title) {
   return screen.getByRole('heading', { name: title }).closest('.download-court')
 }
 
+function downloadListItems() {
+  return within(screen.getByRole('heading', { name: 'Download applications' }).closest('.card'))
+    .getAllByRole('listitem')
+    .map((li) => li.textContent)
+}
+
 function downloadButtons() {
   return [
     ...screen.getAllByRole('button', { name: 'Download all' }),
@@ -154,18 +160,20 @@ describe('DownloadScreen', () => {
     expect(screen.getByText('Upload page')).toBeInTheDocument()
   })
 
-  it('has Sign & Download as the breadcrumb and heading', () => {
+  it('has Sign & download as the breadcrumb and heading', () => {
     renderScreen()
 
-    expect(screen.getByText('Dashboard / James T. / Sign & Download')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { level: 1, name: 'Sign & Download' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent(
+      'DashboardJames T.Sign & download',
+    )
+    expect(screen.getByRole('heading', { level: 1, name: 'Sign & download' })).toBeInTheDocument()
   })
 
   describe('downloads', () => {
     it('lists the case numbers under each court form', () => {
       renderScreen()
 
-      expect(screen.getByRole('heading', { name: 'Download Applications' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Download applications' })).toBeInTheDocument()
       expect(within(courtSection(COMMON_PLEAS_TITLE)).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
         'B-1900000',
       ])
@@ -192,7 +200,7 @@ describe('DownloadScreen', () => {
 
       expect(screen.getByRole('heading', { name: COMMON_PLEAS_TITLE })).toBeInTheDocument()
       expect(screen.queryByRole('heading', { name: MUNICIPAL_TITLE })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['B-1900000'])
+      expect(downloadListItems()).toEqual(['B-1900000'])
     })
 
     it('shows only the Municipal form when there are no Common Pleas cases', () => {
@@ -200,17 +208,14 @@ describe('DownloadScreen', () => {
 
       expect(screen.getByRole('heading', { name: MUNICIPAL_TITLE })).toBeInTheDocument()
       expect(screen.queryByRole('heading', { name: COMMON_PLEAS_TITLE })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-        'C-18-CRB-000000',
-        'C-21-CRB-000000',
-      ])
+      expect(downloadListItems()).toEqual(['C-18-CRB-000000', 'C-21-CRB-000000'])
     })
 
     it('leaves out cases with no Hamilton County court form', () => {
       renderScreen({ cases: [commonPleasCase, otherCourtCase] })
 
       expect(screen.queryByText('X-1')).not.toBeInTheDocument()
-      expect(screen.getAllByRole('listitem')).toHaveLength(1)
+      expect(downloadListItems()).toHaveLength(1)
     })
 
     it('shows the case number as edited on Review & Edit', () => {
@@ -680,7 +685,7 @@ describe('DownloadScreen', () => {
       await userEvent.click(screen.getByRole('tab', { name: 'Hamilton County Municipal Court' }))
       await userEvent.click(screen.getByRole('tab', { name: /C-18-CRB-000000/ }))
 
-      expect(screen.getByRole('heading', { level: 1, name: 'Review & Edit Applications' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { level: 1, name: 'Review & edit' })).toBeInTheDocument()
       expect(screen.getByLabelText('Charges')).toHaveValue('Edited charges')
     })
 
@@ -704,20 +709,20 @@ describe('DownloadScreen', () => {
 
       await userEvent.click(screen.getByRole('button', { name: 'Dashboard' }))
 
-      expect(screen.getByRole('heading', { name: 'Application Dashboard' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeInTheDocument()
     })
 
     it('saves the sign-off so the Dashboard can mark the application Done, and clears it on Resign', async () => {
       renderScreen()
 
       await sign()
-      await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Dashboard' }))
       expect(screen.getByText('Done')).toBeInTheDocument()
 
       await userEvent.click(screen.getByRole('button', { name: 'James T.' }))
       await confirmDisclaimer()
       await userEvent.click(screen.getByRole('button', { name: 'Resign' }))
-      await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
+      await userEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Dashboard' }))
       expect(screen.getByText('Ready to sign')).toBeInTheDocument()
     })
   })

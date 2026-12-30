@@ -49,6 +49,14 @@ def require_synthetic_case(case_number: str) -> None:
         )
 
 
+def refuse_live_search() -> None:
+    """Name search reads the live court site, which has no synthetic stand-in."""
+    raise HTTPException(
+        status_code=422,
+        detail="Name search is not available in local development, because it searches the live court site. Search for a synthetic case number, SYN-1001 through SYN-1012.",
+    )
+
+
 def synthetic_documents(case_number: str) -> list[CourtDocumentMeta]:
     require_synthetic_case(case_number)
     return [CourtDocumentMeta(

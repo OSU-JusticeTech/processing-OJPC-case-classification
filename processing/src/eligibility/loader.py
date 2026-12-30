@@ -17,6 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime
 from typing import Any, Optional
 
+from .linked_cases import repeated_convictions
 from .inputs import DEGREE_MAP, EligibilityInputs
 from .rules import WaitingPeriod
 
@@ -302,6 +303,9 @@ def _conviction_counts(
     of different degrees into "one conviction", the statute does not say which
     degree that conviction takes. A unit is treated as a felony if any member
     is a felony, and as third-degree if any member is third-degree.
+
+    A conviction shown by both the municipal and the Common Pleas docket of
+    one prosecution is one conviction before any grouping: see linked_cases.
     """
     rows = connection.execute(
         """
@@ -316,13 +320,18 @@ def _conviction_counts(
         unknown = ConvictionCounts()
         return unknown, unknown, False
 
-    all_ids = {int(row["id"]) for row in rows}
+    repeats = repeated_convictions(connection, client_id)
+
+    def once(charge_id: int) -> int:
+        return repeats.get(charge_id, charge_id)
+
+    all_ids = {once(int(row["id"])) for row in rows}
     felony_ids = {
-        int(row["id"])
+        once(int(row["id"]))
         for row in rows
         if row["degree"] in DEGREE_MAP and DEGREE_MAP[row["degree"]][0] > 0
     }
-    f3_ids = {int(row["id"]) for row in rows if row["degree"] == "F3"}
+    f3_ids = {once(int(row["id"])) for row in rows if row["degree"] == "F3"}
     if not all_ids:
         return ConvictionCounts(0, 0, 0), ConvictionCounts(0, 0, 0), False
 
@@ -339,7 +348,7 @@ def _conviction_counts(
     mandatory: dict[int, set[int]] = {}
     discretionary: dict[int, set[int]] = {}
     for row in group_rows:
-        charge_id = int(row["charge_id"])
+        charge_id = once(int(row["charge_id"]))
         if charge_id not in all_ids:
             continue
         target = mandatory if row["basis"] == "same_act_or_time" else discretionary

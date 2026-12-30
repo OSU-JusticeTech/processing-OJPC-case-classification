@@ -29,8 +29,11 @@ if str(_SRC) not in sys.path:
 
 from api import auth
 from db.connection import DEFAULT_DB_PATH
+from db.reparse import reparse_all
+from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
+from eligibility.linked_cases import counted_once
 from eligibility.inputs import DEGREE_MAP
 from eligibility.overrides import (
     OverrideError,
@@ -42,6 +45,12 @@ from eligibility.seed import map_charges_to_offenses
 from workflow import (
     export_case_chs_xlsx,
     get_cases_from_db,
+    anomalies_for_client,
+    attach_named_cases,
+    list_people,
+    merge_clients,
+    name_conflicts,
+    separate_case,
     list_stored_cases,
     open_workflow_db,
     resolve_case_for_ui,
@@ -51,8 +60,8 @@ from workflow import (
 from scraper.hamilton_docs import (
     CourtDocumentMeta,
     document_meta_to_dict,
+    fetch_case_documents,
     fetch_document_bytes,
-    list_case_documents,
 )
 
 AUTH_MODE = auth.authentication_mode()
@@ -515,6 +524,152 @@ def list_cases() -> dict[str, Any]:
     return {"cases": list_stored_cases(connection)}
 
 
+class NameSearchRequest(BaseModel):
+    last_name: str = Field(..., min_length=1)
+    first_name: str = ""
+    date_of_birth: str = ""
+    filed_from: str = ""
+    filed_to: str = ""
+    courts: list[str] | None = None
+
+
+@app.post("/api/processing/search/name")
+def search_by_person_name(body: NameSearchRequest) -> dict[str, Any]:
+    """Candidates matching a name. Never an identification.
+
+    Returns what the Clerk prints and how little it settles. A sample
+    search for one common name came back with 709 rows, 91 printing no
+    date of birth and 40 name spellings each covering several dates of
+    birth. Nothing here is written to the database: a person is attached
+    to cases only after a reviewer picks, on /clients/from-name.
+    """
+    if AUTH_MODE == "dev":
+        dev_data.refuse_live_search()
+    result = search_by_name(
+        last_name=body.last_name,
+        first_name=body.first_name,
+        date_of_birth=body.date_of_birth,
+        courts=body.courts,
+        filed_from=body.filed_from,
+        filed_to=body.filed_to,
+    )
+    return {
+        "status": result.status,
+        "message": result.message,
+        "query": result.query,
+        "anomalies": list(result.anomalies),
+        "result_count": len(result.candidates),
+        "groups": group_candidates(result.candidates),
+    }
+
+
+class AttachNamedCasesRequest(BaseModel):
+    full_name: str = Field(..., min_length=1)
+    date_of_birth: str | None = None
+    case_numbers: list[str] = Field(..., min_length=1)
+    # The record an earlier batch of the same pull landed on.
+    client_id: int | None = None
+
+
+@app.post("/api/processing/clients/from-name")
+def attach_cases_from_name(body: AttachNamedCasesRequest) -> dict[str, Any]:
+    """Pull the cases a reviewer confirmed, all onto one person.
+
+    A few at a time: send `deferred` back, with the `client_id`, until it is
+    empty or `stopped` says why to wait.
+    """
+    if AUTH_MODE == "dev":
+        dev_data.refuse_live_search()
+    connection, _ = _require_db()
+    try:
+        return attach_named_cases(
+            connection,
+            full_name=body.full_name,
+            date_of_birth=body.date_of_birth,
+            case_numbers=body.case_numbers,
+            client_id=body.client_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/processing/clients")
+def list_clients() -> dict[str, Any]:
+    """Everyone with at least one stored case."""
+    connection, _ = _require_db()
+    return {"clients": list_people(connection)}
+
+
+class MergeClientsRequest(BaseModel):
+    source_client_id: int
+    target_client_id: int
+
+
+@app.post("/api/processing/clients/merge")
+def merge_client_records(body: MergeClientsRequest) -> dict[str, Any]:
+    """Put one person's cases onto another, because they are the same person.
+
+    Explicit on purpose. Matching people up by name automatically is how two
+    different John Smiths come to share a felony tally, which is the bug
+    per-case ownership exists to prevent.
+    """
+    connection, _ = _require_db()
+    try:
+        result = merge_clients(
+            connection,
+            source_client_id=body.source_client_id,
+            target_client_id=body.target_client_id,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return result
+
+
+@app.post("/api/processing/cases/{case_id}/separate")
+def separate_case_record(case_id: int) -> dict[str, Any]:
+    """Move one case onto its own record: it is not this person's."""
+    connection, _ = _require_db()
+    try:
+        return separate_case(connection, case_id=case_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/processing/cases/integrity")
+def cases_integrity(
+    limit: int = Query(200, ge=1, le=5000),
+) -> dict[str, Any]:
+    """Re-read every stored page with today's parser and report the drift.
+
+    This is the reparse harness, reachable without anyone remembering to run
+    a script. It has to live here rather than in CI because the thing it
+    checks -- a database of collected cases -- never leaves the machine the
+    app runs on, by design.
+
+    Read-only. Nothing is rewritten on the strength of a reparse: a parser
+    that has got worse would otherwise overwrite good records with its own
+    mistake. It reports, and a person decides.
+    """
+    connection, _ = _require_db()
+    report = reparse_all(connection, limit=limit)
+    return {
+        "checked": len(report.results),
+        "skipped_unparsable": report.skipped_unparsable,
+        "ok": report.ok,
+        "findings": [
+            {
+                "case_number": r.stored_case_number or r.parsed_case_number,
+                "retrieved_at": r.retrieved_at,
+                "status": r.status,
+                "stored_charges": r.stored_charges,
+                "parsed_charges": r.parsed_charges,
+                "findings": list(r.findings),
+            }
+            for r in report.flagged
+        ],
+    }
+
+
 @app.get("/api/processing/cases/lookup")
 def lookup_case(
     case_number: str = Query(..., min_length=1),
@@ -575,9 +730,34 @@ def search_case(body: SearchRequest) -> dict[str, Any]:
     return payload
 
 
+def _with_case_anomalies(
+    payload: dict[str, Any],
+    connection: sqlite3.Connection,
+    client_id: int,
+    case_id: int | None = None,
+) -> dict[str, Any]:
+    """Attach the parse warnings of every case this assessment covers.
+
+    An assessment is only as complete as the cases under it, and it spans
+    every case the client has. The warning travels on the payload so no
+    screen has to work out for itself which cases were counted -- and so
+    none of them can show a full set of charge cards for a client whose
+    other case failed to parse.
+    """
+    payload["case_anomalies"] = anomalies_for_client(
+        connection, client_id=client_id, case_id=case_id
+    )
+    # Not narrowed to case_id: the felony count spans the whole record even
+    # when one case is on screen.
+    payload["name_conflicts"] = name_conflicts(connection, client_id)
+    payload["counted_once"] = counted_once(connection, client_id)
+    return payload
+
+
 @app.get("/api/processing/eligibility")
 def eligibility(
     case_number: str | None = Query(None),
+    client_id_param: int | None = Query(None, alias="client_id"),
     as_of_date: str | None = Query(None, description="ISO date; defaults to today"),
     ruleset_version: str | None = Query(None),
 ) -> dict[str, Any]:
@@ -590,6 +770,10 @@ def eligibility(
     connection, client_id = _require_db()
 
     case_id: int | None = None
+    if client_id_param is not None:
+        # The whole record: every case this person has, which is what the
+        # felony tally in R.C. 2953.32(A)(1)(i) is counted over anyway.
+        client_id = client_id_param
     if case_number:
         trimmed = case_number.strip()
         rows = connection.execute(
@@ -616,7 +800,7 @@ def eligibility(
             ) from exc
 
     try:
-        return evaluate_client(
+        payload = evaluate_client(
             connection,
             client_id=client_id,
             as_of_date=parsed_as_of,
@@ -627,6 +811,8 @@ def eligibility(
         )
     except RulesetUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    return _with_case_anomalies(payload, connection, client_id, case_id)
 
 
 @app.post("/api/processing/facts")
@@ -649,11 +835,15 @@ def record_fact(body: FactRequest) -> dict[str, Any]:
     _insert_fact(connection, client_id, body, body.recorded_by)
     connection.commit()
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 
@@ -762,11 +952,15 @@ def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
     except OverrideError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 
@@ -818,11 +1012,15 @@ def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
     except OverrideError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    return evaluate_client(
+    return _with_case_anomalies(
+        evaluate_client(
+            connection,
+            client_id=client_id,
+            require_published=_require_published(),
+            run_by="api",
+        ),
         connection,
-        client_id=client_id,
-        require_published=_require_published(),
-        run_by="api",
+        client_id,
     )
 
 
@@ -833,9 +1031,10 @@ def case_documents(
     trimmed = case_number.strip()
     try:
         if AUTH_MODE == "dev":
-            docs = dev_data.synthetic_documents(trimmed)
+            docs, anomalies = dev_data.synthetic_documents(trimmed), []
         else:
-            docs = list_case_documents(trimmed, timeout=45)
+            listing = fetch_case_documents(trimmed, timeout=45)
+            docs, anomalies = listing.documents, list(listing.anomalies)
     except HTTPException:
         raise
     except Exception as exc:  # noqa: BLE001
@@ -850,6 +1049,9 @@ def case_documents(
     return {
         "case_number": trimmed,
         "documents": [document_meta_to_dict(d) for d in docs],
+        # An empty list for a bad reason must not look like a case with no
+        # filings.
+        "anomalies": anomalies,
     }
 
 
@@ -961,13 +1163,18 @@ def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
     eligibility_payload: dict[str, Any] | None = None
     eligibility_error: str | None = None
     try:
-        eligibility_payload = evaluate_client(
+        eligibility_payload = _with_case_anomalies(
+            evaluate_client(
+                connection,
+                client_id=client_id,
+                as_of_date=parsed_as_of,
+                require_published=_require_published(),
+                case_id=body.case_id,
+                run_by=recorded_by,
+            ),
             connection,
-            client_id=client_id,
-            as_of_date=parsed_as_of,
-            require_published=_require_published(),
-            case_id=body.case_id,
-            run_by=recorded_by,
+            client_id,
+            body.case_id,
         )
     except RulesetUnavailable as exc:
         eligibility_error = str(exc)

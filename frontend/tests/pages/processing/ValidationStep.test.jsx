@@ -5,9 +5,15 @@ vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
   authorizedFetch: (_service, ...args) => fetch(...args),
 }))
 
-import { render, screen } from '@testing-library/react'
+import { render as renderBare, screen } from '@testing-library/react'
+import { MemoryRouter } from 'react-router-dom'
 import { vi } from 'vitest'
 import ValidationStep from '../../../src/pages/processing/ValidationStep.jsx'
+
+// The breadcrumb links back to the Dashboard, so the screen needs a router.
+function render(ui, options) {
+  return renderBare(ui, { wrapper: ({ children }) => <MemoryRouter>{children}</MemoryRouter>, ...options })
+}
 
 // session helpers used by ConfirmSignModal / collect path
 vi.mock('../../../src/state/sessionData.js', () => ({

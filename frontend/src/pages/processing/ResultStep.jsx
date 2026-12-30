@@ -1,3 +1,6 @@
+import Breadcrumb from '../../shared/Breadcrumb.jsx'
+import ParseWarning from '../../shared/ParseWarning.jsx'
+
 function display(value) {
   if (value === null || value === undefined || value === '') return '—'
   return String(value)
@@ -16,6 +19,7 @@ export default function ResultStep({
   development = false,
   caseRecord,
   notice,
+  anomalies = [],
   error,
   source,
   busy = false,
@@ -29,7 +33,7 @@ export default function ResultStep({
 
   return (
     <main className="processing-page">
-      <p className="breadcrumb">Dashboard / Case Search / Result</p>
+      <Breadcrumb trail={['Case search']} current="Result" />
       <h1>{development ? 'Synthetic case result' : 'Clerk search result'}</h1>
       <p className="page-intro">
         Review the information retrieved for this case before validating it
@@ -41,6 +45,8 @@ export default function ResultStep({
           {notice}
         </p>
       )}
+
+      <ParseWarning anomalies={anomalies.length ? anomalies : caseRecord?.anomalies} />
 
       {error && (
         <p className="banner banner--error" role="alert">

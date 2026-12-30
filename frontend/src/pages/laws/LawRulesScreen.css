@@ -18,8 +18,9 @@
 .laws-scroll {
   max-height: 32rem;
   overflow: auto;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  background: var(--layer-02);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0;
   margin-top: 0.75rem;
 }
 
@@ -53,10 +54,9 @@
 }
 
 .laws-period {
-  border: 1px solid var(--color-border);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 14px 16px 16px;
-  background: var(--color-white);
+  background: var(--layer-02);
 }
 
 .laws-period.is-dirty {
@@ -72,8 +72,9 @@
 
 .laws-period-title {
   margin: 0;
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: 0.16px;
+  font-weight: 600;
   color: var(--color-text);
 }
 
@@ -93,16 +94,15 @@
   min-width: 0;
   font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  letter-spacing: 0.32px;
   color: var(--color-text-muted);
 }
 
 .laws-period-fields dd {
   margin: 0;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 600;
-  letter-spacing: normal;
+  letter-spacing: 0.16px;
   text-transform: none;
   color: var(--color-text);
 }
@@ -112,14 +112,15 @@
   width: 100%;
   box-sizing: border-box;
   padding: 10px 12px;
-  border: 1px solid var(--color-border);
-  border-radius: 8px;
-  background: var(--color-white);
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: var(--field-02);
   color: var(--color-text);
   font: inherit;
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: normal;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.16px;
   text-transform: none;
 }
 
@@ -131,9 +132,9 @@
 }
 
 .laws-period-aside {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: normal;
+  font-size: 14px;
+  font-weight: 400;
+  letter-spacing: 0.16px;
   text-transform: none;
   color: var(--color-text-muted);
 }
@@ -160,10 +161,11 @@
   display: inline-block;
   background: var(--color-navy-bg);
   color: var(--color-navy);
-  border-radius: 10px;
+  border-radius: 0;
   padding: 0.1rem 0.5rem;
   margin: 0.1rem 0.25rem 0.1rem 0;
-  font-size: 0.8rem;
+  font-size: 12px;
+  letter-spacing: 0.32px;
   white-space: nowrap;
 }
 
@@ -171,13 +173,12 @@
   display: inline-block;
   margin-left: 0.4rem;
   padding: 0.05rem 0.4rem;
-  border: 1px solid var(--color-gold);
-  background: var(--color-warning-bg);
-  color: var(--color-warning);
-  border-radius: 10px;
-  font-size: 0.7rem;
-  text-transform: uppercase;
-  letter-spacing: 0.02em;
+  border: none;
+  background: var(--notification-warning);
+  color: var(--support-warning);
+  border-radius: 0;
+  font-size: 12px;
+  letter-spacing: 0.32px;
 }
 
 .laws-detail-head {
@@ -207,10 +208,11 @@
 .laws-field textarea {
   font: inherit;
   padding: 0.5rem 0.65rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
   color: var(--color-text);
-  background: var(--color-white);
+  background: var(--field-02);
   resize: vertical;
 }
 
@@ -235,7 +237,7 @@
 
 .laws-flag {
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 0.65rem 0.75rem;
   background: var(--color-surface-subtle);
 }
@@ -255,7 +257,8 @@
 
 .laws-flag-citation {
   color: var(--color-text-muted);
-  font-size: 0.8rem;
+  font-size: 12px;
+  letter-spacing: 0.32px;
 }
 
 .laws-flag-body {
@@ -267,9 +270,10 @@
 .laws-flag-body textarea {
   font: inherit;
   padding: 0.4rem 0.55rem;
-  border: 1px solid var(--color-border);
-  border-radius: 6px;
-  background: var(--color-white);
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  border-radius: 0;
+  background: var(--field-02);
   color: var(--color-text);
   resize: vertical;
 }
@@ -286,7 +290,7 @@
 
 .laws-draft-form {
   border: 1px solid var(--color-border);
-  border-radius: 6px;
+  border-radius: 0;
   padding: 1rem;
   margin-top: 1rem;
   background: var(--color-surface-subtle);
@@ -303,7 +307,7 @@
 
 .laws-export-note,
 .laws-override-note {
-  border-left: 3px solid var(--color-gold);
+  border-left: 3px solid var(--support-warning);
   padding-left: 0.75rem;
   margin-top: 1rem;
   max-width: 68ch;

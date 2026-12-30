@@ -129,14 +129,11 @@ describe('DashboardScreen', () => {
     expect(screen.queryByRole('navigation', { name: 'Application' })).not.toBeInTheDocument()
   })
 
-  it('shows the open application in the sidebar, with a link back to the Dashboard', async () => {
+  it('shows the open application in the step sidebar',  () => {
     renderDashboard([{ workflow: { client: { fullName: 'Morgan Example' } } }], '/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
     expect(within(sidebar).getByText('Morgan Example')).toBeInTheDocument()
     expect(within(sidebar).getByText(/refreshing or closing this tab/i)).toBeVisible()
-
-    await userEvent.click(within(sidebar).getByRole('link', { name: 'Dashboard' }))
-    expect(screen.getByRole('heading', { name: 'Application Dashboard' })).toBeInTheDocument()
   })
 
   it('keeps the application when removal is cancelled', async () => {
@@ -152,10 +149,10 @@ describe('DashboardScreen', () => {
   it('disables the later steps until the active case has selected cases', () => {
     renderDashboard([{ workflow: {} }], '/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
-    expect(within(sidebar).getByRole('link', { name: 'Upload Spreadsheet' })).toBeInTheDocument()
-    expect(within(sidebar).queryByRole('link', { name: 'Client Information' })).not.toBeInTheDocument()
-    expect(within(sidebar).getByText('Client Information')).toHaveAttribute('aria-disabled', 'true')
-    expect(within(sidebar).getByText('Client Information')).toHaveAccessibleDescription(
+    expect(within(sidebar).getByRole('link', { name: 'Upload spreadsheet' })).toBeInTheDocument()
+    expect(within(sidebar).queryByRole('link', { name: 'Client information' })).not.toBeInTheDocument()
+    expect(within(sidebar).getByText('Client information')).toHaveAttribute('aria-disabled', 'true')
+    expect(within(sidebar).getByText('Client information')).toHaveAccessibleDescription(
       'Upload a spreadsheet to continue.',
     )
   })
@@ -163,7 +160,7 @@ describe('DashboardScreen', () => {
   it('asks to select cases once a spreadsheet is uploaded but Next not clicked', () => {
     renderDashboard([{ workflow: { upload: { fileName: 'a.xlsx', data: { cases: [] }, selectedCaseIds: [] } } }], '/upload')
     const sidebar = screen.getByRole('navigation', { name: 'Application' })
-    expect(within(sidebar).getByText('Client Information')).toHaveAccessibleDescription(
+    expect(within(sidebar).getByText('Client information')).toHaveAccessibleDescription(
       'Select the cases to file and click Next to continue.',
     )
   })

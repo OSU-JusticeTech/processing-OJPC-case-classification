@@ -59,7 +59,7 @@ def local_app(monkeypatch, tmp_path):
             pytest.fail("A local workflow attempted live court access")
 
         monkeypatch.setattr(module, "search_and_store_case", no_network)
-        monkeypatch.setattr(module, "list_case_documents", no_network)
+        monkeypatch.setattr(module, "fetch_case_documents", no_network)
         monkeypatch.setattr(module, "fetch_document_bytes", no_network)
         # Guard also against indirect scraper calls inside resolve_case_for_ui.
         monkeypatch.setattr("requests.sessions.Session.request", no_network)

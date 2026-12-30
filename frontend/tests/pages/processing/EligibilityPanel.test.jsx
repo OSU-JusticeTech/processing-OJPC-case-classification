@@ -87,6 +87,45 @@ function payload(overrides = {}) {
 }
 
 describe('EligibilityPanel', () => {
+  it('says why an assessment is empty when the charges could not be read', async () => {
+    // "No charges stored yet" reads like a clean record. Under a case whose
+    // charges failed to parse, that is the wrong reassurance.
+    render(
+      <EligibilityPanel
+        payload={payload({ charges: [], summary: { likely_eligible: 0, likely_ineligible: 0, needs_review: 0 } })}
+        anomalies={['No charges could be read from this case.']}
+      />,
+    )
+
+    const warning = screen.getByRole('alert')
+    expect(warning).toHaveTextContent(/nothing to assess, and that is the problem/i)
+    expect(warning).toHaveTextContent(/not a finding that there is nothing to seal/i)
+    expect(screen.queryByText(/no charges stored for this client yet/i)).not.toBeInTheDocument()
+  })
+
+  it('warns that an assessment is partial when charges are present too', async () => {
+    // A client with one good case and one unreadable one still gets charge
+    // cards, and they read as the whole picture.
+    render(<EligibilityPanel payload={payload()} anomalies={['No charges could be read from B 1700608.']} />)
+
+    const warning = screen.getByRole('alert')
+    expect(warning).toHaveTextContent(/may be missing charges/i)
+    // The verdicts it does have are still shown.
+    expect(screen.getByText('Sealing')).toBeInTheDocument()
+    expect(screen.queryByText(/no charges stored for this client yet/i)).not.toBeInTheDocument()
+  })
+
+  it('keeps the plain empty state when nothing is wrong', async () => {
+    render(
+      <EligibilityPanel
+        payload={payload({ charges: [], summary: { likely_eligible: 0, likely_ineligible: 0, needs_review: 0 } })}
+      />,
+    )
+
+    expect(screen.getByText(/no charges stored for this client yet/i)).toBeInTheDocument()
+    expect(screen.queryByText(/nothing to assess/i)).not.toBeInTheDocument()
+  })
+
   it('opens decision logic for the selected remedy and charge', async () => {
     const user = userEvent.setup()
     render(
@@ -633,5 +672,28 @@ describe('EligibilityPanel', () => {
       />,
     )
     expect(screen.getByText(/no charges stored/i)).toBeInTheDocument()
+  })
+
+  it('warns when the record holds a case naming somebody else', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          name_conflicts: [{ case_number: 'B 2', docket_name: 'BOB OTHERPERSON' }],
+        })}
+      />,
+    )
+    expect(screen.getByText(/may hold another person/i)).toBeInTheDocument()
+    expect(screen.getByText(/B 2 names BOB OTHERPERSON/)).toBeInTheDocument()
+  })
+
+  it('says when one prosecution under two numbers was counted once', () => {
+    render(
+      <EligibilityPanel
+        payload={payload({
+          counted_once: [{ case_number: 'B 1', same_as: '/17/CRA/1' }],
+        })}
+      />,
+    )
+    expect(screen.getByText(/B 1 and \/17\/CRA\/1 are the same prosecution/)).toBeInTheDocument()
   })
 })

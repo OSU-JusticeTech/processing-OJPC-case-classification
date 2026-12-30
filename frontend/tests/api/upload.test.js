@@ -65,6 +65,19 @@ describe('uploadSpreadsheet', () => {
     ])('maps eligibility %j (eligible=%j) to %j', async (eligibility, eligible, expected) => {
       expect((await uploadOneCase({ eligibility, eligible })).action).toBe(expected)
     })
+
+    // The Processing export names both remedies in every cell, open or not
+    it.each([
+      ['Seal: No statutory bar [R.C. 2953.32] | Expunge: Statutory bar [R.C. 2953.34]', true, 'SEAL'],
+      ['Seal: No statutory bar | Expunge: Not yet eligible (earliest 2027-06-01)', true, 'SEAL'],
+      ['Seal: No statutory bar | Expunge: Review required', true, 'SEAL'],
+      ['Seal: Statutory bar | Expunge: No statutory bar', true, 'EXPUNGE'],
+      ['Seal: No statutory bar | Expunge: No statutory bar', true, 'EXPUNGE'],
+      ['Seal: Review required | Expunge: Statutory bar', null, null],
+      ['Seal: Statutory bar | Expunge: Statutory bar', false, null],
+    ])('maps exported verdicts %j (eligible=%j) to %j', async (eligibility, eligible, expected) => {
+      expect((await uploadOneCase({ eligibility, eligible })).action).toBe(expected)
+    })
   })
 
   it('joins multiple charges and degrees', async () => {

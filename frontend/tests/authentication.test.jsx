@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { ApplicationRoutes } from '../src/App.jsx'
@@ -51,7 +51,7 @@ describe('route authentication and server authorization', () => {
     })
     await userEvent.upload(container.querySelector('input[type=file]'), xlsxFile('synthetic-a.xlsx'))
     await screen.findByText('synthetic-a.xlsx uploaded')
-    await userEvent.click(screen.getByRole('link', { name: 'Dashboard' }))
+    await userEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('link', { name: 'Dashboard' }))
     await userEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
     expect(await screen.findByRole('button', { name: /^Synthetic Client A/ })).toBeInTheDocument()
     return (nextClient) => rerender(app(nextClient))
