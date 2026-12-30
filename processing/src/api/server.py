@@ -33,7 +33,9 @@ from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
 from eligibility import rules_admin
 from eligibility.linked_cases import counted_once
+from eligibility.flowchart import flowchart_payload
 from eligibility.inputs import DEGREE_MAP
+from eligibility.loader import load_waiting_periods
 from eligibility.overrides import (
     OverrideError,
     clear_override,
@@ -1242,6 +1244,22 @@ def get_ruleset(version: str) -> dict[str, Any]:
         return rules_admin.ruleset_detail(connection, version)
     except rules_admin.RulesetAdminError as exc:
         raise _admin_error(exc) from exc
+
+
+@app.get("/api/processing/rulesets/{version}/flowchart")
+def get_ruleset_flowchart(version: str) -> dict[str, Any]:
+    """The decision logic as a chart, drawn with this ruleset's periods."""
+    connection, _ = _require_db()
+    try:
+        detail = rules_admin.ruleset_detail(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+    return {
+        **detail,
+        "charts": flowchart_payload(
+            load_waiting_periods(connection, detail["ruleset"]["id"])
+        ),
+    }
 
 
 @app.post("/api/processing/rulesets")

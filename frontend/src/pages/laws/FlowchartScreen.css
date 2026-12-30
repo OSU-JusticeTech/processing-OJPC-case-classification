@@ -1,0 +1,275 @@
+/*
+ * Decision flowchart. Page chrome comes from ProcessingScreen.css.
+ */
+
+.processing-page.flow-page {
+  max-width: none;
+}
+
+.flow-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--spacing-05) var(--spacing-06);
+}
+
+.flow-remedies,
+.flow-zoom {
+  display: flex;
+  align-items: center;
+}
+
+.flow-zoom span {
+  min-width: 56px;
+  text-align: center;
+}
+
+.flow-version {
+  display: grid;
+  gap: var(--spacing-02);
+}
+
+.flow-version select {
+  min-height: 40px;
+  padding: 0 var(--spacing-05);
+  border: none;
+  border-bottom: 1px solid var(--border-strong);
+  background: var(--field-01);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.flow-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-03) var(--spacing-06);
+  margin: var(--spacing-05) 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-secondary);
+}
+
+.flow-legend li {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-03);
+}
+
+.flow-swatch {
+  width: 20px;
+  height: 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+}
+
+.flow-swatch--decision {
+  width: 13px;
+  height: 13px;
+  border-color: var(--interactive);
+  border-radius: 0;
+  background: var(--interactive-subtle);
+  transform: rotate(45deg);
+}
+
+.flow-swatch--clear {
+  border-color: var(--support-success);
+  background: var(--notification-success);
+}
+
+.flow-swatch--question {
+  border-color: var(--support-warning);
+  background: var(--notification-warning);
+}
+
+.flow-swatch--blocker {
+  border: 1px dashed var(--support-error);
+  background: var(--layer-01);
+}
+
+.flow-swatch--bar {
+  border-color: var(--support-error);
+  background: var(--notification-error);
+}
+
+.flow-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: var(--spacing-05);
+  align-items: start;
+}
+
+.flow-scroll {
+  height: calc(100vh - var(--ojpc-app-nav-height, 56px) - var(--spacing-12));
+  min-height: 420px;
+  overflow: auto;
+  padding: var(--spacing-05);
+  border: 1px solid var(--border-subtle);
+  background: var(--background);
+}
+
+.flow-svg {
+  display: block;
+  margin: 0 auto;
+}
+
+.flow-detail {
+  max-height: calc(100vh - var(--ojpc-app-nav-height, 56px) - var(--spacing-12));
+  margin: 0;
+  overflow: auto;
+}
+
+.flow-answers {
+  margin: var(--spacing-05) 0;
+}
+
+.flow-answers div {
+  padding: var(--spacing-03) 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.flow-answers dt {
+  font-weight: 600;
+}
+
+.flow-answers dd {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.flow-statutes {
+  margin-top: var(--spacing-04);
+}
+
+.flow-statutes summary {
+  cursor: pointer;
+}
+
+.flow-statutes ul {
+  margin: var(--spacing-03) 0 0;
+  padding-left: var(--spacing-05);
+  color: var(--text-secondary);
+}
+
+/* ---- the drawing ---- */
+
+.flow-svg text {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  letter-spacing: 0;
+  fill: var(--text-primary);
+}
+
+.flow-svg .flow-title {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.flow-svg .flow-citation {
+  font-size: 12px;
+  font-weight: 400;
+  fill: var(--text-helper);
+}
+
+.flow-svg .flow-summary {
+  fill: var(--text-secondary);
+}
+
+.flow-frame {
+  fill: var(--layer-01);
+  stroke: var(--border-subtle);
+}
+
+.flow-heading {
+  fill: var(--layer-hover);
+}
+
+.flow-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1.5;
+}
+
+.flow-edge.is-selected {
+  stroke: var(--interactive);
+  stroke-width: 2.5;
+}
+
+.flow-arrowhead {
+  fill: var(--text-secondary);
+}
+
+/* A halo keeps the answer readable where it sits on its own line. */
+.flow-svg .flow-guard {
+  font-weight: 600;
+  paint-order: stroke;
+  stroke: var(--layer-01);
+  stroke-width: 6px;
+  stroke-linejoin: round;
+}
+
+.flow-dot,
+.flow-merge {
+  fill: var(--text-primary);
+}
+
+.flow-ring {
+  fill: var(--layer-01);
+  stroke: var(--text-primary);
+  stroke-width: 1.5;
+}
+
+.flow-shape {
+  fill: var(--layer-02);
+  stroke: var(--border-strong);
+  stroke-width: 1.25;
+}
+
+.flow-node {
+  cursor: pointer;
+  outline: none;
+}
+
+.flow-node--decision .flow-shape {
+  fill: var(--interactive-subtle);
+  stroke: var(--interactive);
+}
+
+.flow-node--clear .flow-shape,
+.flow-node--likely_eligible .flow-shape {
+  fill: var(--notification-success);
+  stroke: var(--support-success);
+}
+
+.flow-node--question .flow-shape,
+.flow-node--needs_review .flow-shape {
+  fill: var(--notification-warning);
+  stroke: var(--support-warning);
+}
+
+.flow-node--bar .flow-shape,
+.flow-node--likely_ineligible .flow-shape {
+  fill: var(--notification-error);
+  stroke: var(--support-error);
+}
+
+.flow-node--blocker .flow-shape {
+  fill: var(--layer-01);
+  stroke: var(--support-error);
+  stroke-dasharray: 5 3;
+}
+
+.flow-node:hover .flow-shape,
+.flow-node:focus-visible .flow-shape,
+.flow-node.is-selected .flow-shape {
+  stroke-width: 3;
+}
+
+@media (max-width: 900px) {
+  .flow-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .flow-detail {
+    max-height: none;
+  }
+}

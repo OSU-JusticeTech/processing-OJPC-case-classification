@@ -156,6 +156,14 @@ describe('LawRulesScreen', () => {
     expect(screen.getByText(/showing 2 of 2 statutes/i)).toBeInTheDocument()
   })
 
+  it('links to the flowchart of the selected ruleset', async () => {
+    mockApi()
+    renderScreen()
+    expect(
+      await screen.findByRole('link', { name: 'View decision flowchart' }),
+    ).toHaveAttribute('href', expect.stringMatching(/^\/laws\/flowchart\?version=20/))
+  })
+
   it('shows a statute no exclusion catches as caught by none, not as blank', async () => {
     // "Checked against every exclusion and caught by none" is a real
     // classification. Rendering it as an empty cell would read as unchecked.

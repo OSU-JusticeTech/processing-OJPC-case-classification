@@ -38,6 +38,11 @@ export async function fetchRuleset(version) {
   return send(`${BASE}/${encodeURIComponent(version)}`)
 }
 
+/** The ruleset, plus its decision logic drawn as a chart for each remedy. */
+export async function fetchFlowchart(version) {
+  return send(`${BASE}/${encodeURIComponent(version)}/flowchart`)
+}
+
 /**
  * Copy a ruleset into a draft that can be edited.
  *

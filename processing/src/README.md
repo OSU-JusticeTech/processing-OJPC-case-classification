@@ -21,7 +21,8 @@ Current pieces:
   separate in `db.ingest`.
 - `eligibility/` — the eligibility engine. `rules.py` evaluates sealing/expungement under
   R.C. 2953.32 et seq. with cited reasoning; `loader.py` loads a versioned ruleset from the
-  DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `overrides.py`
+  DB; `rules_admin.py` backs the Law Rules tab (only drafts are editable); `flowchart.py`
+  draws the same logic for people and is tested against `rules.py`; `overrides.py`
   stores lawyer manual outcomes (append-only, engine result preserved); `seed/` holds the
   committed ruleset JSON. See `docs/processing/changing-the-law.md`.
 - Reviewer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`

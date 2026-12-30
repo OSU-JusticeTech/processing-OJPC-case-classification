@@ -79,6 +79,7 @@ handy for UI work without Java installed.
 | `/processing` | `pages/processing/` | Case Search wizard: search → validate → eligibility → result/export |
 | `/stored` | `pages/stored/` | Stored cases from the Processing DB (lookup restores saved edits, facts, overrides) |
 | `/laws` | `pages/laws/` | Ruleset viewer/editor (degrees, flags, waiting periods) |
+| `/laws/flowchart` | `pages/laws/` | Decision logic drawn as a UML-style flowchart; the server supplies the steps, `flowchartLayout.js` places them |
 | `/dashboard` | `pages/dashboard/` | Application Dashboard: start, resume, or remove saved workflows |
 | `/upload` | `pages/upload/` | Upload a CHS `.xlsx`; eligible cases start selected |
 | `/client-info` | `pages/client-info/` | Client details for the court forms, prefilled from the spreadsheet; blank fields are flagged and can be confirmed to continue |

@@ -122,6 +122,7 @@ py -3 -m cli
 | `/stored` | Browse stored cases; lawyer eligibility overrides via decision logic | Working |
 | `/dashboard` | Application Dashboard | Working — start, resume, and remove saved applications |
 | `/laws` | Eligibility ruleset editor | Working |
+| `/laws/flowchart` | Decision logic as a flowchart, per ruleset and remedy | Working |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
 | `/applications` | Review & Edit: separate by court, one tab per application (labelled by case number) | Working (UI only) |
