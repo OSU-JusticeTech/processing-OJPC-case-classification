@@ -649,7 +649,35 @@
   border-bottom: 1px solid var(--border-subtle);
 }
 
-.person-row p,
+.person-pick {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--spacing-05);
+  cursor: pointer;
+}
+
+.person-line {
+  display: block;
+  margin-top: var(--spacing-02);
+}
+
+.person-all {
+  padding: var(--spacing-03) var(--spacing-05);
+}
+
+.person-record {
+  margin: var(--spacing-05) 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.person-record label {
+  display: block;
+  padding: var(--spacing-02) 0;
+}
+
+.person-all p,
 .person-other p {
   margin: var(--spacing-02) 0 0;
 }
