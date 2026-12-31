@@ -1,0 +1,94 @@
+name: Local version starts
+
+# Runs the start and stop files the way someone with nothing installed would:
+# from an unzipped copy, with this machine's Node.js, Python and Java hidden.
+# Clerk searches point at a closed port, so nothing reaches the court's site.
+on:
+  push:
+    branches: [temp-deployment]
+permissions:
+  contents: read
+
+jobs:
+  clean-start:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    env:
+      OJPC_CLERK_BASE_URL: http://127.0.0.1:9
+      OJPC_LOCAL_OWN_TOOLS: '1'
+      PYTHONUTF8: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Make and unzip the copy people get
+        run: |
+          mkdir "../a folder"
+          git archive --format=zip --prefix=OJPC-no-microsoft/ -o "../a folder/app.zip" HEAD -- . ':!.github'
+          cd "../a folder"
+          if [ "$RUNNER_OS" = Windows ]; then powershell -NoProfile -Command 'Expand-Archive app.zip .'; else unzip -q app.zip; fi
+          ls -l OJPC-no-microsoft
+      - name: Start on Windows
+        if: runner.os == 'Windows'
+        shell: powershell
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot;$env:SystemRoot\System32\Wbem;$env:SystemRoot\System32\WindowsPowerShell\v1.0"
+          $env:JAVA_HOME = ''
+          Get-Command node, java -ErrorAction SilentlyContinue
+          # cmd does the redirecting: PowerShell would stop reading when this step ends.
+          Start-Process -FilePath cmd.exe -WindowStyle Hidden -ArgumentList '/c ""Start OJPC.bat" <nul >start.log 2>start-errors.log"'
+      - name: Start on a Mac
+        if: runner.os == 'macOS'
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: |
+          env -u JAVA_HOME PATH=/usr/bin:/bin:/usr/sbin:/sbin nohup "./Start OJPC.command" </dev/null >start.log 2>start-errors.log &
+      - name: Wait until it says it is ready
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: |
+          for n in $(seq 60); do
+            grep -q '^Ready:' start.log && { echo "Ready after about $((n * 10)) seconds"; break; }
+            grep -qE 'did not start|not running|app stopped' start.log && break
+            sleep 10
+          done
+          cat start.log start-errors.log
+          if [ "$RUNNER_OS" = Windows ]; then tasklist | grep -iE 'node|python|java|cmd|powershell' || true; fi
+          grep -q '^Ready:' start.log
+          du -sh . tools.local; ls tools.local
+      - name: Use it
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: |
+          python=.venv/bin/python; [ -x $python ] || python=.venv/Scripts/python.exe
+          $python - <<'PY'
+          import httpx
+          page = httpx.Client(base_url='http://localhost:5173', timeout=60)
+          me = {'Authorization': 'Bearer local-testing'}
+          assert page.get('/').status_code == 200
+          for path in ('/api/auth/me', '/api/processing/auth/me'):
+              assert page.get(path).status_code == 401, path
+              answer = page.get(path, headers=me)
+              assert answer.status_code == 200, (path, answer.status_code, answer.text)
+          with open('docs/submission/samples/CHS sample.xlsx', 'rb') as sheet:
+              answer = page.post('/api/upload', headers=me, files={'file': ('sample.xlsx', sheet)})
+          assert answer.status_code == 200, (answer.status_code, answer.text)
+          print('Signed in without Microsoft, and the sample spreadsheet uploads.')
+          PY
+          # The app does not read court documents on an Intel Mac: onnxruntime has no build for it.
+          if [ "${{ matrix.os }}" != macos-15-intel ]; then $python -m pytest -q -rs processing/tests/documents; fi
+      - name: Stop it
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then cmd //c "Stop OJPC.bat" </dev/null; else "./Stop OJPC.command"; fi
+          sleep 3
+          for port in 5173 8000 8080; do
+            if curl -s -o /dev/null "http://localhost:$port"; then echo "Port $port still answers"; exit 1; fi
+          done
+      - name: What the start window said
+        if: always()
+        working-directory: ../a folder/OJPC-no-microsoft
+        run: cat start.log start-errors.log
