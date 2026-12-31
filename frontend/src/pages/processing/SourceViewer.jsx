@@ -1,0 +1,111 @@
+import { useEffect, useRef, useState } from 'react'
+import { fetchCourtDocumentPage } from '../../api/processing.js'
+import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
+
+/** Where a value came from: a page of a document, or a case history row. */
+export default function SourceViewer({ source }) {
+  return source.history ? (
+    <HistorySource source={source} />
+  ) : (
+    <PageSource source={source} />
+  )
+}
+
+function HistorySource({ source }) {
+  const { date, text } = source.history
+  const at = source.quote === date ? -1 : text.indexOf(source.quote)
+  return (
+    <div className="source-viewer source-history">
+      <h2 className="card-title">Clerk&rsquo;s case history</h2>
+      <p>{source.quote === date ? <mark>{date}</mark> : date}</p>
+      <p className="source-history-text">
+        {at < 0 ? (
+          text
+        ) : (
+          <>
+            {text.slice(0, at)}
+            <mark>{source.quote}</mark>
+            {text.slice(at + source.quote.length)}
+          </>
+        )}
+      </p>
+    </div>
+  )
+}
+
+/**
+ * A page of a court document with the source of one value highlighted.
+ *
+ * The page is an image rendered by the API rather than the browser's own PDF
+ * viewer, which offers no way to mark a place on a page. It also means a
+ * scan and a typed document are highlighted the same way.
+ */
+function PageSource({ source }) {
+  const [url, setUrl] = useState(null)
+  const [error, setError] = useState(null)
+  const mark = useRef(null)
+
+  useEffect(() => {
+    let cancelled = false
+    let made = null
+    const version = sessionVersion()
+    setUrl(null)
+    setError(null)
+    fetchCourtDocumentPage(source.doc_id, source.page)
+      .then((blob) => {
+        if (cancelled) return
+        made = createSessionObjectUrl(blob, version)
+        setUrl(made)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || 'Could not show that page.')
+      })
+    return () => {
+      cancelled = true
+      if (made) revokeSessionObjectUrl(made)
+    }
+  }, [source.doc_id, source.page])
+
+  function reveal() {
+    mark.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
+  }
+
+  // Moving between two values on one page does not reload the image.
+  useEffect(() => {
+    if (url) reveal()
+  }, [source, url])
+
+  return (
+    <div className="source-viewer">
+      {error && (
+        <p className="banner banner--error" role="alert">
+          {error}
+        </p>
+      )}
+      {!url && !error && <p className="hint doc-loading">Loading page…</p>}
+      {url && (
+        <div className="source-page">
+          <img
+            src={url}
+            alt={`Page ${source.page} of ${source.document_type || 'court document'}`}
+            onLoad={reveal}
+          />
+          {source.boxes.map((box, index) => (
+            <span
+              key={index}
+              ref={index === 0 ? mark : undefined}
+              className="source-mark"
+              data-testid="source-mark"
+              style={{
+                left: `${box.x0 * 100}%`,
+                top: `${box.y0 * 100}%`,
+                width: `${(box.x1 - box.x0) * 100}%`,
+                height: `${(box.y1 - box.y0) * 100}%`,
+              }}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}

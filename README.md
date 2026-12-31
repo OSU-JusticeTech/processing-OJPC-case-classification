@@ -179,6 +179,30 @@ the filled Common Pleas or Municipal PDF; nothing is stored server-side.
 6. On **Sign & Download**, review the disclaimer and sign-off, then download an individual PDF or all supported PDFs as a ZIP.
 7. Use the Application Dashboard to resume or remove workflows. Workflows are scoped to this browser tab; use synthetic records unless OJPC has approved your access to real records.
 
+## Autofill from court documents
+
+On the validation screen, blanks are filled from the Clerk's records. A filled
+field is highlighted; clicking it opens the document at the words the value came
+from. Each one has to be confirmed or edited before the case can be signed. A
+value already on the form is never replaced; if a document disagrees, both are
+shown.
+
+- **What is read:** felony sentencing entries, indictments and entries ending
+  community control, plus the sentence and end of probation in the typed case
+  history. At most four documents are requested per case. Asking the Clerk for a
+  document they have not released puts it in their redaction queue, so other
+  documents are only fetched when someone opens them.
+- **What is not read:** handwriting (plea forms, judge's sheets), dates of birth,
+  and whether money is still owed.
+- **Where it runs:** on the computer running the Processing API. No page is sent
+  to an outside service.
+- **Python version:** most documents are scans, and the OCR library has no build
+  for Python 3.15 or for Intel Macs. There the app still runs, but fills in only
+  from the case history. Use Python 3.11 to 3.14 (3.12 matches the Docker image),
+  and recreate `.venv` after changing version.
+
+The wording each form is matched on is in `processing/src/documents/extract.py`.
+
 ## Client-data handling
 
 OJPC's decision is to keep client records and case notes in its own client-management systems rather than create a second hosted client database in this tool. OJPC's files are managed in its approved storage (currently SharePoint); access is controlled by OJPC. The app is not deployed and does not provide production access control.

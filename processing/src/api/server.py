@@ -49,6 +49,13 @@ from eligibility.overrides import (
     set_override,
 )
 from eligibility.seed import map_charges_to_offenses
+from documents.extract import extract_findings, history_findings, worth_reading
+from documents.reader import (
+    UnreadableDocument,
+    ocr_available,
+    read_pages,
+    render_page,
+)
 from workflow import (
     export_case_chs_xlsx,
     get_cases_from_db,
@@ -65,9 +72,11 @@ from workflow import (
     search_and_store_case,
 )
 from scraper.hamilton_docs import (
+    AwaitingRedaction,
     CourtDocumentMeta,
     document_meta_to_dict,
     fetch_case_documents,
+    fetch_case_history,
     fetch_document_bytes,
 )
 
@@ -93,6 +102,11 @@ _request_connections: ContextVar[list[sqlite3.Connection]] = ContextVar(
 # Session-level document cache for this API process (doc_id -> (bytes, content_type, meta)).
 _document_cache: dict[str, tuple[bytes, str]] = {}
 _document_meta: dict[str, CourtDocumentMeta] = {}
+# What each document was read to say. Reading a scan takes seconds a page.
+_document_facts: dict[str, dict[str, Any]] = {}
+# Documents the Clerk is redacting. Reading ahead must not ask for them again;
+# a person opening one still does.
+_awaiting_redaction: set[str] = set()
 
 # Facts a reviewer may record from the UI, grouped by how their value is
 # validated. These names and the facts.fact_name CHECK are kept in step: a
@@ -207,6 +221,8 @@ async def lifespan(_app: FastAPI):
             demo_directory.cleanup()
         _document_cache.clear()
         _document_meta.clear()
+        _document_facts.clear()
+        _awaiting_redaction.clear()
         if AUTH_MODE == "dev":
             dev_auth.sessions.clear()
 
@@ -1117,29 +1133,48 @@ def case_documents(
     for meta in docs:
         _document_meta[meta.doc_id] = meta
 
+    # Titles and typed sentences. Without them the reviewer still has the
+    # documents, so a failure here only costs the autofill.
+    history: list[Any] = []
+    history_error = None
+    # The history is on the live Clerk site, so local development has none.
+    if AUTH_MODE != "dev":
+        try:
+            history = fetch_case_history(trimmed, timeout=45)
+        except Exception as exc:  # noqa: BLE001
+            history_error = f"{type(exc).__name__}: {exc}"
+    titles = {row.doc_id: row.title for row in history if row.doc_id}
+    can_read = ocr_available()
+    # Nearly all of these are scans. Without OCR, downloading them would only
+    # cost the Clerk requests.
+    reading = worth_reading(docs, titles) if can_read else []
+
     return {
         "case_number": trimmed,
-        "documents": [document_meta_to_dict(d) for d in docs],
+        "documents": [
+            {**document_meta_to_dict(d), "title": titles.get(d.doc_id)}
+            for d in docs
+        ],
+        # The documents to read for autofill, in order, and what the typed
+        # history already says.
+        "autofill": {
+            "doc_ids": [d for d in reading if d not in _awaiting_redaction],
+            "history_findings": history_findings(history),
+            "can_read_scans": can_read,
+            "error": history_error,
+        },
         # An empty list for a bad reason must not look like a case with no
         # filings.
         "anomalies": anomalies,
     }
 
 
-@app.get("/api/processing/cases/documents/{doc_id}")
-def get_document(doc_id: str) -> Response:
+def _document_bytes(doc_id: str) -> tuple[bytes, str, bool]:
+    """A listed document's bytes and type, and whether they were cached."""
     if AUTH_MODE == "dev":
-        return Response(content=dev_data.synthetic_pdf(doc_id), media_type="application/pdf")
+        return dev_data.synthetic_pdf(doc_id), "application/pdf", False
     if doc_id in _document_cache:
-        content, content_type = _document_cache[doc_id]
-        return Response(
-            content=content,
-            media_type=content_type,
-            headers={
-                "Cache-Control": "private, max-age=3600",
-                "X-Document-Cache": "HIT",
-            },
-        )
+        return (*_document_cache[doc_id], True)
 
     meta = _document_meta.get(doc_id)
     if meta is None:
@@ -1158,20 +1193,74 @@ def get_document(doc_id: str) -> Response:
 
     try:
         content, content_type = fetch_document_bytes(meta, timeout=90)
+    except AwaitingRedaction as exc:
+        _awaiting_redaction.add(doc_id)
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
             detail=f"Document download failed: {type(exc).__name__}: {exc}",
         ) from exc
 
+    _awaiting_redaction.discard(doc_id)
     _document_cache[doc_id] = (content, content_type)
+    return content, content_type, False
+
+
+@app.get("/api/processing/cases/documents/{doc_id}")
+def get_document(doc_id: str) -> Response:
+    content, content_type, cached = _document_bytes(doc_id)
     return Response(
         content=content,
         media_type=content_type,
         headers={
             "Cache-Control": "private, max-age=3600",
-            "X-Document-Cache": "MISS",
+            "X-Document-Cache": "HIT" if cached else "MISS",
         },
+    )
+
+
+@app.get("/api/processing/cases/documents/{doc_id}/facts")
+def document_facts(doc_id: str) -> dict[str, Any]:
+    """What a document says that the validation form asks for, and where.
+
+    Read on this machine and not written to the database. These are
+    suggestions: nothing is stored until a reviewer checks and signs them.
+    """
+    if doc_id in _document_facts:
+        return _document_facts[doc_id]
+    content, _, _ = _document_bytes(doc_id)
+    meta = _document_meta.get(doc_id)
+    try:
+        pages, page_count = read_pages(content)
+    except UnreadableDocument as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    facts = {
+        "doc_id": doc_id,
+        "page_count": page_count,
+        # A page past the limit or one OCR failed on is a page whose facts
+        # are missing, which must not look like a page that states none.
+        "unread_pages": page_count - sum(1 for p in pages if p.text.strip()),
+        "findings": extract_findings(pages, meta),
+    }
+    _document_facts[doc_id] = facts
+    return facts
+
+
+@app.get("/api/processing/cases/documents/{doc_id}/pages/{page}")
+def document_page(doc_id: str, page: int) -> Response:
+    """One page as an image, for the browser to draw a highlight over."""
+    content, _, _ = _document_bytes(doc_id)
+    try:
+        image = render_page(content, page)
+    except UnreadableDocument as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except IndexError as exc:
+        raise HTTPException(status_code=404, detail=f"No page {page}.") from exc
+    return Response(
+        content=image,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=3600"},
     )
 
 

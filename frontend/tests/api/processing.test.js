@@ -8,6 +8,8 @@ import { authorizedFetch } from '../../src/api/auth.js'
 import {
   clearEligibilityOverride,
   saveEligibilityOverride,
+  fetchCourtDocumentPage,
+  readCourtDocument,
 } from '../../src/api/processing.js'
 
 // These two call the real module rather than a mock on purpose. The override
@@ -84,5 +86,28 @@ describe('eligibility override transport', () => {
         reason: 'No author supplied.',
       }),
     ).rejects.toThrow('overridden_by is required.')
+  })
+})
+
+describe('autofill requests', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('sends the access token when reading a document or a page of it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ findings: [] }),
+      blob: async () => new Blob(['png']),
+    })
+    authorizedFetch.mockClear()
+
+    await readCourtDocument('7')
+    await fetchCourtDocumentPage('7', 2)
+
+    expect(authorizedFetch.mock.calls).toEqual([
+      ['processing', '/api/processing/cases/documents/7/facts'],
+      ['processing', '/api/processing/cases/documents/7/pages/2'],
+    ])
   })
 })

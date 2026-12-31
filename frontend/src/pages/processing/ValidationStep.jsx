@@ -1,14 +1,26 @@
 import { sessionVersion, assertSessionVersion } from '../../state/sessionData.js'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   fetchCourtDocumentBlob,
   listCourtDocuments,
+  readCourtDocument,
 } from '../../api/processing.js'
 import {
   getCachedDocumentUrl,
   putCachedDocument,
 } from './documentCache.js'
+import AutofillField from './AutofillField.jsx'
+import {
+  CONFIRMED,
+  EDITED,
+  caseKey,
+  chargeKey,
+  clientKey,
+  placeFindings,
+  uncheckedFills,
+} from './autofill.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
+import SourceViewer from './SourceViewer.jsx'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
 import ParseWarning from '../../shared/ParseWarning.jsx'
 
@@ -143,6 +155,20 @@ export default function ValidationStep({
   const [docLoading, setDocLoading] = useState(false)
   const [docError, setDocError] = useState(null)
   const [confirmOpen, setConfirmOpen] = useState(false)
+  // Values filled from court documents, by form field. See autofill.js.
+  const [fills, setFills] = useState({})
+  // The filled field whose source is on screen, and which one: { key, index }.
+  const [shown, setShown] = useState(null)
+  const [reading, setReading] = useState(null)
+  const [unread, setUnread] = useState([])
+  // Which documents to read, and what the case history says. From the API.
+  const [plan, setPlan] = useState(null)
+  const [askToCheck, setAskToCheck] = useState(false)
+
+  // Documents are read over several seconds while the reviewer may be typing,
+  // so a finding is placed against the form as it is when it arrives.
+  const latest = useRef(null)
+  latest.current = { client, caseFields, charges, fills }
 
   // Re-bind the form when a different stored case is opened so edits from the
   // previous case cannot leak into this one, and saved facts reload.
@@ -153,6 +179,10 @@ export default function ValidationStep({
     setChargeFacts(hydrateChargeFacts(caseRecord))
     setClientFacts(hydrateClientFacts(caseRecord))
     setConfirmOpen(false)
+    setFills({})
+    setShown(null)
+    setUnread([])
+    setAskToCheck(false)
   }, [caseRecord?.id])
 
   useEffect(() => {
@@ -165,6 +195,7 @@ export default function ValidationStep({
         if (!cancelled) {
           setDocuments(result.documents || [])
           setDocAnomalies(result.anomalies || [])
+          setPlan(result.autofill || null)
         }
       } catch (err) {
         if (!cancelled) {
@@ -179,6 +210,59 @@ export default function ValidationStep({
       cancelled = true
     }
   }, [caseRecord.case_number])
+
+  // Read the documents worth reading, one at a time: each is a request to the
+  // Clerk, and the first to state a value is the one that fills it.
+  useEffect(() => {
+    let cancelled = false
+    async function readDocuments() {
+      const worthReading = plan.doc_ids
+        .map((id) => documents.find((d) => d.doc_id === id))
+        .filter(Boolean)
+      for (const [index, doc] of worthReading.entries()) {
+        const name = documentName(doc)
+        setReading({ position: index + 1, total: worthReading.length })
+        try {
+          const facts = await readCourtDocument(doc.doc_id)
+          if (cancelled) return
+          applyFindings(
+            (facts.findings || []).map((finding) => ({
+              ...finding,
+              doc_id: doc.doc_id,
+              document_type: name,
+              page_count: facts.page_count,
+            })),
+          )
+          if (facts.unread_pages) {
+            setUnread((prev) => [
+              ...prev,
+              `${name} (${facts.unread_pages} of ${facts.page_count} pages)`,
+            ])
+          }
+        } catch (err) {
+          if (cancelled) return
+          setUnread((prev) => [...prev, `${name} (${err.message})`])
+        }
+      }
+      setReading(null)
+      // Last, so a document's own wording is preferred over the summary.
+      applyFindings(plan.history_findings)
+    }
+    if (plan) readDocuments()
+    return () => {
+      cancelled = true
+      setReading(null)
+    }
+  }, [plan])
+
+  // Opening the viewer narrows the form, which moves the field that was
+  // clicked. Keep it in sight beside its source.
+  useEffect(() => {
+    if (!shown) return
+    document
+      .querySelector(`[data-autofill="${shown.key}"]`)
+      ?.scrollIntoView?.({ block: 'nearest' })
+  }, [shown])
 
   // Measure the app nav so the document workspace sits flush beneath it.
   useLayoutEffect(() => {
@@ -195,18 +279,97 @@ export default function ValidationStep({
     return () => {
       window.removeEventListener('resize', syncNavOffset)
     }
-  }, [activeDoc])
+  }, [activeDoc, shown])
 
   useEffect(() => {
-    if (!activeDoc) return undefined
+    if (!activeDoc && !shown) return undefined
     const previous = document.body.style.overflow
     document.body.style.overflow = 'hidden'
     return () => {
       document.body.style.overflow = previous
     }
-  }, [activeDoc])
+  }, [activeDoc, shown])
+
+  function applyFindings(findings) {
+    const placed = placeFindings(findings, latest.current, latest.current.fills)
+    // Two documents can finish before the next render; without this the second
+    // would be placed against the form as it was before the first.
+    latest.current = { ...latest.current, fills: placed.fills }
+    setFills(placed.fills)
+    writeValues(placed.values)
+  }
+
+  /** Put document values into the form, keyed the way autofill.js keys them. */
+  function writeValues(values) {
+    for (const [key, value] of Object.entries(values)) {
+      const [scope, ...rest] = key.split('.')
+      if (scope === 'client') {
+        setClient((prev) => ({ ...prev, [rest[0]]: value }))
+      } else if (scope === 'case') {
+        setCaseFields((prev) => ({ ...prev, [rest[0]]: value }))
+      } else {
+        const [chargeId, field] = rest
+        setCharges((rows) =>
+          rows.map((row) =>
+            String(row.id) === chargeId ? { ...row, [field]: value } : row,
+          ),
+        )
+      }
+    }
+  }
+
+  function setFillStatus(key, patch) {
+    setFills((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], ...patch } } : prev))
+  }
+
+  function showSource(key) {
+    closeDocument()
+    setShown({ key, index: 0 })
+  }
+
+  /** Next and Back wrap around, as find-in-page does. */
+  function stepSource(by) {
+    const count = fills[shown.key].offers.length
+    setShown({ ...shown, index: (shown.index + by + count) % count })
+  }
+
+  const autofill = {
+    fills,
+    shown,
+    showSource,
+    confirm: (key) => setFillStatus(key, { status: CONFIRMED }),
+    use: (key, value) => {
+      writeValues({ [key]: value })
+      setFillStatus(key, { status: CONFIRMED, value })
+    },
+  }
+  const unchecked = uncheckedFills(fills)
+
+  function updateClient(field, value) {
+    setClient((prev) => ({ ...prev, [field]: value }))
+    setFillStatus(clientKey(field), { status: EDITED, value })
+  }
+
+  function updateCase(field, value) {
+    setCaseFields((prev) => ({ ...prev, [field]: value }))
+    setFillStatus(caseKey(field), { status: EDITED, value })
+  }
+
+  function handleConfirm() {
+    // Signing says a person checked these. An autofilled value nobody has
+    // looked at must not go in under their name.
+    if (unchecked.length > 0) {
+      setAskToCheck(true)
+      showSource(unchecked[0].key)
+      return
+    }
+    setConfirmOpen(true)
+  }
 
   function updateCharge(index, patch) {
+    for (const [field, value] of Object.entries(patch)) {
+      setFillStatus(chargeKey(charges[index].id, field), { status: EDITED, value })
+    }
     setCharges((rows) =>
       rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
     )
@@ -273,6 +436,7 @@ export default function ValidationStep({
       return
     }
     setDocError(null)
+    setShown(null)
     setActiveDoc(doc)
 
     const cached = getCachedDocumentUrl(doc.doc_id)
@@ -309,7 +473,9 @@ export default function ValidationStep({
     window.open(docUrl, '_blank', 'noopener,noreferrer')
   }
 
-  const docOpen = Boolean(activeDoc)
+  const docOpen = Boolean(activeDoc || shown)
+  const shownFill = shown && fills[shown.key]
+  const shownSource = shownFill?.offers[shown.index].source
 
   return (
     <>
@@ -359,7 +525,7 @@ export default function ValidationStep({
                   type="button"
                   className="button-primary"
                   disabled={busy}
-                  onClick={() => setConfirmOpen(true)}
+                  onClick={handleConfirm}
                 >
                   Confirm
                 </button>
@@ -372,29 +538,71 @@ export default function ValidationStep({
               </p>
             )}
 
+            <div aria-live="polite">
+              {reading && (
+                <p className="hint">
+                  Reading court documents to fill in blanks ({reading.position} of{' '}
+                  {reading.total})…
+                </p>
+              )}
+              {unchecked.length > 0 && (
+                <p className="banner banner--caution" role={askToCheck ? 'alert' : undefined}>
+                  <strong>
+                    {unchecked.length} autofilled{' '}
+                    {unchecked.length === 1 ? 'value needs' : 'values need'} checking.
+                  </strong>{' '}
+                  Click a highlighted field to see where it came from, then confirm
+                  or edit it.
+                  {askToCheck && ' You can sign once every one is checked.'}
+                </p>
+              )}
+              {!reading && unread.length > 0 && (
+                <p className="hint">
+                  Could not be read automatically: {unread.join('; ')}
+                </p>
+              )}
+              {plan?.can_read_scans === false && (
+                <p className="hint">
+                  Scanned documents can&rsquo;t be read on this computer, so only
+                  the case history is used to fill in blanks. See
+                  &ldquo;Autofill&rdquo; in the README.
+                </p>
+              )}
+              {plan?.error && (
+                <p className="hint">
+                  The Clerk&rsquo;s case history could not be loaded, so nothing was
+                  filled in automatically.
+                </p>
+              )}
+            </div>
+
             <section className="card">
               <h2 className="card-title">Client</h2>
               <div className="form-grid">
                 <LabeledInput
                   label="Client name"
                   value={client.full_name}
-                  onChange={(v) => setClient({ ...client, full_name: v })}
+                  onChange={(v) => updateClient('full_name', v)}
                 />
-                <LabeledInput
-                  label="Date of birth"
-                  value={client.date_of_birth}
-                  onChange={(v) => setClient({ ...client, date_of_birth: v })}
-                  placeholder="YYYY-MM-DD"
-                />
-                <LabeledInput
-                  label="Aliases"
-                  value={client.aliases}
-                  onChange={(v) => setClient({ ...client, aliases: v })}
-                />
+                <AutofillField fieldKey={clientKey('date_of_birth')} autofill={autofill}>
+                  <LabeledInput
+                    label="Date of birth"
+                    value={client.date_of_birth}
+                    onChange={(v) => updateClient('date_of_birth', v)}
+                    placeholder="YYYY-MM-DD"
+                  />
+                </AutofillField>
+                <AutofillField fieldKey={clientKey('aliases')} autofill={autofill}>
+                  <LabeledInput
+                    label="Aliases"
+                    value={client.aliases}
+                    onChange={(v) => updateClient('aliases', v)}
+                  />
+                </AutofillField>
                 <LabeledTextarea
                   label="Notes"
                   value={client.notes}
-                  onChange={(v) => setClient({ ...client, notes: v })}
+                  onChange={(v) => updateClient('notes', v)}
                 />
               </div>
 
@@ -420,22 +628,26 @@ export default function ValidationStep({
                 <LabeledInput
                   label="Court"
                   value={caseFields.court}
-                  onChange={(v) => setCaseFields({ ...caseFields, court: v })}
+                  onChange={(v) => updateCase('court', v)}
                 />
-                <LabeledInput
-                  label="Judge"
-                  value={caseFields.judge}
-                  onChange={(v) => setCaseFields({ ...caseFields, judge: v })}
-                />
-                <LabeledInput
-                  label="Filed date"
-                  value={caseFields.filed_date}
-                  onChange={(v) => setCaseFields({ ...caseFields, filed_date: v })}
-                />
+                <AutofillField fieldKey={caseKey('judge')} autofill={autofill}>
+                  <LabeledInput
+                    label="Judge"
+                    value={caseFields.judge}
+                    onChange={(v) => updateCase('judge', v)}
+                  />
+                </AutofillField>
+                <AutofillField fieldKey={caseKey('filed_date')} autofill={autofill}>
+                  <LabeledInput
+                    label="Filed date"
+                    value={caseFields.filed_date}
+                    onChange={(v) => updateCase('filed_date', v)}
+                  />
+                </AutofillField>
                 <LabeledInput
                   label="Case type"
                   value={caseFields.case_type}
-                  onChange={(v) => setCaseFields({ ...caseFields, case_type: v })}
+                  onChange={(v) => updateCase('case_type', v)}
                 />
                 <label className="stack-field">
                   <span className="field-label">Category</span>
@@ -443,7 +655,7 @@ export default function ValidationStep({
                     className="text-input text-input--compact"
                     value={caseFields.case_category}
                     onChange={(e) =>
-                      setCaseFields({ ...caseFields, case_category: e.target.value })
+                      updateCase('case_category', e.target.value)
                     }
                   >
                     {['criminal', 'civil', 'traffic', 'unknown'].map((opt) => (
@@ -459,7 +671,7 @@ export default function ValidationStep({
                     className="text-input text-input--compact"
                     value={caseFields.status}
                     onChange={(e) =>
-                      setCaseFields({ ...caseFields, status: e.target.value })
+                      updateCase('status', e.target.value)
                     }
                   >
                     {['closed', 'pending', 'unknown'].map((opt) => (
@@ -472,7 +684,7 @@ export default function ValidationStep({
                 <LabeledInput
                   label="Case caption"
                   value={caseFields.case_caption}
-                  onChange={(v) => setCaseFields({ ...caseFields, case_caption: v })}
+                  onChange={(v) => updateCase('case_caption', v)}
                 />
               </div>
             </section>
@@ -496,40 +708,44 @@ export default function ValidationStep({
                             updateCharge(index, { raw_offense_text: v })
                           }
                         />
-                        <label className="stack-field">
-                          <span className="field-label">Degree</span>
-                          <select
-                            className="text-input text-input--compact"
-                            value={charge.degree || ''}
-                            onChange={(e) =>
-                              updateCharge(index, {
-                                degree: e.target.value || null,
-                              })
-                            }
-                          >
-                            {DEGREE_OPTIONS.map((opt) => (
-                              <option key={opt || 'blank'} value={opt}>
-                                {opt || '—'}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
-                        <label className="stack-field">
-                          <span className="field-label">Outcome</span>
-                          <select
-                            className="text-input text-input--compact"
-                            value={charge.outcome || 'unknown'}
-                            onChange={(e) =>
-                              updateCharge(index, { outcome: e.target.value })
-                            }
-                          >
-                            {OUTCOME_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                          </select>
-                        </label>
+                        <AutofillField fieldKey={chargeKey(charge.id, 'degree')} autofill={autofill}>
+                          <label className="stack-field">
+                            <span className="field-label">Degree</span>
+                            <select
+                              className="text-input text-input--compact"
+                              value={charge.degree || ''}
+                              onChange={(e) =>
+                                updateCharge(index, {
+                                  degree: e.target.value || null,
+                                })
+                              }
+                            >
+                              {DEGREE_OPTIONS.map((opt) => (
+                                <option key={opt || 'blank'} value={opt}>
+                                  {opt || '—'}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </AutofillField>
+                        <AutofillField fieldKey={chargeKey(charge.id, 'outcome')} autofill={autofill}>
+                          <label className="stack-field">
+                            <span className="field-label">Outcome</span>
+                            <select
+                              className="text-input text-input--compact"
+                              value={charge.outcome || 'unknown'}
+                              onChange={(e) =>
+                                updateCharge(index, { outcome: e.target.value })
+                              }
+                            >
+                              {OUTCOME_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </AutofillField>
                         <LabeledInput
                           label="Disposition"
                           value={charge.disposition_raw || ''}
@@ -537,35 +753,43 @@ export default function ValidationStep({
                             updateCharge(index, { disposition_raw: v })
                           }
                         />
-                        <LabeledInput
-                          label="Disposition date"
-                          value={charge.disposition_date || ''}
-                          onChange={(v) =>
-                            updateCharge(index, { disposition_date: v })
-                          }
-                          placeholder="YYYY-MM-DD"
-                        />
-                        <LabeledInput
-                          label="Sentence"
-                          value={charge.sentence || ''}
-                          onChange={(v) => updateCharge(index, { sentence: v })}
-                        />
-                        <LabeledInput
-                          label="Final discharge date"
-                          value={charge.final_discharge_date || ''}
-                          onChange={(v) =>
-                            updateCharge(index, { final_discharge_date: v })
-                          }
-                          placeholder="YYYY-MM-DD"
-                        />
-                        <LabeledInput
-                          label="Statute code"
-                          value={charge.raw_statute_code || ''}
-                          onChange={(v) =>
-                            updateCharge(index, { raw_statute_code: v })
-                          }
-                          placeholder="e.g. 2911-01A1"
-                        />
+                        <AutofillField fieldKey={chargeKey(charge.id, 'disposition_date')} autofill={autofill}>
+                          <LabeledInput
+                            label="Disposition date"
+                            value={charge.disposition_date || ''}
+                            onChange={(v) =>
+                              updateCharge(index, { disposition_date: v })
+                            }
+                            placeholder="YYYY-MM-DD"
+                          />
+                        </AutofillField>
+                        <AutofillField fieldKey={chargeKey(charge.id, 'sentence')} autofill={autofill}>
+                          <LabeledInput
+                            label="Sentence"
+                            value={charge.sentence || ''}
+                            onChange={(v) => updateCharge(index, { sentence: v })}
+                          />
+                        </AutofillField>
+                        <AutofillField fieldKey={chargeKey(charge.id, 'final_discharge_date')} autofill={autofill}>
+                          <LabeledInput
+                            label="Final discharge date"
+                            value={charge.final_discharge_date || ''}
+                            onChange={(v) =>
+                              updateCharge(index, { final_discharge_date: v })
+                            }
+                            placeholder="YYYY-MM-DD"
+                          />
+                        </AutofillField>
+                        <AutofillField fieldKey={chargeKey(charge.id, 'raw_statute_code')} autofill={autofill}>
+                          <LabeledInput
+                            label="Statute code"
+                            value={charge.raw_statute_code || ''}
+                            onChange={(v) =>
+                              updateCharge(index, { raw_statute_code: v })
+                            }
+                            placeholder="e.g. 2911-01A1"
+                          />
+                        </AutofillField>
                         <LabeledTextarea
                           label="Notes"
                           value={charge.notes || ''}
@@ -633,7 +857,58 @@ export default function ValidationStep({
           <aside
             className={`validate-right${docOpen ? ' validate-right--viewer' : ' card'}`}
           >
-            {activeDoc ? (
+            {shownSource ? (
+              <div className="doc-viewer-panel">
+                <div className="doc-viewer-toolbar" role="toolbar" aria-label="Source actions">
+                  <button
+                    type="button"
+                    className="button-secondary doc-toolbar-btn"
+                    onClick={() => setShown(null)}
+                  >
+                    Close
+                  </button>
+                  {shownSource.doc_id && (
+                    <button
+                      type="button"
+                      className="button-secondary doc-toolbar-btn"
+                      onClick={() =>
+                        openDocument(
+                          documents.find((d) => d.doc_id === shownSource.doc_id),
+                        )
+                      }
+                    >
+                      Open full document
+                    </button>
+                  )}
+                  <p className="source-name">
+                    <strong>{shownFill.label}</strong>{' '}
+                    {shownSource.history ? 'Case history' : shownSource.document_type}
+                  </p>
+                  <span className="source-count" aria-live="polite">
+                    {shown.index + 1}/{shownFill.offers.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="button-secondary doc-toolbar-btn"
+                    aria-label="Previous source"
+                    disabled={shownFill.offers.length < 2}
+                    onClick={() => stepSource(-1)}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary doc-toolbar-btn"
+                    aria-label="Next source"
+                    disabled={shownFill.offers.length < 2}
+                    onClick={() => stepSource(1)}
+                  >
+                    Next
+                  </button>
+                </div>
+                <SourceViewer source={shownSource} />
+              </div>
+            ) : activeDoc ? (
               <div className="doc-viewer-panel">
                 <div className="doc-viewer-toolbar" role="toolbar" aria-label="Document actions">
                   <button
@@ -778,6 +1053,18 @@ function LabeledInput({
       />
     </label>
   )
+}
+
+/**
+ * A short name for a document. The Clerk's title for one can run to a
+ * paragraph, and its type is nearly always just "Entry".
+ */
+function documentName(doc) {
+  const title = doc.title || ''
+  if (/^\s*JUDGMENT\s+ENTRY/i.test(title)) return 'Judgment entry'
+  if (/TERMINATING\s+COMMUNITY\s+CONTROL/i.test(title)) return 'Termination entry'
+  if (/^\s*INDICTMENT/i.test(title)) return 'Indictment'
+  return doc.document_type || 'Court document'
 }
 
 /** '' (unanswered) | 'true' | 'false' <-> the API's nullable boolean. */

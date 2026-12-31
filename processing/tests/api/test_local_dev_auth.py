@@ -60,6 +60,7 @@ def local_app(monkeypatch, tmp_path):
 
         monkeypatch.setattr(module, "search_and_store_case", no_network)
         monkeypatch.setattr(module, "fetch_case_documents", no_network)
+        monkeypatch.setattr(module, "fetch_case_history", no_network)
         monkeypatch.setattr(module, "search_by_name", no_network)
         monkeypatch.setattr(module, "attach_named_cases", no_network)
         monkeypatch.setattr(module, "fetch_document_bytes", no_network)
@@ -409,6 +410,14 @@ def test_only_synthetic_document_downloads(local_client):
     assert b"SYNTHETIC LOCAL DEVELOPMENT" in pdf.content
     assert pdf.headers["Cache-Control"] == "no-store"
     assert local_client.get("/api/processing/cases/documents/real-court-document").status_code == 404
+    # Autofill must not reach the Clerk either: no history, nothing to read.
+    autofill = response.json()["autofill"]
+    assert (autofill["doc_ids"], autofill["history_findings"], autofill["error"]) == ([], [], None)
+    page = local_client.get(f"/api/processing/cases/documents/{document_id}/pages/1")
+    assert page.status_code == 200
+    assert page.headers["Cache-Control"] == "no-store"
+    for suffix in ("facts", "pages/1"):
+        assert local_client.get(f"/api/processing/cases/documents/real-court-document/{suffix}").status_code == 404
 
 
 def test_chs_export_has_verifiable_local_signature_and_synthetic_data(local_client):

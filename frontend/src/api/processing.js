@@ -356,3 +356,29 @@ export async function downloadCaseWorkbook({ caseId, signedBy }) {
     filename: match?.[1] || `CHS_case_${caseId}.xlsx`,
   }
 }
+
+/** What one court document says, and where on the page it says it. */
+export async function readCourtDocument(docId) {
+  const response = await authorizedFetch('processing',
+    `${API_URL}/api/processing/cases/documents/${encodeURIComponent(docId)}/facts`,
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.json()
+}
+
+/** One page of a court document as an image, to draw a highlight over. */
+export async function fetchCourtDocumentPage(docId, page) {
+  const response = await authorizedFetch('processing',
+    `${API_URL}/api/processing/cases/documents/${encodeURIComponent(docId)}/pages/${page}`,
+  )
+
+  if (!response.ok) {
+    throw new Error(await readError(response))
+  }
+
+  return response.blob()
+}
