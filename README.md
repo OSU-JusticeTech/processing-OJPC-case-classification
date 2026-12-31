@@ -152,8 +152,8 @@ py -3 -m cli
 | `/access-restricted` | Access denied | Public explanation and account switching |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
 | `/stored` | Browse stored cases; lawyer eligibility overrides via decision logic | Working |
-| `/dashboard` | Application Dashboard | Working — start, resume, and remove saved applications |
 | `/laws` | Eligibility ruleset editor | Working |
+| `/laws/flowchart` | Decision logic as a flowchart, per ruleset and remedy | Working |
 | `/dashboard` | Start, switch, resume, or remove applications in this tab | Working (needs Submission API) |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |

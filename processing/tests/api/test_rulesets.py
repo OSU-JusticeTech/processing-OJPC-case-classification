@@ -203,3 +203,26 @@ def test_a_restart_does_not_discard_a_draft(client, tmp_path, monkeypatch):
             if p["remedy"] == "seal" and p["level"] == "M"
         )
         assert period["months"] == 24
+
+
+def test_the_flowchart_is_drawn_from_the_requested_ruleset(client):
+    """A draft's edited period shows on its own chart and nowhere else."""
+    draft = _start_draft(client)
+    client.put(
+        f"/api/processing/rulesets/{draft}/waiting-period",
+        json={"remedy": "seal", "level": "M", "months": 30},
+    )
+
+    def misdemeanor_step(version):
+        response = client.get(f"/api/processing/rulesets/{version}/flowchart")
+        assert response.status_code == 200, response.text
+        return next(
+            node["text"]
+            for section in response.json()["charts"]["seal"]["sections"]
+            for node in section["nodes"]
+            if node["id"] == "waiting.seal.period_M"
+        )
+
+    assert misdemeanor_step(draft) == "Final discharge + 30 months"
+    assert misdemeanor_step(SEEDED) == "Final discharge + 12 months (1 year)"
+    assert client.get("/api/processing/rulesets/1999-01/flowchart").status_code == 400

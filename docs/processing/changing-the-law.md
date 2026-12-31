@@ -137,6 +137,23 @@ victim age.
 
 ---
 
+## The decision flowchart
+
+**View decision flowchart** on the Law Rules tab shows every question the engine asks, every
+answer, and where each one leads. It draws whichever ruleset is selected, so a draft can be
+checked as a picture before it is exported.
+
+| Change | What happens to the chart |
+|---|---|
+| A waiting period, a flag or a degree | Nothing to do. Periods and statute lists are read from the ruleset. |
+| The logic in `rules.py`: a new exclusion, a new fact, a different order | Update `processing/src/eligibility/flowchart.py` in the same pull request. |
+
+`processing/tests/eligibility/test_flowchart.py` follows the chart for thousands of generated
+charges and compares each one with the engine: same steps, same answer, same date. It fails when
+the two disagree. It cannot judge wording, so a person should read any changed text.
+
+---
+
 ## What the screen does not do
 
 - **It does not publish.** Promotion needs attorney sign-off.

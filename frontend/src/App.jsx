@@ -2,6 +2,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import { AuthProvider, useAuth } from './pages/auth/AuthContext.jsx'
 import LoginScreen, { AuthCallback, AccessRestricted } from './pages/auth/LoginScreen.jsx'
 import RequireAuth from './pages/auth/RequireAuth.jsx'
+import FlowchartScreen from './pages/laws/FlowchartScreen.jsx'
 import LawRulesScreen from './pages/laws/LawRulesScreen.jsx'
 import ProcessingScreen from './pages/processing/ProcessingScreen.jsx'
 import StoredScreen from './pages/stored/StoredScreen.jsx'
@@ -28,6 +29,7 @@ export function ApplicationRoutes() {
           <Route path="/processing" element={<ProcessingScreen />} />
           <Route path="/stored" element={<StoredScreen />} />
           <Route path="/laws" element={<LawRulesScreen />} />
+          <Route path="/laws/flowchart" element={<FlowchartScreen />} />
         </Route>
         <Route element={<RequireAuth service="submission" />}>
           <Route path="/dashboard" element={<DashboardScreen />} />

@@ -1,5 +1,6 @@
 import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   createDraft,
   discardDraft,
@@ -267,6 +268,14 @@ export default function LawRulesScreen() {
                     </option>
                   ))}
                 </select>
+                {version && (
+                  <Link
+                    className="button-secondary laws-download"
+                    to={`/laws/flowchart?version=${encodeURIComponent(version)}`}
+                  >
+                    View decision flowchart
+                  </Link>
+                )}
                 {canEdit && <button
                   type="button"
                   className="button-secondary"
