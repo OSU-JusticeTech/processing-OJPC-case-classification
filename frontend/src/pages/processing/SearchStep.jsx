@@ -60,7 +60,8 @@ export default function SearchStep({
         )}
       </section>
 
-      <section className="card">
+      {/* Name search always asks the live Clerk, which Developer Mode never does. */}
+      {!development && <section className="card">
         <h2 className="card-title">Don&rsquo;t have the case number?</h2>
         <p className="hint">
           Search by name, confirm which person is yours, and go on to
@@ -103,7 +104,7 @@ export default function SearchStep({
             {busy ? 'Searching…' : 'Search by name'}
           </button>
         </form>
-      </section>
+      </section>}
     </main>
   )
 }

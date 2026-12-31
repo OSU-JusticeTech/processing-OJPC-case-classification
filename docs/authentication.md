@@ -271,6 +271,9 @@ These steps need authorized OJPC/OSU administrators for organization-specific co
    `http://localhost:5173/auth/callback` and `http://localhost:5173/login` for local
    development. The latter is the post-logout return URI. Do not enable implicit
    access-token/ID-token grants or password grants. PKCE is handled by MSAL.
+   For the packaged install in `deploy/`, also register
+   `http://localhost:3000/auth/callback` and `http://localhost:3000/login`. Its
+   identifiers go in `deploy/.env`.
 5. Once an actual production origin has been chosen, also register exactly
    `https://<production-host>/auth/callback` and
    `https://<production-host>/login`, replacing the placeholders with that origin.

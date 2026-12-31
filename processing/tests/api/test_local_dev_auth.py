@@ -60,6 +60,8 @@ def local_app(monkeypatch, tmp_path):
 
         monkeypatch.setattr(module, "search_and_store_case", no_network)
         monkeypatch.setattr(module, "fetch_case_documents", no_network)
+        monkeypatch.setattr(module, "search_by_name", no_network)
+        monkeypatch.setattr(module, "attach_named_cases", no_network)
         monkeypatch.setattr(module, "fetch_document_bytes", no_network)
         # Guard also against indirect scraper calls inside resolve_case_for_ui.
         monkeypatch.setattr("requests.sessions.Session.request", no_network)
@@ -369,6 +371,19 @@ def test_live_search_and_documents_disabled(local_client, case_number):
     sign_in(local_client)
     assert local_client.post("/api/processing/search", json={"case_number": case_number, "force_refresh": True}).status_code == 422
     assert local_client.get("/api/processing/cases/documents", params={"case_number": case_number}).status_code == 422
+
+
+def test_live_name_search_disabled_without_ending_the_session(local_client):
+    sign_in(local_client)
+    search = local_client.post("/api/processing/search/name", json={"last_name": "Example"})
+    attach = local_client.post(
+        "/api/processing/clients/from-name",
+        json={"full_name": "Example, Morgan", "case_numbers": ["B 2400001"]},
+    )
+    for response in (search, attach):
+        assert response.status_code == 422
+        assert "live court site" in response.json()["detail"]
+    assert local_client.get("/api/processing/cases").status_code == 200
 
 
 def test_only_synthetic_document_downloads(local_client):

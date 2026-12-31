@@ -22,7 +22,7 @@ const EXPIRED = 'Your session has expired or Microsoft needs your approval. Sign
 
 export function safeReturnTo(path) {
   const allowed = ['/processing', '/stored', '/laws', '/dashboard', '/upload', '/client-info', '/applications', '/download']
-  return allowed.includes(path) ? path : '/processing'
+  return allowed.includes(path) ? path : '/dashboard'
 }
 
 export function readAuthConfig(env = import.meta.env, origin = window.location.origin) {
@@ -255,7 +255,7 @@ export function createAuthClient({
     })()
     return initialization
   }
-  async function login(returnTo = '/processing') {
+  async function login(returnTo = '/dashboard') {
     await initialize()
     if (!config || !msal || snapshot.isAuthenticating) return
     const target = safeReturnTo(returnTo)
@@ -272,7 +272,7 @@ export function createAuthClient({
       if (version === generation) setSnapshot({ isAuthenticating: false, authError: signInError(error) })
     }
   }
-  async function continueWithMicrosoft(returnTo = '/processing') {
+  async function continueWithMicrosoft(returnTo = '/dashboard') {
     await initialize()
     const { consentService: service, consentKind: kind } = snapshot
     if (snapshot.status !== 'interactionRequired' || !interactiveKinds.includes(kind) || !account || !msal || snapshot.isAuthenticating) return
@@ -295,7 +295,7 @@ export function createAuthClient({
       if (version === generation) apiInteractionError(service, error, kind, Boolean(interactionClaims))
     }
   }
-  async function loginDev(profile, returnTo = '/processing') {
+  async function loginDev(profile, returnTo = '/dashboard') {
     await initialize()
     if (snapshot.mode !== 'dev' || snapshot.status !== 'signedOut' || snapshot.isAuthenticating) return
     const version = generation
