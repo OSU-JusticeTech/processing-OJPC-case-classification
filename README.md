@@ -38,6 +38,26 @@ Leave `VITE_API_URL` unset so the browser uses relative `/api/...` paths.
 
 ## Run locally
 
+Developer Mode is for trusted local testing with fictional data. After installing
+the [sandbox prerequisites](docs/authentication.md#local-development-without-microsoft-sign-in),
+stop any previous OJPC run with Ctrl+C. From the repository root, run
+
+```bash
+cd frontend
+npm run setup:dev
+npm run dev:local
+```
+
+Open [Developer Login](http://localhost:5173/login) and click **Continue in Developer Mode**.
+One click opens Processing, Submission, and Law Rules draft editing as the synthetic developer.
+To switch to Microsoft sign-in with your configured Entra settings, stop the launcher
+with Ctrl+C and run these commands from the same `frontend/` terminal.
+
+```bash
+npm run setup:entra
+npm run dev:all
+```
+
 Requirements: **Python 3.11+**, **Node.js**, and **Java 25** (Submission API only).
 On Windows, `winget install EclipseAdoptium.Temurin.25.JDK` installs a suitable JDK;
 make sure `JAVA_HOME` points at it (`.\mvnw.cmd -v` must report Java 25).
@@ -48,8 +68,12 @@ py -3 -m pip install -r processing\requirements.txt
 cd frontend
 npm install
 
-# First time only — Submission backend env
+# First time only: sign-in / API configuration
+copy ..\processing\.env.example ..\processing\.env
 copy ..\submission\.env.example ..\submission\.env
+copy .env.example .env
+
+# Fill the three local .env files using docs/authentication.md before signing in.
 
 # All three: Processing API + Submission API + Vite UI
 npm run dev:all
@@ -65,21 +89,27 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r processing/requirements.txt
 cd frontend
 npm install
-cp ../submission/.env.example ../submission/.env   # first time only
+npm run setup:entra   # first time only: creates the three .env files
 npm run dev:all
 ```
 
+Fill in the Microsoft identifiers in the three `.env` files first; until then every
+sign-in is refused. To run without a Microsoft account, use Developer Mode
+(synthetic data only): `npm run setup:dev`, then `npm run dev:local`.
+
+Open http://localhost:5173/login and choose **Sign in with Microsoft**. Anyone in
+the configured OJPC or OSU directory can open case workflows, as can individually
+approved personal Microsoft accounts. See
+[Microsoft authentication](docs/authentication.md).
+
 `.venv/` is gitignored. To run Python directly, either activate it
 (`source .venv/bin/activate`) or call `.venv/bin/python`.
-
-Open http://localhost:5173 → **Sign In** → **Case Search**. Login is bypassed for
-the MVP: there are no accounts, and any email/password is accepted (see
-`TODO(auth)` in `frontend/src/pages/auth/LoginScreen.jsx`).
 
 Script variants (from `frontend/`):
 
 | Script | What it starts |
 |---|---|
+| `npm run dev:local` | Temporary synthetic sandbox: both loopback APIs + Developer Login UI |
 | `npm run dev:all` | Processing `:8000` + Submission `:8080` + UI |
 | `npm run dev:processing` | Processing API + UI (no upload / PDF features) |
 | `npm run dev:submission` | Submission API + UI (no case search) |
@@ -93,7 +123,7 @@ Without the Submission API running, **Upload Spreadsheet fails** (the proxy retu
 ```powershell
 # Processing API (from repo root)
 $env:PYTHONPATH = "processing/src"
-py -3 -m uvicorn api.server:app --app-dir processing/src --reload --port 8000
+py -3 -m uvicorn api.server:app --app-dir processing/src --env-file processing/.env --reload --port 8000
 
 # Submission API (Java 25)
 cd submission
@@ -117,32 +147,31 @@ py -3 -m cli
 
 | Path | Screen | Status |
 |---|---|---|
-| `/login` | Sign in | Stub — credentials not checked |
+| `/login` | Microsoft sign-in | Public; Microsoft work, school or personal account |
+| `/auth/callback` | Microsoft authentication response | Public callback; no client data |
+| `/access-restricted` | Access denied | Public explanation and account switching |
 | `/processing` | Case Search → validate → eligibility → CHS export | Working |
 | `/stored` | Browse stored cases; lawyer eligibility overrides via decision logic | Working |
 | `/dashboard` | Application Dashboard | Working — start, resume, and remove saved applications |
 | `/laws` | Eligibility ruleset editor | Working |
+| `/dashboard` | Start, switch, resume, or remove applications in this tab | Working (needs Submission API) |
 | `/upload` | Upload a CHS `.xlsx`, pick cases to file | Working (needs Submission API) |
 | `/client-info` | Client details for the court forms | Working (UI only, nothing saved server-side) |
 | `/applications` | Review & Edit: separate by court, one tab per application (labelled by case number) | Working (UI only) |
 | `/download` | Sign & Download: staff sign-off (with disclaimer popup), then a PDF per case or all as one ZIP | Working (needs Submission API) |
 
-Submission wizard state (upload → client info → applications → download) and
-multiple client workflows live in this tab's `sessionStorage`. The dashboard
-lists saved workflows so staff can start, resume, or remove an application;
-refreshes resume the active workflow. A new application stays a draft until the
-user clicks Next or saves it from the leave prompt. Closing the tab clears all
-workflows; sign-out does not clear them yet (see the TODO in
-[`frontend/README.md`](frontend/README.md)).
-Each download posts the reviewed data to `POST /api/forms`, which returns the
-filled Common Pleas or Municipal PDF; nothing is stored server-side.
+The Application Dashboard keeps multiple Submission applications in memory during
+the signed-in session. Switch between them to resume editing. Refreshing or closing
+the tab, signing out, losing access, or switching accounts clears all drafts.
+Each download posts the reviewed data to `POST /api/forms`, which returns
+the filled Common Pleas or Municipal PDF; nothing is stored server-side.
 `GET /api/pdf-demo/common-pleas` and
 `GET /api/pdf-demo/municipal` still fill both forms with synthetic data under the
 `dev` profile (see [`submission/README.md`](submission/README.md)).
 
 ## User guide
 
-1. Sign in. Authentication is currently bypassed; do not treat the sign-in screen as access control.
+1. Sign in with Microsoft and accept the disclaimer.
 2. In **Case Search**, search for a Hamilton County case, review the retrieved record, complete validation, and inspect the eligibility result and its reasoning.
 3. Export the reviewed case as a CHS workbook.
 4. Open **Application** in the navigation, choose **New application**, and upload the CHS workbook.
@@ -177,6 +206,13 @@ There is no production deployment or hosting provider selected. Hosting options 
 - **Upload returns 502:** start the Submission API with `npm run dev:all`.
 - **Java startup/version error:** verify Java 25 with `.\mvnw.cmd -v`.
 - **Old or unexpected applications after an update:** close the app tab completely and open a new one. Alternatively, delete `ojpc.submission.sessions` under DevTools → Application → Session Storage for the app's origin. See the [frontend troubleshooting notes](frontend/README.md#troubleshooting).
+
+All functional routes and both APIs require authorization. Processing and Submission
+use separate API access tokens; signing into Microsoft alone does not grant access.
+Sign out clears this browser's application data and Microsoft token cache and starts
+Microsoft logout. SQLite case records are shared application records and are retained.
+Previously issued access tokens are not instantly revoked by logout. See the
+[authentication guide](docs/authentication.md) for policy, deployment, and verification.
 
 ---
 

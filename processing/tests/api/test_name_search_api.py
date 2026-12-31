@@ -13,6 +13,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 FIXTURES = (
     Path(__file__).resolve().parents[1] / "scraper" / "fixtures" / "clerk"
 )

@@ -4,6 +4,29 @@ Component-level tests: parsing, data transformation, and individual rule checks.
 alongside the code they cover, not afterward.
 
 `golden/` is separate and holds the eligibility regression suite. See its own README.
+`api/test_auth.py` exercises the real authentication middleware using generated
+RSA-signed tokens, synthetic OJPC/OSU identities, and a local Microsoft JWKS
+response fixture. It covers multiple users in both configured organizations,
+untrusted tenants and missing permissions,
+signature/issuer/audience/lifetime/scope checks, closed configuration, and direct
+unauthenticated requests to every registered sensitive route. It needs no Entra
+credentials or network access. Existing API workflow tests explicitly request
+the `authorized_processing_api` fixture to isolate their business behavior;
+that substitution exists only in tests. There is no production auth bypass.
+
+`api/test_local_dev_auth.py` exercises the temporary sandbox's actual loopback listener,
+Host/Origin/capability restrictions, sessions and role checks. It proves an existing
+database stays untouched and live court network functions are never called.
+The local runner/proxy checks run with `npm run test:local-dev` from `frontend/`.
+
+Run all Python checks from the repository root with Python 3.11 or later:
+
+```bash
+PYTHONPATH=processing/src python3 -m pytest processing/tests -q
+```
+
+See [authentication setup](../../docs/authentication.md) for configuration and the
+separate live OJPC/OSU account checks needed before deployment.
 
 ## Three layers of verification
 

@@ -16,6 +16,8 @@ from fastapi.testclient import TestClient
 
 from db.connection import connect, initialize_database, read_snapshot
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 PEOPLE = 12
 CHARGES_EACH = 3
 WORKERS = 8

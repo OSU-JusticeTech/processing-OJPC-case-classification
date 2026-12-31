@@ -23,6 +23,16 @@ services:
       # the answers is the point of the trial, and the payload always reports
       # which ruleset produced them and that validation is still pending.
       OJPC_REQUIRE_PUBLISHED_RULESET: "0"
+      # Who may sign in. The values come from deploy/.env (see .env.example).
+      # Left empty, the app starts but refuses everyone.
+      AUTH_MODE: entra
+      APP_ENV: production
+      AUTH_OJPC_TENANT_ID: ${AUTH_OJPC_TENANT_ID:-}
+      AUTH_OSU_TENANT_ID: ${AUTH_OSU_TENANT_ID:-}
+      AUTH_SPA_CLIENT_ID: ${AUTH_SPA_CLIENT_ID:-}
+      AUTH_APPROVED_PERSONAL_USERS: ${AUTH_APPROVED_PERSONAL_USERS:-}
+      AUTH_CORS_ORIGINS: http://localhost:3000
+      PROCESSING_API_AUDIENCE: ${PROCESSING_API_AUDIENCE:-}
     volumes:
       # Cases she searches persist here, so repeat lookups come from the
       # database instead of hitting the Clerk site again. Removing this volume
@@ -40,6 +50,16 @@ services:
       dockerfile: deploy/submission.Dockerfile
     environment:
       MAX_UPLOAD_SIZE: 10MB
+      # Who may sign in. The values come from deploy/.env (see .env.example).
+      # Left empty, the app starts but refuses everyone.
+      AUTH_MODE: entra
+      APP_ENV: production
+      AUTH_OJPC_TENANT_ID: ${AUTH_OJPC_TENANT_ID:-}
+      AUTH_OSU_TENANT_ID: ${AUTH_OSU_TENANT_ID:-}
+      AUTH_SPA_CLIENT_ID: ${AUTH_SPA_CLIENT_ID:-}
+      AUTH_APPROVED_PERSONAL_USERS: ${AUTH_APPROVED_PERSONAL_USERS:-}
+      AUTH_CORS_ORIGINS: http://localhost:3000
+      SUBMISSION_API_AUDIENCE: ${SUBMISSION_API_AUDIENCE:-}
     restart: unless-stopped
     # Stores nothing: uploads and PDFs are processed in memory, so this
     # service needs no volume.
@@ -51,6 +71,14 @@ services:
     build:
       context: ..
       dockerfile: deploy/web.Dockerfile
+      # Baked into the bundle, so changing deploy/.env needs a rebuild. The
+      # launchers always pass --build.
+      args:
+        VITE_ENTRA_CLIENT_ID: ${AUTH_SPA_CLIENT_ID:-}
+        VITE_PROCESSING_API_SCOPE: api://${PROCESSING_API_AUDIENCE:-}/access_as_user
+        VITE_SUBMISSION_API_SCOPE: api://${SUBMISSION_API_AUDIENCE:-}/access_as_user
+        VITE_AUTH_REDIRECT_URI: http://localhost:3000/auth/callback
+        VITE_AUTH_LOGOUT_URI: http://localhost:3000/login
     ports:
       # 127.0.0.1 explicitly: bound to this machine only, never the office
       # network. Dropping the prefix would expose the tool to the whole LAN.

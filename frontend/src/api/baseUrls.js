@@ -18,7 +18,11 @@ function clean(value) {
   return (value ?? '').trim().replace(/\/+$/, '')
 }
 
-export const SUBMISSION_API_URL = clean(import.meta.env.VITE_API_URL)
+export function apiBaseUrls(env) {
+  const submission = clean(env.VITE_API_URL)
+  return { submission, processing: clean(env.VITE_PROCESSING_API_URL) || submission }
+}
 
-export const PROCESSING_API_URL =
-  clean(import.meta.env.VITE_PROCESSING_API_URL) || SUBMISSION_API_URL
+const urls = apiBaseUrls(import.meta.env)
+export const SUBMISSION_API_URL = urls.submission
+export const PROCESSING_API_URL = urls.processing
