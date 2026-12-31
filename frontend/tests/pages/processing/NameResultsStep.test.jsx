@@ -154,3 +154,76 @@ describe('confirming the person', () => {
     expect(within(screen.getByRole('main')).queryByText('B 1000001')).toBeNull()
   })
 })
+
+describe('confirming several listings as one person', () => {
+  const all = () => box(/^select all/i)
+  const include = (label) => userEvent.click(box(`Include ${label}`))
+
+  it('starts with nothing ticked, and select all ticks only dated listings', async () => {
+    renderStep()
+    for (const each of screen.getAllByRole('checkbox')) expect(each).not.toBeChecked()
+    expect(screen.queryByRole('button', { name: /^continue/i })).toBeNull()
+
+    await userEvent.click(all())
+
+    expect(box('Include SYNTH ALEX, born 09/09/1991')).toBeChecked()
+    expect(box('Include SYNTH ALEX, no date of birth printed')).not.toBeChecked()
+    expect(screen.getByRole('button', { name: 'Continue with 4 listings' })).toBeEnabled()
+
+    await userEvent.click(all())
+    expect(screen.queryByRole('button', { name: /^continue/i })).toBeNull()
+  })
+
+  it('selects only the listings the filter shows', async () => {
+    renderStep({
+      groups: Array.from({ length: 12 }, (_, i) =>
+        listing('SYNTH ALEX', `01/0${(i % 2) + 1}/${1970 + i}`, [[`B ${i}`, CRIMINAL, 2010]]),
+      ),
+    })
+    await userEvent.type(screen.getByLabelText(/filter by name/i), '01/02')
+    await userEvent.click(all())
+    expect(screen.getByRole('button', { name: 'Continue with 6 listings' })).toBeEnabled()
+  })
+
+  it('asks which date of birth is right before sending them together', async () => {
+    const onChoose = renderStep()
+    await include('SYNTH ALEX, born 01/02/1980')
+    await include('SYNTH ALEX, born 09/09/1991')
+    await select('Continue with 2 listings')
+
+    expect(
+      screen.getByText(/different dates of birth: 01\/02\/1980, 09\/09\/1991/i),
+    ).toBeInTheDocument()
+    const confirm = screen.getByRole('button', { name: 'Confirm and validate 3 cases' })
+    expect(confirm).toBeDisabled()
+    for (const each of screen.getAllByRole('radio')) expect(each).not.toBeChecked()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'SYNTH ALEX, born 09/09/1991' }))
+    await userEvent.click(confirm)
+
+    expect(onChoose).toHaveBeenCalledWith({
+      name: 'SYNTH ALEX',
+      date_of_birth: '09/09/1991',
+      case_numbers: ['B 1000001', 'B 2200111', 'A 1500001'],
+    })
+  })
+
+  it('needs no choice when the dates agree, and leaves undated cases unticked', async () => {
+    const onChoose = renderStep()
+    await include('SYNTH ALEX, born 01/02/1980')
+    await include('SYNTH ALEX L, born 01/02/1980')
+    await include('SYNTH ALEX, no date of birth printed')
+    await select('Continue with 3 listings')
+
+    expect(screen.queryByText(/different dates of birth/i)).not.toBeInTheDocument()
+    expect(box(/B 1200007/)).not.toBeChecked()
+    await userEvent.click(screen.getByRole('radio', { name: /SYNTH ALEX L/ }))
+    await select('Confirm and validate 3 cases')
+
+    expect(onChoose.mock.calls[0][0]).toEqual({
+      name: 'SYNTH ALEX L',
+      date_of_birth: '01/02/1980',
+      case_numbers: ['B 1000001', '/17/CRA/1937', 'A 1500001'],
+    })
+  })
+})
