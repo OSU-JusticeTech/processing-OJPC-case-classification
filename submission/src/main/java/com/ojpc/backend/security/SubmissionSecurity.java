@@ -99,7 +99,8 @@ public class SubmissionSecurity {
                             }
                             var jwt = token.getToken();
                             return new AuthorizationDecision(settings.authorized(
-                                    jwt.getClaimAsString("tid"), jwt.getClaimAsString("oid")));
+                                    jwt.getClaimAsString("tid"), jwt.getClaimAsString("oid"),
+                                    jwt.getClaims().get("roles")));
                         }))
                 .oauth2ResourceServer(c -> c
                         .jwt(jwt -> jwt.decoder(decoder))

@@ -26,26 +26,31 @@ public final class LocalDevSessions implements OpaqueTokenIntrospector {
 
     public record Login(String access_token, long expires_at, Map<String, Object> user) {}
     private record Session(long expiresAt, Map<String, Object> user) {}
+    private record Profile(String id, String name, String role, String tid, String oid) {}
+
+    private static final String OJPC = "11111111-1111-4111-8111-111111111111";
+    private static final String OSU = "22222222-2222-4222-8222-222222222222";
+    /** One profile per role, matching processing/src/api/dev_auth.py. */
+    private static final List<Profile> PROFILES = List.of(
+            new Profile("osu-developer", "Synthetic OSU Developer", "admin", OSU, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+            new Profile("ojpc-staff", "Synthetic OJPC Staff", "staff", OJPC, "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+            new Profile("ojpc-attorney", "Synthetic OJPC Attorney", "attorney", OJPC, "cccccccc-cccc-4ccc-8ccc-cccccccccccc"),
+            new Profile("ojpc-rule-editor", "Synthetic OJPC Rule Editor", "rule_editor", OJPC, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"));
 
     public static List<Map<String, String>> profiles() {
-        return List.of(Map.of("id", "osu-developer", "name", "Synthetic OSU Developer"),
-                Map.of("id", "ojpc-staff", "name", "Synthetic OJPC Staff"));
+        return PROFILES.stream().map(profile -> Map.of("id", profile.id(), "name", profile.name())).toList();
     }
 
     public Login login(String profile) {
         if (!settings.enabled()) throw new IllegalStateException("Local dev mode is disabled.");
-        boolean osu = "osu-developer".equals(profile);
-        if (!osu && !"ojpc-staff".equals(profile)) throw new IllegalArgumentException("Choose a listed synthetic profile.");
+        Profile chosen = PROFILES.stream().filter(candidate -> candidate.id().equals(profile)).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Choose a listed synthetic profile."));
         long now = clock.instant().getEpochSecond();
         sessions.entrySet().removeIf(entry -> entry.getValue().expiresAt() <= now);
         Map<String, Object> user = Map.of(
-                "tid", osu ? "22222222-2222-4222-8222-222222222222" : "11111111-1111-4111-8111-111111111111",
-                "oid", osu ? "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" : "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
-                "name", osu ? "Synthetic OSU Developer" : "Synthetic OJPC Staff",
-                "email", profile + "@example.invalid", "roles", List.of(profile),
-                "permissions", osu
-                        ? List.of("processing:read", "processing:write", "rules:read", "rules:write", "submission:upload", "submission:pdf")
-                        : List.of("processing:read", "processing:write", "rules:read", "submission:upload", "submission:pdf"));
+                "tid", chosen.tid(), "oid", chosen.oid(), "name", chosen.name(),
+                "email", chosen.id() + "@example.invalid", "roles", List.of(chosen.role()),
+                "permissions", List.of("submission:upload", "submission:pdf"));
         byte[] bytes = new byte[32];
         random.nextBytes(bytes);
         String token = Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);

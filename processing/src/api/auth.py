@@ -27,6 +27,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
+from api.roles import known_roles, permissions_for
+
 PERSONAL_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad"
 MICROSOFT_JWKS_URL = "https://login.microsoftonline.com/common/discovery/v2.0/keys"
 
@@ -46,6 +48,11 @@ def authentication_mode() -> str:
     if mode not in ("entra", "dev"):
         raise AuthConfigurationError("AUTH_MODE must be entra or dev; authentication cannot be disabled.")
     return mode
+
+
+def _display_claim(claims: dict[str, Any], name: str) -> str:
+    value = claims.get(name)
+    return value.strip()[:200] if isinstance(value, str) else ""
 
 
 def _uuid(value: Any) -> str:
@@ -180,7 +187,7 @@ class EntraTokenValidator:
         self.settings = settings
         self.key_client = MicrosoftJwkClient()
 
-    def authenticate(self, token: str) -> dict[str, str]:
+    def authenticate(self, token: str) -> dict[str, Any]:
         try:
             header = jwt.get_unverified_header(token)
             if header.get("alg") != "RS256" or not isinstance(header.get("kid"), str) or not header["kid"]:
@@ -228,14 +235,33 @@ class EntraTokenValidator:
             or self.settings.required_scope not in scopes.split()
         ):
             raise AccessDenied(403, "Access restricted. The access token lacks the required delegated application permission.")
-        return {"tid": tenant, "oid": user}
+        # Name and email are for display and the audit trail. Only the verified
+        # IDs and roles ever decide access.
+        return {
+            "tid": tenant,
+            "oid": user,
+            "name": _display_claim(claims, "name"),
+            "email": _display_claim(claims, "preferred_username"),
+            "roles": known_roles(claims.get("roles")),
+        }
 
-    def authorize(self, identity: dict[str, str]) -> None:
-        if (
-            identity["tid"] not in self.settings.tenant_ids
-            and (identity["tid"], identity["oid"]) not in self.settings.approved_personal_users
-        ):
+    def authorize(self, identity: dict[str, Any]) -> dict[str, Any]:
+        """The caller with their roles and permissions, or AccessDenied.
+
+        Any configured directory may assign any role: the role in the verified
+        token decides, not the email domain.
+        """
+        if identity["tid"] in self.settings.tenant_ids:
+            roles = identity["roles"]
+        elif (identity["tid"], identity["oid"]) in self.settings.approved_personal_users:
+            # Microsoft's personal-account directory has no administrator to
+            # assign roles, so an approved personal account is staff and no more.
+            roles = ["staff"]
+        else:
             raise AccessDenied(403, "Access restricted. This Microsoft account has not been approved for client-data access.")
+        if not roles:
+            raise AccessDenied(403, "Access restricted. This Microsoft account has no role in this application. Ask your Microsoft administrator to assign one.")
+        return {**identity, "roles": roles, "permissions": permissions_for(roles)}
 
 
 @lru_cache(maxsize=1)
@@ -243,16 +269,14 @@ def get_validator() -> EntraTokenValidator:
     return EntraTokenValidator(AuthSettings.from_environment())
 
 
-def authenticate_bearer(authorization: str | None, *, require_authorization: bool = True) -> dict[str, str]:
+def authenticate_bearer(authorization: str | None, *, require_authorization: bool = True) -> dict[str, Any]:
     parts = authorization.split() if authorization else []
     if len(parts) != 2 or parts[0].lower() != "bearer":
         raise AccessDenied(401, "Sign in with Microsoft to access this API.")
     try:
         validator = get_validator()
         identity = validator.authenticate(parts[1])
-        if require_authorization:
-            validator.authorize(identity)
-        return identity
+        return validator.authorize(identity) if require_authorization else identity
     except AuthConfigurationError as exc:
         raise AccessDenied(401, "Microsoft authentication is not configured. Contact your administrator.") from exc
 
@@ -276,12 +300,6 @@ class EntraAuthenticationMiddleware(BaseHTTPMiddleware):
                 )
                 if not public:
                     request.state.principal = sessions.authenticate(request.headers.get("authorization"))
-                    if (
-                        request.url.path.startswith("/api/processing/rulesets")
-                        and request.method not in ("GET", "HEAD")
-                        and "rules:write" not in request.state.principal["permissions"]
-                    ):
-                        raise AccessDenied(403, "Access restricted. Only the synthetic OSU developer may edit local rules.")
             else:
                 if request.method == "GET" and request.url.path == "/api/processing/auth/identity":
                     request.state.principal = await run_in_threadpool(

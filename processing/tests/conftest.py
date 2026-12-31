@@ -32,11 +32,17 @@ def authorized_processing_api(monkeypatch):
     synthetic signed tokens. Production has no switch that bypasses sign-in.
     """
     from api import auth as api_auth
+    from api.roles import permissions_for
 
     principal = {
         "tid": "11111111-1111-4111-8111-111111111111",
         "oid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "name": "Synthetic Admin",
+        "email": "admin@example.invalid",
+        "roles": ["admin"],
+        "permissions": permissions_for(["admin"]),
     }
+    # Read on each request, so a test can change who is signed in.
     monkeypatch.setattr(api_auth, "authenticate_bearer", lambda _header: principal)
     return principal
 # --- the live canary ----------------------------------------------------

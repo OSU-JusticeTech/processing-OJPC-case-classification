@@ -9,7 +9,7 @@ import LoginScreen from '../src/pages/auth/LoginScreen.jsx'
 import { createSessionObjectUrl, sessionVersion } from '../src/state/sessionData.js'
 import { getCachedDocumentUrl, putCachedDocument } from '../src/pages/processing/documentCache.js'
 import { authEnv } from './authFixtures.js'
-import { devFixture, DEV_PROFILES, discovery, json } from './devAuthFixtures.js'
+import { devFixture, DEV_PROFILES, ROLE_PERMISSIONS, discovery, json } from './devAuthFixtures.js'
 
 function deferred() { let resolve; const promise = new Promise((done) => { resolve = done }); return { promise, resolve } }
 const fixtures = []
@@ -31,7 +31,7 @@ async function acceptDisclaimer() {
 
 function expectNoDeveloperLogin() {
   expect(screen.queryByRole('button', { name: 'Continue in Developer Mode' })).not.toBeInTheDocument()
-  expect(screen.queryByLabelText('Test profile')).not.toBeInTheDocument()
+  expect(screen.queryByLabelText('Role to test')).not.toBeInTheDocument()
   expect(screen.queryByText('Test profile', { selector: 'summary' })).not.toBeInTheDocument()
 }
 
@@ -45,15 +45,16 @@ function expectProfileRequests(network, profile) {
 }
 
 describe('local developer discovery', () => {
-  it('shows one developer button without profile choices after both APIs agree', async () => {
+  it('shows one developer button and the roles to test after both APIs agree', async () => {
     const { client, createMsal } = fixture()
     render(<AuthProvider client={client}><MemoryRouter initialEntries={['/upload']}><ApplicationRoutes /></MemoryRouter></AuthProvider>)
     expect(await screen.findByRole('heading', { name: 'Developer Login' })).toBeInTheDocument()
     expect(screen.getByText('Local development — synthetic data only')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Continue in Developer Mode' })).toBeEnabled()
     expect(screen.getAllByRole('button')).toHaveLength(1)
-    expect(screen.queryByLabelText('Test profile')).not.toBeInTheDocument()
-    expect(document.querySelector('select, details, input[type="radio"]')).toBeNull()
+    const roles = screen.getByRole('combobox', { name: 'Role to test' })
+    expect(roles).toHaveDisplayValue('Admin')
+    expect([...roles.options].map((option) => option.text)).toEqual(['Admin', 'Staff', 'Attorney', 'Rule editor'])
     expect(screen.queryByText(/Microsoft sign-in is not configured/)).not.toBeInTheDocument()
     expect(createMsal).not.toHaveBeenCalled()
   })
@@ -171,6 +172,17 @@ describe('separate synthetic sessions', () => {
     expect(network.mock.calls.filter(([input]) => input.endsWith('/auth/me')).length).toBeGreaterThanOrEqual(3)
   })
 
+  it.each(DEV_PROFILES)('signs in as $role with only that role\'s permissions', async ({ id, role }) => {
+    const { client, network } = fixture()
+    renderLogin(client, '/processing')
+    await userEvent.selectOptions(await screen.findByRole('combobox', { name: 'Role to test' }), id)
+    await userEvent.click(screen.getByRole('button', { name: 'Continue in Developer Mode' }))
+    await acceptDisclaimer()
+    await screen.findByText('Synthetic Processing content')
+    expectProfileRequests(network, id)
+    expect(client.getSnapshot().user).toMatchObject({ roles: [role], permissions: ROLE_PERMISSIONS[role] })
+  })
+
   it('disables the button during login and submits once despite repeated clicks', async () => {
     const hold = deferred()
     const { client, network } = fixture({ override: async (input) => {
@@ -231,7 +243,7 @@ describe('separate synthetic sessions', () => {
       if (input !== '/api/auth/dev/login') return undefined
       const profile = DEV_PROFILES[0]
       return json({ access_token: 'opaque-invalid-submission', expires_at: Math.floor(Date.now() / 1000) + (failure === 'expired' ? -1 : 900),
-        user: { ...profile, oid: failure === 'wrong-identity' ? DEV_PROFILES[1].oid : profile.oid, email: 'osu-developer@example.invalid', roles: [profile.id], permissions: [] } })
+        user: { ...profile, oid: failure === 'wrong-identity' ? DEV_PROFILES[1].oid : profile.oid, email: 'osu-developer@example.invalid', roles: [profile.role], permissions: [] } })
     } })
     await client.loginDev('osu-developer')
     expect(client.getSnapshot().status).toBe('signedOut')
@@ -343,6 +355,16 @@ describe('local developer logout and expiry', () => {
     await expect(client.request('processing', '/api/processing/cases')).rejects.toThrow(status === 401 ? 'local developer session has expired' : 'synthetic profile does not have permission')
     expect(client.getSnapshot().user).toBeNull()
     await waitFor(() => expect(sessions.size).toBe(0))
+  })
+
+  it('keeps the session when one action needs another role', async () => {
+    const refusal = { ...json({ detail: 'Only an attorney or an admin can override a result.' }, 403), headers: new Headers({ 'X-OJPC-Denied': 'permission' }) }
+    const { client } = fixture({ override: (input) => input.endsWith('/overrides') ? refusal : undefined })
+    await client.loginDev('ojpc-staff')
+    const response = await client.request('processing', '/api/processing/eligibility/overrides', { method: 'POST' })
+    expect(response.status).toBe(403)
+    expect((await response.json()).detail).toContain('Only an attorney')
+    expect(client.getSnapshot()).toMatchObject({ status: 'signedIn', authError: null })
   })
 
   it('keeps the synthetic banner after signing out of a workflow', async () => {

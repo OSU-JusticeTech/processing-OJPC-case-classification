@@ -240,6 +240,10 @@ CREATE INDEX idx_facts_lookup ON facts(client_id, charge_id, fact_name, recorded
 -- did the tool say" half of the audit trail; `reason` is the "why the attorney
 -- disagreed" half, and a determination that cannot show both is not reviewable.
 --
+-- overridden_by_account is the verified Microsoft identity, tenant:object ID.
+-- overridden_by is the name that account carried, for a reader. NULL on rows
+-- written before sign-in existed, when the name was whatever the caller sent.
+--
 -- Column comments are kept out here on purpose. SQLite's ALTER TABLE DROP
 -- COLUMN rewrites the stored DDL, and a comment sitting between the last two
 -- columns becomes a dangling trailer once the final column goes, which older
@@ -270,8 +274,54 @@ CREATE TABLE eligibility_overrides (
                                 'needs_review'
                             )),
     input_sha256_at_override TEXT,
-    engine_reasons_json     TEXT
+    engine_reasons_json     TEXT,
+    overridden_by_account   TEXT
 ) STRICT;
 
 CREATE INDEX idx_eligibility_overrides_lookup
     ON eligibility_overrides(charge_id, remedy, scenario, recorded_at);
+
+------------------------------------------------------------
+-- 6. RULE CHANGE REQUESTS (append-only, apart from live_at)
+--
+-- Somebody says one rule looks wrong. Until it is reviewed, every result that
+-- goes through that rule is held. See eligibility/rule_requests.py.
+--
+-- rule_snapshot is what the rule said when the request was made. An accepted
+-- request ends when the live ruleset says something else, and live_at records
+-- when that was noticed. live_after_evaluation_id is the last assessment made
+-- before then, so an older one is not exported as though it used the new rule.
+--
+-- Reviews are rows of their own because a decision can be reversed, and the
+-- record has to show both. The latest one counts.
+------------------------------------------------------------
+
+CREATE TABLE rule_change_requests (
+    id                      INTEGER PRIMARY KEY,
+    ruleset_id              INTEGER NOT NULL REFERENCES rulesets(id),
+    target_kind             TEXT NOT NULL
+                            CHECK (target_kind IN ('offense', 'waiting_period')),
+    offense_id              INTEGER REFERENCES offenses(id),
+    remedy                  TEXT CHECK (remedy IN ('seal', 'expunge')),
+    level                   TEXT,
+    rule_snapshot           TEXT NOT NULL,
+    description             TEXT NOT NULL,
+    requested_by            TEXT NOT NULL,
+    requested_by_account    TEXT NOT NULL,
+    requested_at            TEXT NOT NULL DEFAULT (datetime('now')),
+    live_at                 TEXT,
+    live_after_evaluation_id INTEGER,
+    CHECK ((target_kind = 'offense' AND offense_id IS NOT NULL)
+        OR (target_kind = 'waiting_period'
+            AND remedy IS NOT NULL AND level IS NOT NULL))
+) STRICT;
+
+CREATE TABLE rule_change_reviews (
+    id                      INTEGER PRIMARY KEY,
+    request_id              INTEGER NOT NULL REFERENCES rule_change_requests(id),
+    decision                TEXT NOT NULL CHECK (decision IN ('accept', 'reject')),
+    note                    TEXT NOT NULL,
+    reviewed_by             TEXT NOT NULL,
+    reviewed_by_account     TEXT NOT NULL,
+    reviewed_at             TEXT NOT NULL DEFAULT (datetime('now'))
+) STRICT;

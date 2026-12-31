@@ -26,10 +26,11 @@ Current pieces:
   committed ruleset JSON. See `docs/processing/changing-the-law.md`.
 - Reviewer overrides (Stored → View decision logic): `POST /api/processing/eligibility/overrides`
   and `.../overrides/clear`. Stale when case inputs or the automatic outcome change after the
-  override was saved. Both routes require `overridden_by` and reject a blank one, so an
-  override always names someone; the UI sends the signed-in user. Callers must be signed in, but
-  **the name itself is asserted by the caller, not verified**, and the routes are not restricted
-  to lawyers — the same as `signed_by` on a validation. OJPC has not defined a lawyer role.
+  override was saved. Only an attorney or an admin may call them, and the API records the
+  signed-in account. `signed_by` on a validation is still a name the browser sends.
+- `rule_requests.py` — rule change requests and their reviews. While one is open, `service.py`
+  shows the results that used the rule as `on_hold`. The recorded evaluation keeps the engine's
+  answer.
 - `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec.
   `eligibility/rules.py` mirrors it 1:1 on predicate names and `service.py` records its path
   on every result. What is and is not checked:
@@ -55,9 +56,11 @@ Current pieces:
   (including smart Search: load stored case or Clerk → store).
 - `api/server.py` — FastAPI app exposing `/api/processing/*` for the React UI
   (search, documents, validation save, eligibility, CHS export, rulesets for Law Rules).
-- `api/auth.py` — verifies Microsoft access tokens and decides who may use the API: anyone in
-  the configured OJPC or OSU directory, plus personal accounts approved by ID. See
+- `api/auth.py` — verifies Microsoft access tokens and decides who may use the API: accounts
+  with a role in the configured OJPC or OSU directory, plus personal accounts approved by ID. See
   [authentication setup](../../docs/authentication.md).
+- `api/roles.py` — the four roles and what each may do. Every route that changes something
+  declares the permission it needs with `requires(...)`.
 - `api/dev_auth.py` / `api/dev_data.py` — Developer Mode only: short-lived local sessions, an
   temporary synthetic database, and signed CHS exports. Runs only under the loopback launcher
   and never touches the real database or the Clerk site.

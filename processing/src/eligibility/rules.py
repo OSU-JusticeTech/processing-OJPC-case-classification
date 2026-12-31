@@ -239,6 +239,9 @@ class RemedyResult:
     waiting_period_citation: Optional[str] = None
     conditions: list[Condition] = field(default_factory=list)
     explanation: str = ""
+    # (remedy, level) of every waiting period this result read. Not part of the
+    # answer: it is how a questioned rule finds the results that depend on it.
+    periods_used: frozenset[tuple[str, str]] = frozenset()
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -298,9 +301,19 @@ class WaitingPeriod:
     citation: Optional[str] = None
 
 
+class _PeriodLog(list):
+    """Waiting periods that remember which of them were read."""
+
+    def __init__(self, periods: Iterable[WaitingPeriod]):
+        super().__init__(periods)
+        self.used: set[tuple[str, str]] = set()
+
+
 def _period(
     periods: Iterable[WaitingPeriod], remedy: str, level: str
 ) -> Optional[WaitingPeriod]:
+    if isinstance(periods, _PeriodLog):
+        periods.used.add((remedy, level))
     for period in periods:
         if period.remedy == remedy and period.level == level:
             return period
@@ -1097,6 +1110,15 @@ def _evaluate_remedy(
     )
 
 
+def _evaluate_logged(
+    inputs: EligibilityInputs, periods: list[WaitingPeriod], remedy: str
+) -> RemedyResult:
+    log = _PeriodLog(periods)
+    result = _evaluate_remedy(inputs, log, remedy)
+    result.periods_used = frozenset(log.used)
+    return result
+
+
 def evaluate(
     inputs: EligibilityInputs,
     periods: Iterable[WaitingPeriod],
@@ -1191,7 +1213,7 @@ def evaluate(
 
     return Determination(
         charge_id=inputs.charge_id,
-        seal=_evaluate_remedy(inputs, periods, "seal"),
-        expunge=_evaluate_remedy(inputs, periods, "expunge"),
+        seal=_evaluate_logged(inputs, periods, "seal"),
+        expunge=_evaluate_logged(inputs, periods, "expunge"),
         scenario=scenario,
     )

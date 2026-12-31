@@ -266,6 +266,20 @@ describe('SummaryStep eligibility results', () => {
     expect(screen.getByRole('button', { name: /download/i })).toBeDisabled()
   })
 
+  it('blocks the export while a rule the case uses is under review', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={{ ...eligibility, holds: [{ request_id: 7, status: 'open', rule: 'R.C. 2913.02, Theft' }] }}
+        onHome={() => {}}
+      />,
+    )
+    expect(screen.getByText(/CHS export is on hold/i).closest('div')).toHaveTextContent('R.C. 2913.02, Theft')
+    expect(screen.queryByText(/the attorney overruled/i)).toBeNull()
+    expect(screen.getByRole('button', { name: /download/i })).toBeDisabled()
+  })
+
   it('allows the export when no override is recorded', () => {
     render(
       <SummaryStep

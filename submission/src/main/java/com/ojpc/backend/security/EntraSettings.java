@@ -55,8 +55,17 @@ public record EntraSettings(
         }
     }
 
-    public boolean authorized(String tenant, String user) {
-        return configured && (tenantIds.contains(tenant)
+    /** App role values a Microsoft administrator can assign. Mirrors processing/src/api/roles.py. */
+    static final Set<String> ROLES = Set.of("staff", "attorney", "rule_editor", "admin");
+
+    /**
+     * Every role may use the forms, so any one of them is enough here. A personal account has no
+     * directory administrator to assign one, so its approval by ID stands in for the staff role.
+     */
+    public boolean authorized(String tenant, String user, Object roles) {
+        boolean hasRole = roles instanceof java.util.Collection<?> values
+                && values.stream().anyMatch(role -> role instanceof String name && ROLES.contains(name));
+        return configured && ((tenantIds.contains(tenant) && hasRole)
                 || (PERSONAL_TENANT.equals(tenant) && approvedPersonalUsers.contains(tenant + ":" + user)));
     }
 

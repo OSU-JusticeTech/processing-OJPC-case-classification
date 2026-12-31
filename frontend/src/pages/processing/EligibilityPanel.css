@@ -56,6 +56,10 @@
   border-left-color: var(--support-warning);
 }
 
+.stat--hold {
+  border-left-color: var(--color-navy);
+}
+
 .summary-note {
   margin-top: 8px;
 }
@@ -171,6 +175,10 @@
 
 .verdict--needs-review {
   border-left-color: var(--support-warning);
+}
+
+.verdict--on-hold {
+  border-left-color: var(--color-navy);
 }
 
 /* ---- cited reasoning ---- */

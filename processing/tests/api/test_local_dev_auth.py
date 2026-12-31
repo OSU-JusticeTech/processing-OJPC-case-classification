@@ -212,6 +212,8 @@ def test_discovery_health_and_no_secret_in_responses(local_client):
         "mode": "dev", "profiles": [
             {"id": "osu-developer", "name": "Synthetic OSU Developer"},
             {"id": "ojpc-staff", "name": "Synthetic OJPC Staff"},
+            {"id": "ojpc-attorney", "name": "Synthetic OJPC Attorney"},
+            {"id": "ojpc-rule-editor", "name": "Synthetic OJPC Rule Editor"},
         ],
     }
     assert result.headers["Cache-Control"] == "no-store"
@@ -229,18 +231,20 @@ def test_login_rejects_unknown_profiles_and_browser_claims(local_client, payload
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize("profile,tid,oid", [
-    ("osu-developer", "22222222-2222-4222-8222-222222222222", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
-    ("ojpc-staff", "11111111-1111-4111-8111-111111111111", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+@pytest.mark.parametrize("profile,tid,oid,role", [
+    ("osu-developer", "22222222-2222-4222-8222-222222222222", "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "admin"),
+    ("ojpc-staff", "11111111-1111-4111-8111-111111111111", "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "staff"),
+    ("ojpc-attorney", "11111111-1111-4111-8111-111111111111", "cccccccc-cccc-4ccc-8ccc-cccccccccccc", "attorney"),
+    ("ojpc-rule-editor", "11111111-1111-4111-8111-111111111111", "dddddddd-dddd-4ddd-8ddd-dddddddddddd", "rule_editor"),
 ])
-def test_login_and_me_use_fixed_synthetic_server_identity(local_client, local_app, profile, tid, oid):
+def test_login_and_me_use_fixed_synthetic_server_identity(local_client, local_app, profile, tid, oid, role):
     login = sign_in(local_client, profile)
     assert len(login["access_token"]) == 43
     assert login["expires_at"] == int(local_app[1][0]) + 900
     assert login["user"]["tid"] == tid
     assert login["user"]["oid"] == oid
     assert login["user"]["email"].endswith("@example.invalid")
-    assert login["user"]["roles"] == [profile]
+    assert login["user"]["roles"] == [role]
     assert local_client.get("/api/processing/auth/me").json() == login["user"]
     assert local_client.get("/api/processing/cases").status_code == 200
     assert local_client.get("/api/processing/rulesets").status_code == 200

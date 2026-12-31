@@ -17,7 +17,7 @@ const CONSENT_REQUEST = 'ojpc.auth.consent-request'
 const DISCLAIMER = 'ojpc.auth.disclaimer'
 const interactiveKinds = ['provision', 'consent', 'interaction']
 export const LOGOUT_EVENT_KEY = 'ojpc.auth.logout'
-const RESTRICTED = 'Access restricted. You are signed in to Microsoft, but this application has not granted access. Contact a project administrator to request access or check the API permission.'
+const RESTRICTED = 'Access restricted. You are signed in to Microsoft, but this application has not granted access. Contact a project administrator to ask for a role, or to check the API permission.'
 const EXPIRED = 'Your session has expired or Microsoft needs your approval. Sign in again to continue.'
 
 export function safeReturnTo(path) {
@@ -33,6 +33,10 @@ export function readAuthConfig(env = import.meta.env, origin = window.location.o
   if (!validId(clientId)
       || scopeIds.some((id) => !validId(id) || id.toLowerCase() === clientId.toLowerCase())
       || scopeIds[0]?.toLowerCase() === scopeIds[1]?.toLowerCase()) fail()
+  // Optional. Signs everyone in through one directory, so that directory's
+  // administrator assigns every role, including to invited guests.
+  const tenantId = env.VITE_ENTRA_TENANT_ID?.trim() || null
+  if (tenantId && !validId(tenantId)) fail()
   if (origin === 'http://127.0.0.1:5173'
       && env.VITE_AUTH_REDIRECT_URI === 'http://localhost:5173/auth/callback'
       && env.VITE_AUTH_LOGOUT_URI === 'http://localhost:5173/login') {
@@ -55,7 +59,7 @@ export function readAuthConfig(env = import.meta.env, origin = window.location.o
         || processingUrl.pathname !== '/' || submissionUrl.pathname !== '/') fail()
     apiOrigins = { processing: processingUrl.origin, submission: submissionUrl.origin }
   } catch { fail() }
-  return { clientId, scopes, redirectUri: redirectUri.href, logoutUri: logoutUri.href, apiOrigins }
+  return { clientId, tenantId, scopes, redirectUri: redirectUri.href, logoutUri: logoutUri.href, apiOrigins }
 }
 
 function authError(message, code) {
@@ -216,7 +220,7 @@ export function createAuthClient({
         }
         config = readAuthConfig(env, browser.location.origin)
         msal = createMsal({
-          auth: { clientId: config.clientId, authority: 'https://login.microsoftonline.com/common', redirectUri: config.redirectUri, postLogoutRedirectUri: config.logoutUri },
+          auth: { clientId: config.clientId, authority: `https://login.microsoftonline.com/${config.tenantId || 'common'}`, redirectUri: config.redirectUri, postLogoutRedirectUri: config.logoutUri },
           cache: { cacheLocation: 'sessionStorage' },
         })
         await msal.initialize()
@@ -387,7 +391,10 @@ export function createAuthClient({
     try {
       const response = await fetcher(input, { ...fetchOptions, headers, signal: controller.signal, credentials: 'omit', cache: 'no-store', redirect: 'error' })
       ensureCurrent(version)
-      if (response.status === 401 || response.status === 403) {
+      // One refused action, such as an override without the attorney role. The
+      // account still has access, so its session and drafts are kept.
+      const permissionDenied = response.status === 403 && response.headers?.get('X-OJPC-Denied') === 'permission'
+      if ((response.status === 401 || response.status === 403) && !permissionDenied) {
         const denied = response.status === 403
         if (denied && identityRequest && snapshot.mode === 'entra') {
           throw authError('This API could not verify your identity because the required delegated permission was not granted. Ask an administrator to check consent. No access has been granted.', 'identity_permission_denied')
@@ -450,7 +457,10 @@ export function createAuthClient({
           throw authError(message, 'access_restricted')
         }
         interactionClaims = undefined
-        setSnapshot({ status: 'signedIn', user: { ...snapshot.user, ...verified }, authorization: { ...snapshot.authorization, [service]: 'approved' },
+        // What this account may do. Only hides controls: the API checks each call.
+        const names = (values) => Array.isArray(values) ? values.filter((value) => typeof value === 'string') : []
+        const access = service === 'processing' ? { roles: names(identity.roles), permissions: names(identity.permissions) } : {}
+        setSnapshot({ status: 'signedIn', user: { ...snapshot.user, ...verified, ...access }, authorization: { ...snapshot.authorization, [service]: 'approved' },
           authError: null, restrictedService: null, consentService: null, consentKind: null })
       } catch (error) {
         if (version === generation) setSnapshot({ authorization: { ...snapshot.authorization, [service]: 'error' }, authError: 'The application service is unavailable. Try again.' })

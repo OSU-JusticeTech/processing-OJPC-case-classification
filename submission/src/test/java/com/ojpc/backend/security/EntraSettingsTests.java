@@ -36,7 +36,7 @@ class EntraSettingsTests {
                 "22222222-2222-4222-8222-222222222222"), settings.tenantIds());
         assertTrue(settings.corsOrigins().isEmpty());
         assertTrue(settings.approvedPersonalUsers().isEmpty());
-        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555"));
+        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555", null));
     }
 
     @Test
@@ -45,10 +45,10 @@ class EntraSettingsTests {
         var settings = EntraSettings.from(valid().withProperty("AUTH_APPROVED_PERSONAL_USERS",
                 " " + EntraSettings.PERSONAL_TENANT.toUpperCase() + " : " + oid.toUpperCase() + " "));
         assertTrue(settings.configured());
-        assertTrue(settings.authorized(EntraSettings.PERSONAL_TENANT, oid));
-        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555"));
-        assertFalse(settings.authorized("88888888-8888-4888-8888-888888888888", oid));
-        assertTrue(settings.authorized("11111111-1111-4111-8111-111111111111", oid));
+        assertTrue(settings.authorized(EntraSettings.PERSONAL_TENANT, oid, null));
+        assertFalse(settings.authorized(EntraSettings.PERSONAL_TENANT, "55555555-5555-4555-8555-555555555555", null));
+        assertFalse(settings.authorized("88888888-8888-4888-8888-888888888888", oid, java.util.List.of("admin")));
+        assertTrue(settings.authorized("11111111-1111-4111-8111-111111111111", oid, java.util.List.of("staff")));
     }
 
     @ParameterizedTest
@@ -61,7 +61,7 @@ class EntraSettingsTests {
     void malformedPersonalApprovalFailsClosed(String value) {
         var settings = EntraSettings.from(valid().withProperty("AUTH_APPROVED_PERSONAL_USERS", value));
         assertFalse(settings.configured());
-        assertFalse(settings.authorized("11111111-1111-4111-8111-111111111111", "55555555-5555-4555-8555-555555555555"));
+        assertFalse(settings.authorized("11111111-1111-4111-8111-111111111111", "55555555-5555-4555-8555-555555555555", null));
     }
 
     @ParameterizedTest

@@ -23,24 +23,42 @@ from typing import Any, Callable
 from starlette.requests import Request
 
 from api.auth import AccessDenied, AuthConfigurationError
+from api.roles import permissions_for
 
 LOCAL_ORIGIN = "http://localhost:5173"
 LOCAL_HOSTS = frozenset({"localhost:8000", "127.0.0.1:8000"})
 SESSION_SECONDS = 15 * 60
 _listener: socket.socket | None = None
 
+# One profile per role, checked exactly as a Microsoft account with that role.
 _PROFILES = {
     "osu-developer": {
         "tid": "22222222-2222-4222-8222-222222222222",
         "oid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
         "name": "Synthetic OSU Developer",
         "email": "osu-developer@example.invalid",
+        "roles": ["admin"],
     },
     "ojpc-staff": {
         "tid": "11111111-1111-4111-8111-111111111111",
         "oid": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
         "name": "Synthetic OJPC Staff",
         "email": "ojpc-staff@example.invalid",
+        "roles": ["staff"],
+    },
+    "ojpc-attorney": {
+        "tid": "11111111-1111-4111-8111-111111111111",
+        "oid": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+        "name": "Synthetic OJPC Attorney",
+        "email": "ojpc-attorney@example.invalid",
+        "roles": ["attorney"],
+    },
+    "ojpc-rule-editor": {
+        "tid": "11111111-1111-4111-8111-111111111111",
+        "oid": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+        "name": "Synthetic OJPC Rule Editor",
+        "email": "ojpc-rule-editor@example.invalid",
+        "roles": ["rule_editor"],
     },
 }
 
@@ -134,13 +152,8 @@ def check_local_request(request: Request) -> None:
 def profile_user(profile: str) -> dict[str, Any]:
     if profile not in _PROFILES:
         raise AccessDenied(400, "Choose a provided synthetic development profile.")
-    permissions = [
-        "processing:read", "processing:write", "rules:read",
-        "submission:upload", "submission:pdf",
-    ]
-    if profile == "osu-developer":
-        permissions.append("rules:write")
-    return {**_PROFILES[profile], "roles": [profile], "permissions": permissions}
+    user = _PROFILES[profile]
+    return {**user, "permissions": permissions_for(user["roles"])}
 
 
 def discovery() -> dict[str, Any]:

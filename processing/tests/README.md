@@ -14,6 +14,10 @@ credentials or network access. Existing API workflow tests explicitly request
 the `authorized_processing_api` fixture to isolate their business behavior;
 that substitution exists only in tests. There is no production auth bypass.
 
+`api/test_roles.py` checks what each role may do and that every route that changes
+something names a permission. `api/test_rule_requests.py` checks which results a rule
+change request holds, who may review it, and when the hold lifts.
+
 `api/test_local_dev_auth.py` exercises the temporary sandbox's actual loopback listener,
 Host/Origin/capability restrictions, sessions and role checks. It proves an existing
 database stays untouched and live court network functions are never called.

@@ -123,3 +123,27 @@ export async function downloadSeedFile(version) {
   if (!response.ok) throw new Error(await readError(response))
   return response.blob()
 }
+
+const REQUESTS = `${API_URL}/api/processing/rule-requests`
+
+/** Every rule change request, the ones holding results first. */
+export async function listRuleRequests() {
+  return (await send(REQUESTS)).requests || []
+}
+
+/**
+ * Question one rule. Results that use it are on hold until it is reviewed.
+ *
+ * `target` is `{ kind: 'offense', section, subsection }` or
+ * `{ kind: 'waiting_period', remedy, level }`. The server records who asked.
+ */
+export async function requestRuleChange(target, description) {
+  return (await send(REQUESTS, { method: 'POST', body: { ...target, description } })).requests
+}
+
+export async function reviewRuleRequest(id, { decision, note }) {
+  return (await send(`${REQUESTS}/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: { decision, note },
+  })).requests
+}

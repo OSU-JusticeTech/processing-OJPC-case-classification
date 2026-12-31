@@ -148,7 +148,8 @@ class SubmissionAuthenticationTests {
     @Test
     void approvedPersonalIdentityCanReachProtectedControllersAndIsScopedByTenant() throws Exception {
         String bearer = "Bearer " + token(b -> b.claim("tid", EntraSettings.PERSONAL_TENANT)
-                .issuer(EntraSettings.issuer(EntraSettings.PERSONAL_TENANT)).claim("oid", PERSONAL_USER));
+                .issuer(EntraSettings.issuer(EntraSettings.PERSONAL_TENANT)).claim("oid", PERSONAL_USER)
+                .claim("roles", null));
         mvc.perform(get("/api/auth/me").header("Authorization", bearer)).andExpect(status().isOk())
                 .andExpect(jsonPath("$.oid").value(PERSONAL_USER));
         mvc.perform(post("/api/forms").header("Authorization", bearer).contentType(MediaType.APPLICATION_JSON).content("{}"))
@@ -179,6 +180,30 @@ class SubmissionAuthenticationTests {
                 .andExpect(status().isForbidden());
         mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer " + token(b -> b.claim("scp", null))))
                 .andExpect(status().isForbidden());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"staff", "attorney", "rule_editor", "admin"})
+    void anyAssignedRoleCanUseTheForms(String role) throws Exception {
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + token(b ->
+                        b.claim("roles", java.util.List.of("unrelated", role)))))
+                .andExpect(status().isOk());
+    }
+
+    static Stream<Arguments> tokensWithoutARole() {
+        return Stream.of(Arguments.of("missing", token(b -> b.claim("roles", null))),
+                Arguments.of("empty", token(b -> b.claim("roles", java.util.List.of()))),
+                Arguments.of("unknown", token(b -> b.claim("roles", java.util.List.of("Admin", "owner")))),
+                Arguments.of("not a list", token(b -> b.claim("roles", "admin"))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("tokensWithoutARole")
+    void anOrganizationAccountWithoutARoleHasNoAccessButCanSeeItsIdentity(String reason, String bearer) throws Exception {
+        mvc.perform(get("/api/auth/me").header("Authorization", "Bearer " + bearer)).andExpect(status().isForbidden());
+        mvc.perform(post("/api/forms").header("Authorization", "Bearer " + bearer)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        mvc.perform(get("/api/auth/identity").header("Authorization", "Bearer " + bearer)).andExpect(status().isOk());
     }
 
     static Stream<Arguments> invalidTokens() {
@@ -314,6 +339,7 @@ class SubmissionAuthenticationTests {
         Instant now = Instant.now();
         return new JWTClaimsSet.Builder().issuer(EntraSettings.issuer(OJPC)).audience(AUDIENCE)
                 .subject("synthetic-subject").claim("tid", OJPC).claim("oid", OJPC_USER)
+                .claim("roles", java.util.List.of("staff"))
                 .claim("azp", SPA).claim("ver", "2.0").claim("scp", "access_as_user")
                 .issueTime(Date.from(now.minusSeconds(5))).notBeforeTime(Date.from(now.minusSeconds(5)))
                 .expirationTime(Date.from(now.plusSeconds(600)));

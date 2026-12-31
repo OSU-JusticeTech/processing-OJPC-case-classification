@@ -1,5 +1,6 @@
 
 import { useEffect, useRef, useState } from 'react'
+import { RequestChange } from './RuleRequests.jsx'
 import {
   LEVEL_LABEL,
   MEASURED_FROM_LABEL,
@@ -18,6 +19,8 @@ export default function WaitingPeriodTable({
   editable,
   measuredFromOptions,
   onSave,
+  onRequest = null,
+  underReview = () => false,
   busy,
 }) {
   return (
@@ -37,6 +40,8 @@ export default function WaitingPeriodTable({
             editable={editable}
             measuredFromOptions={measuredFromOptions}
             onSave={onSave}
+            onRequest={onRequest}
+            held={underReview('waiting_period', period.remedy, period.level)}
             busy={busy}
           />
         ))}
@@ -59,7 +64,7 @@ function monthsAside(value) {
   return `${yearText} and ${monthText}`
 }
 
-function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
+function PeriodRow({ period, editable, measuredFromOptions, onSave, onRequest, held, busy }) {
   const [months, setMonths] = useState(String(period.months))
   const [measuredFrom, setMeasuredFrom] = useState(period.measured_from)
   const [citation, setCitation] = useState(period.citation ?? '')
@@ -104,10 +109,29 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
     LEVEL_LABEL[period.level] ?? period.level
   }`
 
+  const heading = (
+    <h3 className="laws-period-title">
+      {label}
+      {held && <span className="laws-badge">under review</span>}
+    </h3>
+  )
+  const request = onRequest && (
+    <RequestChange
+      label={label}
+      busy={busy}
+      onSubmit={(description) =>
+        onRequest(
+          { kind: 'waiting_period', remedy: period.remedy, level: period.level },
+          description,
+        )
+      }
+    />
+  )
+
   if (!editable) {
     return (
       <li className="laws-period">
-        <h3 className="laws-period-title">{label}</h3>
+        {heading}
         <dl className="laws-period-fields">
           <div>
             <dt>Months</dt>
@@ -124,6 +148,7 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
             <dd>{period.citation || '—'}</dd>
           </div>
         </dl>
+        {request}
       </li>
     )
   }
@@ -131,7 +156,7 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
   return (
     <li className={dirty ? 'laws-period is-dirty' : 'laws-period'}>
       <div className="laws-period-head">
-        <h3 className="laws-period-title">{label}</h3>
+        {heading}
         <button
           type="button"
           className="button-secondary"
@@ -189,6 +214,7 @@ function PeriodRow({ period, editable, measuredFromOptions, onSave, busy }) {
           />
         </label>
       </div>
+      {request}
     </li>
   )
 }

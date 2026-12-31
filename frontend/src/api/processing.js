@@ -215,6 +215,7 @@ export async function recordFact({
 
 /**
  * Save a lawyer manual eligibility outcome for one charge + remedy.
+ * The server records it against the signed-in account.
  * Returns the refreshed eligibility payload (engine result preserved).
  */
 export async function saveEligibilityOverride({
@@ -223,7 +224,6 @@ export async function saveEligibilityOverride({
   scenario = 'default',
   overriddenOutcome,
   reason,
-  overriddenBy,
 }) {
   const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/eligibility/overrides`,
@@ -236,7 +236,6 @@ export async function saveEligibilityOverride({
         scenario,
         overridden_outcome: overriddenOutcome,
         reason,
-        overridden_by: overriddenBy,
       }),
     },
   )
@@ -256,7 +255,6 @@ export async function clearEligibilityOverride({
   remedy,
   scenario = 'default',
   reason = null,
-  overriddenBy,
 }) {
   const response = await authorizedFetch('processing',
     `${API_URL}/api/processing/eligibility/overrides/clear`,
@@ -268,7 +266,6 @@ export async function clearEligibilityOverride({
         remedy,
         scenario,
         reason,
-        overridden_by: overriddenBy,
       }),
     },
   )

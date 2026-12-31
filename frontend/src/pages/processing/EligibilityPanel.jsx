@@ -438,10 +438,6 @@ export default function EligibilityPanel({
 }) {
   const [decisionView, setDecisionView] = useState(null)
   const { user } = useAuth()
-  // Whoever is signed in is who the override is recorded against. There is no
-  // lawyer role to check against yet, so this is attribution, not permission:
-  // it answers "who decided this", which is what a reviewer reading the record
-  // back needs. The modal refuses to save without it.
   // An assessment is a record-level answer -- the felony count in
   // R.C. 2953.32(A)(1)(i) is counted across every case a client has -- so
   // its warning has to be record-level too. Reading it off the one case a
@@ -463,8 +459,11 @@ export default function EligibilityPanel({
   // a case's own anomalies.
   const warnings = caseWarnings.length > 0 ? caseWarnings : anomalies
 
-  const overriddenBy = (user?.email || '').trim()
-  const canOverride = !readOnly
+  // Only an attorney or an admin. The API checks it again, and records the
+  // override against the signed-in account.
+  const canOverride =
+    !readOnly && Boolean(user?.permissions?.includes('results:override'))
+  const holds = payload?.holds || []
 
   // Render only a well-formed assessment. A partial or unexpected payload must
   // not take the case view down with it — the case details are useful on their
@@ -551,6 +550,21 @@ export default function EligibilityPanel({
         </div>
       )}
 
+      {holds.length > 0 && (
+        <div className="banner banner--warning" role="alert">
+          <strong>Some results are on hold because a rule is under review.</strong>
+          <ul className="banner-list">
+            {holds.map((hold) => (
+              <li key={hold.request_id}>{hold.rule}</li>
+            ))}
+          </ul>
+          <p>
+            Results that do not use {holds.length === 1 ? 'this rule' : 'these rules'}{' '}
+            are unaffected. Law rules shows each request and its review.
+          </p>
+        </div>
+      )}
+
       {payload.name_conflicts?.length > 0 && (
         <div className="banner banner--caution" role="alert">
           <strong>This record may hold another person&rsquo;s cases.</strong>
@@ -597,6 +611,13 @@ export default function EligibilityPanel({
           value={summary.needs_review}
           tone="review"
         />
+        {summary.on_hold > 0 && (
+          <Stat
+            label={SUMMARY_LABEL.on_hold}
+            value={summary.on_hold}
+            tone="hold"
+          />
+        )}
       </div>
       <p className="hint summary-note">
         Counted per remedy, so each charge contributes two determinations
@@ -643,7 +664,6 @@ export default function EligibilityPanel({
         scenarioTitle={decisionView?.scenarioTitle}
         scenarioKey={decisionView?.scenarioKey || 'default'}
         allowOverride={canOverride}
-        overriddenBy={overriddenBy}
         onOverrideSaved={handleOverrideSaved}
       />
     </section>

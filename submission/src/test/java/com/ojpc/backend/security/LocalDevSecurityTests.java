@@ -3,6 +3,7 @@ package com.ojpc.backend.security;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -50,7 +51,7 @@ class LocalDevSecurityTests {
                         .content("{\"profile\":\"" + profile + "\"}"))
                 .andExpect(status().isOk()).andExpect(header().string("Cache-Control", "no-store"))
                 .andExpect(jsonPath("$.user.email").value(profile + "@example.invalid"))
-                .andExpect(jsonPath("$.user.roles[0]").value(profile))
+                .andExpect(jsonPath("$.user.roles.length()").value(1))
                 .andReturn().getResponse();
         var json = mapper.readTree(response.getContentAsString());
         assertTrue(json.get("expires_at").asLong() > java.time.Instant.now().getEpochSecond());
@@ -60,19 +61,19 @@ class LocalDevSecurityTests {
 
     @Test void profileDiscoveryIsLocalOnlyAndNeverExposesTheRunKey() throws Exception {
         mvc.perform(get("/api/auth/dev").with(local())).andExpect(status().isOk())
-                .andExpect(jsonPath("$.mode").value("dev")).andExpect(jsonPath("$.profiles.length()").value(2))
+                .andExpect(jsonPath("$.mode").value("dev")).andExpect(jsonPath("$.profiles.length()").value(4))
                 .andExpect(result -> assertFalse(result.getResponse().getContentAsString().contains(KEY)));
         mvc.perform(get("/api/auth/dev")).andExpect(status().isForbidden());
         mvc.perform(get("/api/health").with(local())).andExpect(status().isOk());
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"osu-developer", "ojpc-staff"})
-    void bothProfilesCanUseSyntheticUploadAndPdfButLogoutRevokesTheirApiSession(String profile) throws Exception {
+    @CsvSource({"osu-developer,admin", "ojpc-staff,staff", "ojpc-attorney,attorney", "ojpc-rule-editor,rule_editor"})
+    void everyProfileCanUseSyntheticUploadAndPdfButLogoutRevokesTheirApiSession(String profile, String role) throws Exception {
         String token = login(profile);
         String bearer = "Bearer " + token;
         mvc.perform(get("/api/auth/me").with(local()).header("Authorization", bearer))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value(profile));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.roles[0]").value(role));
         byte[] sample = mvc.perform(get("/api/auth/dev/sample").with(local()).header("Authorization", bearer))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         mvc.perform(multipart("/api/upload").file(new MockMultipartFile("file", "synthetic.xlsx", "application/octet-stream", sample))
