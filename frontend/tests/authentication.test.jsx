@@ -362,8 +362,8 @@ describe('configuration fails closed', () => {
     expect(() => readAuthConfig({ ...authEnv, ...override })).toThrow('not configured')
   })
   it('only returns to known application routes', () => {
-    expect(safeReturnTo('https://attacker.example')).toBe('/processing')
-    expect(safeReturnTo('//attacker.example')).toBe('/processing')
+    expect(safeReturnTo('https://attacker.example')).toBe('/dashboard')
+    expect(safeReturnTo('//attacker.example')).toBe('/dashboard')
     expect(safeReturnTo('/upload')).toBe('/upload')
     expect(safeReturnTo('/dashboard')).toBe('/dashboard')
   })

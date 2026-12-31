@@ -83,8 +83,8 @@ Login. Restart all three services after switching.
 
 ### Synthetic workflows and data isolation
 
-- Processing always uses a **new in-memory SQLite database** with the bundled
-  synthetic seed, ignoring `OJPC_DB_PATH`. It never opens the existing case
+- Processing always uses a **new temporary SQLite database** with the bundled
+  synthetic seed, ignoring `OJPC_DB_PATH`. The file is deleted at shutdown. It never opens the existing case
   database. Start with **SYN-1001** or browse the 12 seeded cases in Stored.
   Stored synthetic validation, eligibility and CHS export use the normal workflow.
 - Live court searching, force refreshes and real court document downloads are
@@ -347,6 +347,9 @@ These steps need authorized OJPC/OSU administrators for organization-specific co
    `http://localhost:5173/auth/callback` and `http://localhost:5173/login` for local
    development. The latter is the post-logout return URI. Do not enable implicit
    access-token/ID-token grants or password grants. PKCE is handled by MSAL.
+   For the packaged install in `deploy/`, also register
+   `http://localhost:3000/auth/callback` and `http://localhost:3000/login`. Its
+   identifiers go in `deploy/.env`.
 5. Once an actual production origin has been chosen, also register exactly
    `https://<production-host>/auth/callback` and
    `https://<production-host>/login`, replacing the placeholders with that origin.

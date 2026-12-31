@@ -60,6 +60,8 @@ def local_app(monkeypatch, tmp_path):
 
         monkeypatch.setattr(module, "search_and_store_case", no_network)
         monkeypatch.setattr(module, "fetch_case_documents", no_network)
+        monkeypatch.setattr(module, "search_by_name", no_network)
+        monkeypatch.setattr(module, "attach_named_cases", no_network)
         monkeypatch.setattr(module, "fetch_document_bytes", no_network)
         # Guard also against indirect scraper calls inside resolve_case_for_ui.
         monkeypatch.setattr("requests.sessions.Session.request", no_network)
@@ -333,7 +335,7 @@ def test_developer_cannot_edit_or_delete_published_rules(local_app, local_client
     sign_in(local_client, "osu-developer")
     version = local_client.get("/api/processing/rulesets").json()["rulesets"][0]["version"]
     # Publishing is an administrative process, so prepare this state only in
-    # the fixture's in-memory DB; every attempted mutation uses the real API.
+    # the fixture's temporary DB; every attempted mutation uses the real API.
     connection = local_app[0]._connection
     connection.execute("UPDATE rulesets SET status = 'published' WHERE version = ?", (version,))
     connection.commit()
@@ -355,12 +357,12 @@ def test_developer_cannot_edit_or_delete_published_rules(local_app, local_client
         assert local_client.get(endpoint).json() == original
 
 
-def test_in_memory_seed_and_stored_search_never_touch_disk_or_courts(local_app, local_client):
+def test_temporary_seed_and_stored_search_never_touch_real_data_or_courts(local_app, local_client):
     sign_in(local_client, "ojpc-staff")
     cases = local_client.get("/api/processing/cases").json()["cases"]
     assert {case["case_number"] for case in cases} == dev_data.CASE_NUMBERS
     database_files = local_app[0]._connection.execute("PRAGMA database_list").fetchall()
-    assert all(row[2] == "" for row in database_files)
+    assert all("ojpc-local-demo-" in row[2] for row in database_files)
     for refresh in (False, True):
         response = local_client.post("/api/processing/search", json={"case_number": "SYN-1001", "force_refresh": refresh})
         assert response.status_code == 200
@@ -368,11 +370,32 @@ def test_in_memory_seed_and_stored_search_never_touch_disk_or_courts(local_app, 
     assert local_client.get("/api/processing/eligibility").status_code == 200
 
 
+def test_temporary_database_is_deleted_at_shutdown(local_app):
+    module = local_app[0]
+    with TestClient(module.app, base_url="http://127.0.0.1:8000", headers=HEADERS):
+        directory = Path(module._database_file).parent
+        assert directory.exists()
+    assert not directory.exists()
+
+
 @pytest.mark.parametrize("case_number", ["B2400001", "C/2024/0001", "SYN-1013", "SYN-9999", "https://courtclerk.org"])
 def test_live_search_and_documents_disabled(local_client, case_number):
     sign_in(local_client)
     assert local_client.post("/api/processing/search", json={"case_number": case_number, "force_refresh": True}).status_code == 422
     assert local_client.get("/api/processing/cases/documents", params={"case_number": case_number}).status_code == 422
+
+
+def test_live_name_search_disabled_without_ending_the_session(local_client):
+    sign_in(local_client)
+    search = local_client.post("/api/processing/search/name", json={"last_name": "Example"})
+    attach = local_client.post(
+        "/api/processing/clients/from-name",
+        json={"full_name": "Example, Morgan", "case_numbers": ["B 2400001"]},
+    )
+    for response in (search, attach):
+        assert response.status_code == 422
+        assert "live court site" in response.json()["detail"]
+    assert local_client.get("/api/processing/cases").status_code == 200
 
 
 def test_only_synthetic_document_downloads(local_client):

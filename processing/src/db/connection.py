@@ -14,6 +14,8 @@ client data in the repository.
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
@@ -97,9 +99,9 @@ def connect(
     Creates the parent directory if needed. Does not create tables; call
     initialize_database() for a new file.
 
-    Set check_same_thread=False for long-lived connections shared across
-    worker threads (e.g. the FastAPI app). Prefer one connection per request
-    when practical.
+    check_same_thread=False lets a connection be handed from one thread to
+    another. It does not make it safe for two threads to use at once: they
+    reset each other's reads and share one transaction. Give each its own.
     """
     require_sqlite_version()
     if str(db_path) == ":memory:":
@@ -117,6 +119,33 @@ def connect(
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode = WAL")
     return connection
+
+
+def database_file(connection: sqlite3.Connection) -> str | None:
+    """The file behind a connection, or None if it is in memory."""
+    for row in connection.execute("PRAGMA database_list").fetchall():
+        if row[1] == "main":
+            return row[2] or None
+    return None
+
+
+@contextmanager
+def read_snapshot(connection: sqlite3.Connection) -> Iterator[None]:
+    """Make every read in the block see the database at one moment.
+
+    Without it each SELECT sees whatever is committed when it runs, so a set
+    of reads can straddle somebody else's write. For reads only: the block is
+    rolled back at the end. Inside a transaction already, does nothing,
+    because that transaction already gives one view.
+    """
+    if connection.in_transaction:
+        yield
+        return
+    connection.execute("BEGIN")
+    try:
+        yield
+    finally:
+        connection.rollback()
 
 
 def load_schema_sql(schema_path: Path | str = SCHEMA_PATH) -> str:

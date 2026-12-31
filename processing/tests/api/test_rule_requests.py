@@ -202,6 +202,7 @@ def test_accepting_holds_until_the_corrected_rule_is_live(client, charge, db, si
 
     # Rewording the citation is not a correction.
     db.execute("UPDATE waiting_periods SET citation = 'x' WHERE remedy='seal' AND level='M'")
+    db.commit()
     # Neither is a correction that is only in a draft.
     draft = client.post("/api/processing/rulesets", json={
         "source_version": "2025-10", "new_version": "d", "effective_from": "2026-01-01"})

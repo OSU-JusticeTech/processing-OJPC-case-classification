@@ -15,7 +15,7 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any, Optional
 
-from db.connection import apply_rules_schema, has_rules_schema
+from db.connection import apply_rules_schema, has_rules_schema, read_snapshot
 
 from .inputs import EligibilityInputs
 from .loader import load_charge_inputs, load_waiting_periods
@@ -329,18 +329,23 @@ def evaluate_client(
         version=ruleset_version,
         require_published=require_published,
     )
-    if holds is None:
-        if ruleset_version is None:
-            settle(connection, ruleset["id"])
-        holds = active_holds(connection)
-    periods = load_waiting_periods(connection, ruleset["id"])
-    pairs = load_charge_inputs(
-        connection,
-        client_id=client_id,
-        ruleset_id=ruleset["id"],
-        as_of_date=as_of,
-        case_id=case_id,
-    )
+    if holds is None and ruleset_version is None:
+        # Writes, so it has to come before the read-only snapshot.
+        settle(connection, ruleset["id"])
+    # One snapshot, because the inputs take several queries. A charge linked to
+    # its statute between two of them would count as classified while its
+    # exclusion flags were missing. Reads only: see read_snapshot.
+    with read_snapshot(connection):
+        if holds is None:
+            holds = active_holds(connection)
+        periods = load_waiting_periods(connection, ruleset["id"])
+        pairs = load_charge_inputs(
+            connection,
+            client_id=client_id,
+            ruleset_id=ruleset["id"],
+            as_of_date=as_of,
+            case_id=case_id,
+        )
 
     charges: list[dict[str, Any]] = []
     raw_inputs: list[dict[str, Any]] = []

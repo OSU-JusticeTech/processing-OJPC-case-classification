@@ -34,9 +34,9 @@ CMD ["python", "-m", "uvicorn", "api.server:app", \
      "--workers", "1", \
      "--no-access-log"]
 
-# One worker on purpose: the API holds a single process-level SQLite
-# connection, so a second worker would open a second connection to the same
-# file. Not a scaling setup, and not meant to be one.
+# One worker on purpose: the court document list and the gap between Clerk
+# requests are kept in the process, so a second worker would not share them.
+# Not a scaling setup, and not meant to be one.
 
 HEALTHCHECK --interval=10s --timeout=5s --start-period=20s --retries=12 \
   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/processing/health', timeout=3).status == 200 else 1)"

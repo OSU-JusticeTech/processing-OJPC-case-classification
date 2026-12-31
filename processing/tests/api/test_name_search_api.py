@@ -218,6 +218,7 @@ def test_a_case_naming_somebody_else_is_flagged_and_can_be_separated(
 
     # As the old shared record would be: no alias vouching for the name.
     api_server._connection.execute("UPDATE clients SET aliases = NULL")
+    api_server._connection.commit()
 
     def conflicts():
         # Scoped to the case that is fine: the count still spans the record.
