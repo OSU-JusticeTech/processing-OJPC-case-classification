@@ -53,7 +53,12 @@ function finding(field, value, patch = {}) {
 function setup({ charges = [charge(11, 1)], findings = [], history = [], plan = {} } = {}) {
   listCourtDocuments.mockResolvedValue({
     documents: [
-      { doc_id: '7', document_type: 'Entry', title: 'JUDGMENT ENTRY: SENTENCE', available: true },
+      {
+        doc_id: '7',
+        document_type: 'Entry',
+        title: 'JUDGMENT ENTRY: SENTENCE: INCARCERATION THE DEFENDANT IS TO PAY THE COURT COSTS.',
+        available: true,
+      },
     ],
     autofill: { doc_ids: ['7'], history_findings: history, can_read_scans: true, ...plan },
   })
@@ -88,6 +93,8 @@ describe('autofill from court documents', () => {
     await user.click(input)
     const mark = await screen.findByTestId('source-mark')
     expect(fetchCourtDocumentPage).toHaveBeenCalledWith('7', 2)
+    // The docket's title is a paragraph; only what kind of entry it is helps.
+    expect(screen.getByRole('toolbar')).toHaveTextContent('Count 1: Sentence Judgment entry1/1')
     expect(mark).toHaveStyle({ left: '10%', top: '50%' })
 
     await user.click(screen.getByRole('button', { name: 'Confirm Count 1: Sentence' }))

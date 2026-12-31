@@ -46,6 +46,28 @@ SENTENCING = [
     [(1.0, "Page 1"), (6.5, "CMSG331N")],
 ]
 
+# After a trial: acquitted counts are listed under "found guilty of" as well.
+TRIAL = [
+    [(1.0, "date: 08/08/2019")],
+    [(4.5, f"NO: {CASE}")],
+    [(1.0, "STATE OF OHIO"), (4.5, "JUDGMENT ENTRY: SENTENCE:")],
+    [(1.0, "VS."), (4.5, "INCARCERATION")],
+    [(1.0, "entering a plea of not guilty and after trial by jury, the defendant has been found guilty of")],
+    [(1.0, "the offense(s) of:")],
+    [(1.0, "count 3: BURGLARY WITH SPECIFICATION #1, #2,")],
+    [(1.0, "2911-12A1/ORCN,F2")],
+    None,
+    [(1.0, "count 1: BURGLARY WITH SPECIFICATION #1, #2,")],
+    [(1.0, "2911-12A1/ORCN,F2, JUDGMENT ENTRY OF ACQUITTAL BY JURY")],
+    None,
+    [(1.0, "count 2: THEFT 2913-02A1/ORCN,F5, JUDGMENT ENTRY OF")],
+    [(1.0, "ACQUITTAL BY JURY")],
+    [(1.0, "The defendant is sentenced to be imprisoned as follows:")],
+    [(1.0, "count 3: CONFINEMENT: 4 Yrs DEPARTMENT OF CORRECTIONS")],
+    [(1.0, "THE DEFENDANT IS TO PAY THE COURT COSTS.")],
+    [(1.0, "Page 1"), (6.5, "CMSG332N")],
+]
+
 INDICTMENT = [
     [(1.0, "THE STATE OF OHIO"), (4.5, f"Case No. {CASE}")],
     [(1.0, "HAMILTON COUNTY, ss:"), (4.5, "INDICTMENT FOR:")],

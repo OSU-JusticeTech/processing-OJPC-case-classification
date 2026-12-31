@@ -1,12 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchCourtDocumentPage } from '../../api/processing.js'
 
-/** "Judgment entry: sentence, page 1" */
-export function sourceName(source) {
-  if (source.history) return `Case history, ${source.history.date}`
-  return `${source.document_type || 'Court document'}, page ${source.page}`
-}
-
 /** Where a value came from: a page of a document, or a case history row. */
 export default function SourceViewer({ source }) {
   return source.history ? (

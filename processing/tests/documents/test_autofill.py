@@ -93,6 +93,34 @@ def test_termination_gives_the_discharge_date(make):
     }
 
 
+@both_kinds
+def test_an_acquitted_count_is_not_a_conviction(make):
+    got = values(found(make(forms.TRIAL)))
+    outcomes = {count: v for (count, field), v in got.items() if field == "outcome"}
+    assert outcomes == {1: "acquitted", 2: "acquitted", 3: "convicted"}
+    sentences = {count: v for (count, field), v in got.items() if field == "sentence"}
+    assert sentences == {
+        3: "CONFINEMENT: 4 Yrs DEPARTMENT OF CORRECTIONS THE DEFENDANT IS TO "
+        "PAY THE COURT COSTS."
+    }
+
+
+def test_words_lost_after_a_count_leave_the_outcome_blank():
+    rows = [
+        row and [(x, t.replace(" JUDGMENT ENTRY OF ACQUITTAL BY JURY", "")) for x, t in row]
+        for row in forms.TRIAL
+    ]
+    assert (1, "outcome") not in values(found(forms.typed(rows)))
+
+
+def test_a_sentence_that_runs_onto_the_next_page_is_left_blank():
+    first, _ = read_pages(forms.typed(forms.TRIAL))
+    second, _ = read_pages(forms.typed([[(1.0, "TO BE SERVED CONSECUTIVELY")]]))
+    got = values(extract_findings([*first, *second], meta()))
+    assert got[(3, "outcome")] == "convicted"
+    assert (3, "sentence") not in got
+
+
 def test_a_stamp_the_docket_contradicts_is_not_used():
     assert found(forms.typed(forms.TERMINATION), meta(filed="03/15/2022")) == []
 

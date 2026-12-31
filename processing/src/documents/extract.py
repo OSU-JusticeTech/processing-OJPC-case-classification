@@ -4,10 +4,11 @@ Every rule here is tied to wording printed on a known Hamilton County form,
 and a document that does not carry that wording yields nothing. A blank field
 costs the reviewer a moment; a wrong one that looks sourced can be signed.
 
-Two traps on the real forms shape this file:
+Three traps on the real forms shape this file:
 
 * A sentencing entry lists dismissed counts in the same "found guilty of"
   list as the convictions, marked only by a trailing DISMISSAL.
+* Acquitted counts are in that list too, marked JUDGMENT ENTRY OF ACQUITTAL.
 * It also states the prison term the court *would* impose if community
   control were violated. That is a warning, not the sentence.
 
@@ -49,8 +50,8 @@ _CASE_NUMBER = re.compile(
 _JUDGMENT_COUNT = re.compile(
     r"\bcount\s*(?P<count>\d{1,2})\s*:\s*(?P<offense>[^:]{2,120}?)\s+"
     r"(?P<statute>\d{4}\s?-\s?\d{2,3}(?:\s?[A-Z0-9]){0,6}?)\s*/\s*ORCN\s*,\s*"
-    rf"(?P<degree>{_DEGREE})\b(?P<rest>[^:]*?)(?=\bcount\s*\d{{1,2}}\s*:|\Z)",
-    re.I,
+    rf"(?P<degree>{_DEGREE})\b(?P<rest>.*?)(?=\bcount\s*\d{{1,2}}\s*:|\Z)",
+    re.I | re.S,
 )
 # CT1: Theft 2913.02(A)(1) [F5]      (indictment)
 _INDICTED_COUNT = re.compile(
@@ -85,6 +86,10 @@ class _Text:
         for page in pages:
             self.pages.append((len(self.text), page))
             self.text += page.text
+
+    def page_end(self, at: int) -> int:
+        """Where the page holding this position ends."""
+        return next((o for o, _ in self.pages if o > at), len(self.text))
 
     def finding(
         self, field: str, value: Any, start: int, end: int, **extra: Any
@@ -192,14 +197,25 @@ def _judgment(doc: _Text) -> Iterator[dict[str, Any] | None]:
         yield doc.finding(
             "degree", match["degree"].upper(), match.start("degree"), match.end("degree"), **at
         )
-        # Anything after the degree other than DISMISSAL is wording this
-        # reader has not seen, so the outcome is left for a person.
+        # Any other wording after the degree is something this reader has
+        # not seen, so the outcome is left for a person. So is a comma with
+        # nothing after it: a conviction ends at the degree, which means the
+        # words that followed were lost in the scan.
+        cut_short = bool(re.match(r"\s*[,.;]", match["rest"]))
         rest = re.sub(r"[\s,.;]+", " ", match["rest"]).strip().upper()
         rest = re.sub(r" ?ON COMMUNITY CONTROL ON CONDITION.*", "", rest)
         rest = re.sub(r" ?(?:AND )?(?:THE )?(?:DEFENDANT|COURT) .*", "", rest)
+        # The last count's text runs on into the next paragraph; highlight only
+        # as far as the word that decides the outcome.
+        decided = re.search(
+            r"DISMISS(?:AL|ED)|ACQUITTAL(?:\s+BY\s+\w+)?", match["rest"], re.I
+        )
+        end = match.start("rest") + decided.end() if decided else match.end("degree")
         if rest in {"DISMISSAL", "DISMISSED"}:
-            yield doc.finding("outcome", "dismissed", match.start(), match.end("rest"), **at)
-        elif not rest:
+            yield doc.finding("outcome", "dismissed", match.start(), end, **at)
+        elif re.fullmatch(r"(?:JUDGMENT ENTRY OF )?ACQUITTAL(?: BY.*)?", rest):
+            yield doc.finding("outcome", "acquitted", match.start(), end, **at)
+        elif not rest and not cut_short:
             convicted.add(count)
             yield doc.finding("outcome", "convicted", match.start(), match.end("degree"), **at)
             if sentenced_on and entered:
@@ -222,6 +238,13 @@ def _judgment(doc: _Text) -> Iterator[dict[str, Any] | None]:
             continue
         terms = match["terms"]
         advice = _ADVICE.search(terms)
+        # A sentence that may carry on overleaf would be filled in with its
+        # end missing, and would look complete.
+        stop = match.start("terms") + (advice.start() if advice else len(terms))
+        at_footer = advice and re.match(r"Page|CMSG", advice[0], re.I)
+        page_end = doc.page_end(match.start("terms"))
+        if page_end < len(doc.text) and (at_footer or stop >= page_end):
+            continue
         if advice:
             terms = terms[: advice.start()]
         terms = terms.rstrip()

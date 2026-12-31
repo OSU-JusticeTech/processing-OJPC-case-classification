@@ -19,7 +19,7 @@ import {
   uncheckedFills,
 } from './autofill.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
-import SourceViewer, { sourceName } from './SourceViewer.jsx'
+import SourceViewer from './SourceViewer.jsx'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
 import ParseWarning from '../../shared/ParseWarning.jsx'
 
@@ -876,8 +876,8 @@ export default function ValidationStep({
                     </button>
                   )}
                   <p className="source-name">
-                    <strong>{shownFill.label}</strong>
-                    <span>{sourceName(shownSource)}</span>
+                    <strong>{shownFill.label}</strong>{' '}
+                    {shownSource.history ? 'Case history' : shownSource.document_type}
                   </p>
                   <span className="source-count" aria-live="polite">
                     {shown.index + 1}/{shownFill.offers.length}
@@ -1050,11 +1050,16 @@ function LabeledInput({
   )
 }
 
-/** "Judgment entry: sentence" rather than the list's bare "Entry". */
+/**
+ * A short name for a document. The Clerk's title for one can run to a
+ * paragraph, and its type is nearly always just "Entry".
+ */
 function documentName(doc) {
-  const title = (doc.title || '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
-  if (!title) return doc.document_type || 'Court document'
-  return title.charAt(0) + title.slice(1).toLowerCase()
+  const title = doc.title || ''
+  if (/^\s*JUDGMENT\s+ENTRY/i.test(title)) return 'Judgment entry'
+  if (/TERMINATING\s+COMMUNITY\s+CONTROL/i.test(title)) return 'Termination entry'
+  if (/^\s*INDICTMENT/i.test(title)) return 'Indictment'
+  return doc.document_type || 'Court document'
 }
 
 /** '' (unanswered) | 'true' | 'false' <-> the API's nullable boolean. */
