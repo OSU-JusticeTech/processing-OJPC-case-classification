@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchCourtDocumentPage } from '../../api/processing.js'
+import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 
 /** Where a value came from: a page of a document, or a case history row. */
 export default function SourceViewer({ source }) {
@@ -47,12 +48,13 @@ function PageSource({ source }) {
   useEffect(() => {
     let cancelled = false
     let made = null
+    const version = sessionVersion()
     setUrl(null)
     setError(null)
     fetchCourtDocumentPage(source.doc_id, source.page)
       .then((blob) => {
         if (cancelled) return
-        made = URL.createObjectURL(blob)
+        made = createSessionObjectUrl(blob, version)
         setUrl(made)
       })
       .catch((err) => {
@@ -60,7 +62,7 @@ function PageSource({ source }) {
       })
     return () => {
       cancelled = true
-      if (made) URL.revokeObjectURL(made)
+      if (made) revokeSessionObjectUrl(made)
     }
   }, [source.doc_id, source.page])
 

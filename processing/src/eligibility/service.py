@@ -15,11 +15,12 @@ from dataclasses import asdict
 from datetime import date
 from typing import Any, Optional
 
-from db.connection import apply_rules_schema, has_rules_schema
+from db.connection import apply_rules_schema, has_rules_schema, read_snapshot
 
 from .inputs import EligibilityInputs
 from .loader import load_charge_inputs, load_waiting_periods
 from .overrides import attach_overrides_to_payload
+from .rule_requests import active_holds, apply_holds, find_held, settle
 from .rules import Determination, Outcome, evaluate
 from .seed import map_charges_to_offenses, seed_ruleset
 
@@ -305,6 +306,7 @@ def evaluate_client(
     case_id: Optional[int] = None,
     persist: bool = True,
     run_by: str = "api",
+    holds: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
     """Evaluate every charge for a client and return a UI-ready payload.
 
@@ -312,6 +314,11 @@ def evaluate_client(
     waiting-period arithmetic and nothing else. The rules applied are always
     those currently in force, unless `ruleset_version` pins an earlier one to
     reproduce a past evaluation.
+
+    Results that go through a rule somebody has asked to change come back on
+    hold, without the engine's answer: see rule_requests. `holds` replaces the
+    requests now in force; pass an empty list to read the engine's own answer.
+    What is recorded is always the engine's own answer.
     """
     as_of = as_of_date or date.today()
     # as_of only moves the waiting-period clock. Which rules apply is decided
@@ -322,23 +329,34 @@ def evaluate_client(
         version=ruleset_version,
         require_published=require_published,
     )
-    periods = load_waiting_periods(connection, ruleset["id"])
-    pairs = load_charge_inputs(
-        connection,
-        client_id=client_id,
-        ruleset_id=ruleset["id"],
-        as_of_date=as_of,
-        case_id=case_id,
-    )
+    if holds is None and ruleset_version is None:
+        # Writes, so it has to come before the read-only snapshot.
+        settle(connection, ruleset["id"])
+    # One snapshot, because the inputs take several queries. A charge linked to
+    # its statute between two of them would count as classified while its
+    # exclusion flags were missing. Reads only: see read_snapshot.
+    with read_snapshot(connection):
+        if holds is None:
+            holds = active_holds(connection)
+        periods = load_waiting_periods(connection, ruleset["id"])
+        pairs = load_charge_inputs(
+            connection,
+            client_id=client_id,
+            ruleset_id=ruleset["id"],
+            as_of_date=as_of,
+            case_id=case_id,
+        )
 
     charges: list[dict[str, Any]] = []
     raw_inputs: list[dict[str, Any]] = []
     determinations: list[Determination] = []
+    evaluated: list[tuple[EligibilityInputs, Determination]] = []
 
     for inputs, alternate in pairs:
         raw_inputs.append(asdict(inputs))
         default = evaluate(inputs, periods, scenario="default")
         determinations.append(default)
+        evaluated.append((inputs, default))
 
         entry: dict[str, Any] = {
             "charge_id": inputs.charge_id,
@@ -363,6 +381,7 @@ def evaluate_client(
             clumped = evaluate(inputs, periods, scenario="clumped")
             not_clumped = evaluate(alternate, periods, scenario="not_clumped")
             determinations.extend([clumped, not_clumped])
+            evaluated.extend([(inputs, clumped), (alternate, not_clumped)])
             entry["scenarios"] = {
                 "clumped": clumped.as_dict(),
                 "not_clumped": not_clumped.as_dict(),
@@ -416,7 +435,10 @@ def evaluate_client(
         "charges": charges,
         "summary": counts,
     }
-    return attach_overrides_to_payload(connection, payload)
+    held = find_held(
+        connection, ruleset_id=ruleset["id"], evaluated=evaluated, holds=holds
+    )
+    return apply_holds(attach_overrides_to_payload(connection, payload), held)
 
 
 def _persist(

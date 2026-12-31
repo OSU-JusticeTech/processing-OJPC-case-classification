@@ -32,7 +32,8 @@ joins them so the browser sees one address:
 | Submission API | Reads an uploaded CHS workbook and fills the court application PDFs |
 | Web | Serves the user interface and routes requests to the right API |
 
-You reach it at **http://127.0.0.1:3000**, which means *this computer only*. It
+You reach it at **http://localhost:3000** (type `localhost`, not `127.0.0.1`,
+or Microsoft sign-in will not work), which means *this computer only*. It
 is not published to the office network and not reachable from the internet.
 
 Docker builds for whatever processor the machine has, so the same files work on
@@ -63,6 +64,13 @@ start while it downloads and builds. Later starts take a few seconds.
 download it from GitHub as a ZIP (green **Code** button → **Download ZIP**) and
 unzip it somewhere permanent, such as your Documents folder. Do not run it from
 inside the Downloads folder, where it may be cleaned up.
+
+**You need the Microsoft sign-in identifiers.** In the `deploy` folder, copy
+`.env.example` to a new file named `.env` and fill in the five IDs. They come
+from whoever registered the app with Microsoft: see
+[Microsoft authentication](../docs/authentication.md#organization-confirmation-and-microsoft-entra-registration).
+They are not passwords. Without them the tool starts, but nobody can sign in.
+After changing `.env`, run the launcher again.
 
 ---
 
@@ -208,16 +216,16 @@ bash check-ojpc.sh
 
 ## Confirming it works
 
-Open <http://127.0.0.1:3000>. You should see the OJPC sign-in screen.
+Open <http://localhost:3000>. You should see the OJPC sign-in screen.
 
-Enter any email address and any password, then accept the disclaimer. **Nothing
-is checked** — there are no accounts yet, and the password box is not security.
+Choose **Sign in with Microsoft**, use your OJPC or OSU account, then accept the
+disclaimer. If the button is greyed out, `deploy/.env` is missing or incomplete.
 
 Then try a real case: go to **Case search** and look up a Hamilton County case
 number. A successful lookup proves the whole chain works, because it reaches the
 Clerk's website, parses the result, and stores it locally.
 
-To check everything at once, including both APIs and the upload size limit, run
+To check the installation without signing in, run
 the verification script:
 
 ```bash
@@ -238,7 +246,7 @@ Cases you look up are saved on this computer, so looking up the same case again
 is instant and does not contact the Clerk a second time.
 
 **Applications are not saved.** The Application side keeps work in the browser
-tab only. Closing the tab clears it, and signing out does not. Finish an
+tab only. Closing or refreshing the tab clears it, and so does signing out. Finish an
 application in one sitting, and download anything you want to keep.
 
 ---
@@ -265,10 +273,11 @@ period, along with deleting any CHS workbooks and PDFs that were downloaded.
 | "Docker Desktop does not appear to be installed" | Install it, then run the launcher again. |
 | "Docker Desktop did not finish starting" | Open Docker Desktop yourself, wait for **Engine running**, then run the launcher again. |
 | Build fails with download or network errors | Run the launcher again first. The build downloads from public servers, and one of them being briefly out of step ("File has unexpected size", "failed to fetch") fixes itself. If it fails the same way twice, a proxy or antivirus is probably blocking Docker: ask IT. |
-| Browser shows "can't connect" | Give it another minute, then reload http://127.0.0.1:3000. If it persists, run `docker compose logs` in `deploy`. |
+| Browser shows "can't connect" | Give it another minute, then reload http://localhost:3000. If it persists, run `docker compose logs` in `deploy`. |
 | Uploading the eligibility spreadsheet fails | Check the Submission container is healthy: `docker compose ps` in `deploy`. |
 | Case search fails on every case | The Clerk site may be down, or its page layout may have changed. Run `bash deploy/check-ojpc.sh`; if only the Clerk check fails, that is what happened. |
-| Port 3000 already in use | Something else on the machine is using it. Change `127.0.0.1:3000:3000` in `docker-compose.yml` to another port, such as `127.0.0.1:3100:3000`. |
+| "Microsoft sign-in is not configured" | Fill in `deploy/.env` and run the launcher again. Also check that the address starts with `http://localhost:3000`. |
+| Port 3000 already in use | Something else on the machine is using it. Stop that program. Using another port also means changing the sign-in addresses in `docker-compose.yml` and in the Microsoft app registration. |
 | Everything is slow | Give Docker Desktop more memory in its Settings → Resources (4 GB or more). |
 
 To see what any container is doing:
@@ -302,13 +311,11 @@ Add or Remove Programs on Windows.
 Worth being explicit, because it is easy to mistake a working app for a
 finished one:
 
-- **No authentication.** Any email and password are accepted. The only real
-  access control is that the tool is reachable from this computer alone.
 - **No separation between users.** Every person using this install shares one
   case list. That is fine for one user and wrong for several.
 - **No verified audit trail.** The tool records who validated or overrode a
-  determination, but it records whatever the browser says, because there is no
-  signed-in identity to read it from.
+  determination, but it takes that name from the browser and does not yet check
+  it against the signed-in account.
 - **Eligibility answers are provisional.** They come from a ruleset no attorney
   has approved, with open legal questions still recorded against it. The tool
   does not make the legal decision.

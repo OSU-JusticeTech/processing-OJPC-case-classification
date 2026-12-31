@@ -7,8 +7,9 @@
 #
 #   bash deploy/check-ojpc.sh
 #
-# Every check is read-only except the Clerk search, which looks up the public
-# demo case the repository already uses in its own examples.
+# Every check is read-only. The Clerk search looks up the public demo case the
+# repository already uses in its own examples, and stores nothing. No check
+# signs in, so the ones that need client data run inside the containers.
 
 set -uo pipefail
 
@@ -28,6 +29,7 @@ check() {
   fi
 }
 
+compose() { docker compose -f "$(dirname "$0")/docker-compose.yml" "$@"; }
 status() { curl -s -o /dev/null -w '%{http_code}' -m 30 "$1"; }
 
 echo "Checking $BASE"
@@ -41,39 +43,62 @@ echo
 echo "Both APIs, through the one origin"
 check "Processing API health"        200 "$(status "$BASE/api/processing/health")"
 check "Submission API health"        200 "$(status "$BASE/api/health")"
-check "Processing owns /api/processing" 200 "$(status "$BASE/api/processing/cases")"
-check "Submission owns /api/upload"  405 "$(status "$BASE/api/upload")"
+
+echo
+echo "Client data is closed to anyone who has not signed in"
+check "Processing API refuses"       401 "$(status "$BASE/api/processing/cases")"
+check "Submission API refuses"       401 "$(status "$BASE/api/auth/me")"
 
 echo
 echo "Production profile, not dev"
-check "PDF demo endpoint absent"     404 "$(status "$BASE/api/pdf-demo/common-pleas")"
-check "case preview endpoint absent" 404 "$(status "$BASE/api/cases/preview")"
+# The profile carries the 10MB upload limit and leaves out the demo endpoints.
+# Neither shows from outside without signing in, so read the startup log.
+if compose logs submission 2>/dev/null | grep -q 'profile is active: "prod"'; then
+  check "Submission API profile" prod prod
+else
+  check "Submission API profile" prod "something else"
+fi
 
 echo
-echo "Upload size limit above Spring's 1MB default"
-tmp="$(mktemp -t ojpccheck).xlsx"
-dd if=/dev/zero of="$tmp" bs=1024 count=2048 2>/dev/null
-big="$(curl -s -o /dev/null -w '%{http_code}' -m 60 -X POST -F "file=@$tmp" "$BASE/api/upload")"
-rm -f "$tmp"
-if [ "$big" = "413" ]; then
-  printf '  FAIL  %-46s 413: the prod profile is not active\n' "2MB upload accepted"
-  fail=$((fail + 1))
-else
-  printf '  PASS  %-46s %s (not 413)\n' "2MB upload accepted" "$big"
-  pass=$((pass + 1))
+echo "Microsoft sign-in"
+# Names what is missing without printing any value.
+missing="$(compose exec -T processing python - 2>/dev/null <<'PY'
+from api.auth import AuthConfigurationError, AuthSettings
+try:
+    AuthSettings.from_environment()
+    print("ready")
+except AuthConfigurationError:
+    print("not set up")
+PY
+)"
+check "Processing API identifiers"   ready "${missing:-not readable}"
+submission_ids="$(compose exec -T submission bash -c '
+  id="^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"
+  for v in "$AUTH_OJPC_TENANT_ID" "$AUTH_OSU_TENANT_ID" "$AUTH_SPA_CLIENT_ID" "$SUBMISSION_API_AUDIENCE"; do
+    [[ "$v" =~ $id ]] || { echo "not set up"; exit; }
+  done
+  echo ready' 2>/dev/null)"
+check "Submission API identifiers"   ready "${submission_ids:-not readable}"
+if [ "$missing" != "ready" ] || [ "$submission_ids" != "ready" ]; then
+  echo "        Nobody can sign in until deploy/.env is filled in. See SETUP.md."
 fi
 
 echo
 echo "Live Clerk lookup (public demo case $DEMO_CASE)"
-search="$(curl -s -m 120 -X POST "$BASE/api/processing/search" \
-  -H 'Content-Type: application/json' \
-  --data-binary "{\"case_number\":\"$DEMO_CASE\",\"force_refresh\":false}")"
-if printf '%s' "$search" | grep -q '"case_number"'; then
-  src="$(printf '%s' "$search" | sed -n 's/.*"source"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-  printf '  PASS  %-46s source=%s\n' "case retrieved" "${src:-unknown}"
+# Runs inside the container, because the web address now needs a signed-in user.
+# Nothing is stored.
+search="$(compose exec -T -e DEMO_CASE="$DEMO_CASE" processing python - 2>&1 <<'PY'
+import json, os
+from scraper.hamilton_clerk import search_case_by_number
+result = search_case_by_number(os.environ["DEMO_CASE"], timeout=60)
+print(json.dumps({"status": result.status, "message": result.message}))
+PY
+)"
+if printf '%s' "$search" | grep -q '"status": "found"'; then
+  printf '  PASS  %-46s found\n' "case retrieved"
   pass=$((pass + 1))
 else
-  printf '  FAIL  %-46s %s\n' "case retrieved" "$(printf '%s' "$search" | head -c 160)"
+  printf '  FAIL  %-46s %s\n' "case retrieved" "$(printf '%s' "$search" | tail -c 160)"
   echo "        If this is the only failure, the Clerk site may be down or its"
   echo "        page layout may have changed. Everything else still works."
   fail=$((fail + 1))
@@ -85,7 +110,19 @@ echo "Stored records against the pages they came from"
 # leaves this machine. Read-only -- nothing is rewritten on the strength of
 # a reparse, because a parser that has got worse would otherwise overwrite
 # good records with its own mistake.
-integrity="$(curl -s -m 120 "$BASE/api/processing/cases/integrity")"
+integrity="$(compose exec -T processing python - 2>&1 <<'PY'
+import json, os, sqlite3
+from db.reparse import reparse_all
+connection = sqlite3.connect(f"file:{os.environ['OJPC_DB_PATH']}?mode=ro", uri=True)
+connection.row_factory = sqlite3.Row
+report = reparse_all(connection, limit=200)
+print(json.dumps({
+    "checked": len(report.results),
+    "ok": report.ok,
+    "findings": [r.stored_case_number or r.parsed_case_number for r in report.flagged],
+}))
+PY
+)"
 checked="$(printf '%s' "$integrity" | sed -n 's/.*"checked"[[:space:]]*:[[:space:]]*\([0-9]*\).*/\1/p')"
 if printf '%s' "$integrity" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'; then
   printf '  PASS  %-46s %s checked\n' "every stored record still matches" "${checked:-0}"

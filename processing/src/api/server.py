@@ -13,12 +13,15 @@ import json
 import os
 import sqlite3
 import sys
+import tempfile
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -27,13 +30,18 @@ _SRC = Path(__file__).resolve().parent
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from db.connection import DEFAULT_DB_PATH
+from api import auth
+from api.roles import DENIED_HEADER, account_id, account_name, permission_denied, requires
+from db.connection import DEFAULT_DB_PATH, connect, database_file
 from db.reparse import reparse_all
 from scraper.hamilton_names import group_candidates, search_by_name
 from eligibility import RulesetUnavailable, ensure_rules_ready, evaluate_client
-from eligibility import rules_admin
+from eligibility import rule_requests, rules_admin
+from eligibility.service import select_ruleset
 from eligibility.linked_cases import counted_once
+from eligibility.flowchart import flowchart_payload
 from eligibility.inputs import DEGREE_MAP
+from eligibility.loader import load_waiting_periods
 from eligibility.overrides import (
     OverrideError,
     clear_override,
@@ -72,8 +80,25 @@ from scraper.hamilton_docs import (
     fetch_document_bytes,
 )
 
+AUTH_MODE = auth.authentication_mode()
+if AUTH_MODE == "dev":
+    from api import dev_auth, dev_data
+
+    # An env variable alone can never enable local auth under an arbitrary ASGI
+    # host. The runner must already own the actual loopback listening socket.
+    dev_auth.require_local_runtime()
+
+# Startup's own connection: schema, migrations and seeding. Request handlers
+# must not use it; they get one each from _require_db.
 _connection: sqlite3.Connection | None = None
 _client_id: int | None = None
+_database_file: str | None = None
+# The connection the current request has opened, if any. A list because the
+# handler runs in a worker thread with a copy of this context: it can add to
+# the list it was given, but a value it set here would not be seen outside.
+_request_connections: ContextVar[list[sqlite3.Connection]] = ContextVar(
+    "request_connections"
+)
 # Session-level document cache for this API process (doc_id -> (bytes, content_type, meta)).
 _document_cache: dict[str, tuple[bytes, str]] = {}
 _document_meta: dict[str, CourtDocumentMeta] = {}
@@ -133,21 +158,24 @@ DEV_ALLOWED_ORIGINS = (
 
 
 def _allowed_origins() -> list[str]:
-    """Origins permitted to call this API, from OJPC_ALLOWED_ORIGINS.
+    """Origins permitted to call this API.
 
-    Comma-separated, no wildcard: `allow_credentials=True` plus `*` is
-    rejected by browsers, so a wildcard here would read as configured and
-    still fail every credentialed request. Unset falls back to the dev
-    origins, which keeps `npm run dev:all` working with no env file.
+    AUTH_CORS_ORIGINS is the name both APIs share and wins when set;
+    OJPC_ALLOWED_ORIGINS still works for Processing alone. Comma-separated, no
+    wildcard: only the UI's own origin should be able to send a signed-in
+    user's token here. Unset falls back to the dev origins, which keeps
+    `npm run dev:all` working.
     """
+    if os.environ.get("AUTH_CORS_ORIGINS", "").strip():
+        return auth.cors_origins()
     raw = os.environ.get("OJPC_ALLOWED_ORIGINS", "").strip()
     if not raw:
         return list(DEV_ALLOWED_ORIGINS)
     origins = [o.strip().rstrip("/") for o in raw.split(",") if o.strip()]
     if "*" in origins:
         raise RuntimeError(
-            "OJPC_ALLOWED_ORIGINS cannot be '*': the API sends credentials, "
-            "and browsers reject a wildcard origin on credentialed requests. "
+            "OJPC_ALLOWED_ORIGINS cannot be '*': any website could then call "
+            "this API with a signed-in user's token. "
             "List the UI's origin explicitly."
         )
     return origins or list(DEV_ALLOWED_ORIGINS)
@@ -155,13 +183,32 @@ def _allowed_origins() -> list[str]:
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    global _connection, _client_id
-    # FastAPI may run sync endpoints on worker threads; allow shared use.
-    _connection, _client_id = open_workflow_db(
-        _db_path(), check_same_thread=False
-    )
+    global _connection, _client_id, _database_file
+    demo_directory: tempfile.TemporaryDirectory[str] | None = None
+    # Opened here and closed here, but tests may use it from another thread.
+    if AUTH_MODE == "dev":
+        dev_auth.require_local_runtime()
+        dev_auth.sessions.clear()
+        # Each request opens its own connection, so the synthetic data needs a
+        # file. It lives in a temporary directory deleted at shutdown.
+        demo_directory = tempfile.TemporaryDirectory(prefix="ojpc-local-demo-")
+        _connection, _client_id = dev_data.open_demo_database(
+            Path(demo_directory.name)
+        )
+    else:
+        _connection, _client_id = open_workflow_db(
+            _db_path(), check_same_thread=False
+        )
     # Layer the rules tables and seed the bundled ruleset. Idempotent.
     ensure_rules_ready(_connection)
+    _database_file = database_file(_connection)
+    if _database_file is None:
+        _connection.close()
+        _connection = _client_id = None
+        raise RuntimeError(
+            "The API needs a database file. Each request opens its own "
+            "connection, and an in-memory database is visible to only one."
+        )
     try:
         yield
     finally:
@@ -169,25 +216,57 @@ async def lifespan(_app: FastAPI):
             _connection.close()
             _connection = None
             _client_id = None
+            _database_file = None
+        if demo_directory is not None:
+            demo_directory.cleanup()
         _document_cache.clear()
         _document_meta.clear()
         _document_facts.clear()
         _awaiting_redaction.clear()
+        if AUTH_MODE == "dev":
+            dev_auth.sessions.clear()
+
+
+async def _close_request_connection() -> AsyncIterator[None]:
+    """Close whatever connection this request opened, however it ended.
+
+    Closing also rolls back anything the handler wrote and did not commit, so
+    a request that fails part way leaves nothing for a later one to commit.
+    """
+    opened: list[sqlite3.Connection] = []
+    token = _request_connections.set(opened)
+    try:
+        yield
+    finally:
+        _request_connections.reset(token)
+        for connection in opened:
+            connection.close()
 
 
 app = FastAPI(
     title="OJPC Processing API",
     description="Case search, storage, and retrieval for the Processing team UI.",
     lifespan=lifespan,
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    dependencies=[Depends(_close_request_connection)],
 )
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=_allowed_origins(),
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+app.add_middleware(auth.EntraAuthenticationMiddleware, mode=AUTH_MODE)
+if AUTH_MODE == "entra":
+    # In Entra, CORS wraps authentication so permitted preflights need no token.
+    # Local mode accepts only its same-origin Vite proxy, never cross-origin
+    # requests that could skip the local request gates via CORS middleware.
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=_allowed_origins(),
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
+        allow_headers=["Authorization", "Content-Type"],
+        # Tells the UI a refused button from a lost session. See api/roles.py.
+        expose_headers=[DENIED_HEADER],
+    )
 
 
 class SearchRequest(BaseModel):
@@ -262,11 +341,8 @@ class FactRequest(BaseModel):
 class OverrideRequest(BaseModel):
     """Manual reviewer outcome for one charge + remedy (+ scenario).
 
-    `overridden_by` is required and comes from the caller, the same way
-    `signed_by` and `recorded_by` do: there is no authenticated principal to
-    read it from, and an override nobody is named on is not reviewable. It is
-    therefore an assertion by the client, not a verified identity - see the
-    note in ../README.md.
+    There is no author field: an override is recorded against the account that
+    is signed in, taken from the verified token.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -278,7 +354,6 @@ class OverrideRequest(BaseModel):
         "likely_eligible", "likely_ineligible", "needs_review"
     ]
     reason: str = Field(..., min_length=3)
-    overridden_by: str = Field(..., min_length=1)
 
 
 class DraftRequest(BaseModel):
@@ -312,7 +387,6 @@ class DegreeRequest(BaseModel):
     degree: str | None = None
     degree_citation: str | None = None
     degree_note: str | None = None
-    edited_by: str = Field("ui")
 
 
 class FlagRequest(BaseModel):
@@ -335,9 +409,21 @@ class WaitingPeriodRequest(BaseModel):
 
 
 def _require_db() -> tuple[sqlite3.Connection, int]:
-    if _connection is None or _client_id is None:
+    """This request's own database connection, opened on first use.
+
+    Never shared. Requests run on several threads at once, and on one shared
+    connection they reset each other's reads and commit each other's
+    half-finished writes: lists came back short, long or blank, often with no
+    error. On separate connections SQLite keeps them apart.
+    """
+    if _database_file is None or _client_id is None:
         raise HTTPException(status_code=503, detail="Database is not initialized.")
-    return _connection, _client_id
+    opened = _request_connections.get()
+    if not opened:
+        # Opened on a worker thread and closed on the event loop, but only
+        # ever used by one of them at a time.
+        opened.append(connect(_database_file, check_same_thread=False))
+    return opened[0], _client_id
 
 
 def _client_for_case(connection: sqlite3.Connection, case_id: int) -> int:
@@ -477,6 +563,36 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/api/processing/auth/me")
+def current_user(request: Request) -> dict[str, Any]:
+    return request.state.principal
+
+
+@app.get("/api/processing/auth/identity")
+def current_identity(request: Request) -> dict[str, str]:
+    """Verified stable IDs for enrollment; this endpoint never returns client data."""
+    return {name: request.state.principal[name] for name in ("tid", "oid")}
+
+
+if AUTH_MODE == "dev":
+    class DevLoginRequest(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        profile: Literal["osu-developer", "ojpc-staff", "ojpc-attorney", "ojpc-rule-editor"]
+
+    @app.get("/api/processing/auth/dev")
+    def dev_discovery() -> dict[str, Any]:
+        return dev_auth.discovery()
+
+    @app.post("/api/processing/auth/dev/login")
+    def dev_login(body: DevLoginRequest) -> dict[str, Any]:
+        return dev_auth.sessions.login(body.profile)
+
+    @app.post("/api/processing/auth/dev/logout")
+    def dev_logout(request: Request) -> dict[str, str]:
+        dev_auth.sessions.logout(request.headers.get("authorization"))
+        return {"status": "signed_out"}
+
+
 @app.get("/api/processing/cases")
 def list_cases() -> dict[str, Any]:
     connection, _ = _require_db()
@@ -492,7 +608,7 @@ class NameSearchRequest(BaseModel):
     courts: list[str] | None = None
 
 
-@app.post("/api/processing/search/name")
+@app.post("/api/processing/search/name", dependencies=[Depends(requires("processing:write"))])
 def search_by_person_name(body: NameSearchRequest) -> dict[str, Any]:
     """Candidates matching a name. Never an identification.
 
@@ -502,6 +618,8 @@ def search_by_person_name(body: NameSearchRequest) -> dict[str, Any]:
     birth. Nothing here is written to the database: a person is attached
     to cases only after a reviewer picks, on /clients/from-name.
     """
+    if AUTH_MODE == "dev":
+        dev_data.refuse_live_search()
     result = search_by_name(
         last_name=body.last_name,
         first_name=body.first_name,
@@ -528,13 +646,15 @@ class AttachNamedCasesRequest(BaseModel):
     client_id: int | None = None
 
 
-@app.post("/api/processing/clients/from-name")
+@app.post("/api/processing/clients/from-name", dependencies=[Depends(requires("processing:write"))])
 def attach_cases_from_name(body: AttachNamedCasesRequest) -> dict[str, Any]:
     """Pull the cases a reviewer confirmed, all onto one person.
 
     A few at a time: send `deferred` back, with the `client_id`, until it is
     empty or `stopped` says why to wait.
     """
+    if AUTH_MODE == "dev":
+        dev_data.refuse_live_search()
     connection, _ = _require_db()
     try:
         return attach_named_cases(
@@ -560,7 +680,7 @@ class MergeClientsRequest(BaseModel):
     target_client_id: int
 
 
-@app.post("/api/processing/clients/merge")
+@app.post("/api/processing/clients/merge", dependencies=[Depends(requires("processing:write"))])
 def merge_client_records(body: MergeClientsRequest) -> dict[str, Any]:
     """Put one person's cases onto another, because they are the same person.
 
@@ -580,7 +700,7 @@ def merge_client_records(body: MergeClientsRequest) -> dict[str, Any]:
     return result
 
 
-@app.post("/api/processing/cases/{case_id}/separate")
+@app.post("/api/processing/cases/{case_id}/separate", dependencies=[Depends(requires("processing:write"))])
 def separate_case_record(case_id: int) -> dict[str, Any]:
     """Move one case onto its own record: it is not this person's."""
     connection, _ = _require_db()
@@ -644,15 +764,20 @@ def lookup_case(
     }
 
 
-@app.post("/api/processing/search")
+@app.post("/api/processing/search", dependencies=[Depends(requires("processing:write"))])
 def search_case(body: SearchRequest) -> dict[str, Any]:
     connection, client_id = _require_db()
     trimmed = body.case_number.strip()
     if not trimmed:
         raise HTTPException(status_code=400, detail="Case number is required.")
+    if AUTH_MODE == "dev":
+        dev_data.require_synthetic_case(trimmed)
+        # Do not let a force-refresh request reach the live court scraper.
+        if not get_cases_from_db(connection, trimmed):
+            raise HTTPException(status_code=404, detail="Synthetic case not found.")
 
     try:
-        if body.force_refresh:
+        if body.force_refresh and AUTH_MODE != "dev":
             payload = search_and_store_case(
                 connection,
                 client_id=client_id,
@@ -765,7 +890,7 @@ def eligibility(
     return _with_case_anomalies(payload, connection, client_id, case_id)
 
 
-@app.post("/api/processing/facts")
+@app.post("/api/processing/facts", dependencies=[Depends(requires("processing:write"))])
 def record_fact(body: FactRequest) -> dict[str, Any]:
     """Record a reviewer-supplied fact, then re-evaluate.
 
@@ -859,7 +984,10 @@ def _engine_outcome_from_payload(
 
 
 @app.post("/api/processing/eligibility/overrides")
-def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
+def save_eligibility_override(
+    body: OverrideRequest,
+    user: dict[str, Any] = Depends(requires("results:override")),
+) -> dict[str, Any]:
     """Save a manual reviewer outcome for one charge/remedy without changing rules."""
     connection, _ = _require_db()
     client_id = _client_for_charge(connection, body.charge_id)
@@ -871,6 +999,9 @@ def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
             require_published=_require_published(),
             persist=False,
             run_by="api",
+            # The engine's own answer goes on the record even while the
+            # result is on hold for everyone.
+            holds=[],
         )
     except RulesetUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -889,7 +1020,8 @@ def save_eligibility_override(body: OverrideRequest) -> dict[str, Any]:
             scenario=body.scenario,
             overridden_outcome=body.overridden_outcome,
             reason=body.reason,
-            overridden_by=body.overridden_by,
+            overridden_by=account_name(user),
+            overridden_by_account=account_id(user),
             engine_outcome=engine_outcome,
             input_sha256=payload.get("input_sha256"),
             engine_reasons=_engine_reasons_from_payload(
@@ -921,12 +1053,13 @@ class ClearOverrideRequest(BaseModel):
     remedy: Literal["seal", "expunge"]
     scenario: Literal["default", "clumped", "not_clumped"] = "default"
     reason: str | None = None
-    # Clearing is itself an append-only override row, so it needs an author too.
-    overridden_by: str = Field(..., min_length=1)
 
 
 @app.post("/api/processing/eligibility/overrides/clear")
-def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
+def clear_eligibility_override(
+    body: ClearOverrideRequest,
+    user: dict[str, Any] = Depends(requires("results:override")),
+) -> dict[str, Any]:
     """Remove an active override and return to the automatic engine outcome."""
     connection, _ = _require_db()
     client_id = _client_for_charge(connection, body.charge_id)
@@ -938,6 +1071,9 @@ def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
             require_published=_require_published(),
             persist=False,
             run_by="api",
+            # The engine's own answer goes on the record even while the
+            # result is on hold for everyone.
+            holds=[],
         )
     except RulesetUnavailable as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -955,7 +1091,8 @@ def clear_eligibility_override(body: ClearOverrideRequest) -> dict[str, Any]:
             remedy=body.remedy,
             scenario=body.scenario,
             reason=body.reason or "Override removed; return to automatic result.",
-            overridden_by=body.overridden_by,
+            overridden_by=account_name(user),
+            overridden_by_account=account_id(user),
             engine_outcome=engine_outcome,
             input_sha256=payload.get("input_sha256"),
         )
@@ -980,35 +1117,43 @@ def case_documents(
 ) -> dict[str, Any]:
     trimmed = case_number.strip()
     try:
-        listing = fetch_case_documents(trimmed, timeout=45)
+        if AUTH_MODE == "dev":
+            docs, anomalies = dev_data.synthetic_documents(trimmed), []
+        else:
+            listing = fetch_case_documents(trimmed, timeout=45)
+            docs, anomalies = listing.documents, list(listing.anomalies)
+    except HTTPException:
+        raise
     except Exception as exc:  # noqa: BLE001
         raise HTTPException(
             status_code=502,
             detail=f"Could not load court documents: {type(exc).__name__}: {exc}",
         ) from exc
 
-    for meta in listing.documents:
+    for meta in docs:
         _document_meta[meta.doc_id] = meta
 
     # Titles and typed sentences. Without them the reviewer still has the
     # documents, so a failure here only costs the autofill.
     history: list[Any] = []
     history_error = None
-    try:
-        history = fetch_case_history(trimmed, timeout=45)
-    except Exception as exc:  # noqa: BLE001
-        history_error = f"{type(exc).__name__}: {exc}"
+    # The history is on the live Clerk site, so local development has none.
+    if AUTH_MODE != "dev":
+        try:
+            history = fetch_case_history(trimmed, timeout=45)
+        except Exception as exc:  # noqa: BLE001
+            history_error = f"{type(exc).__name__}: {exc}"
     titles = {row.doc_id: row.title for row in history if row.doc_id}
     can_read = ocr_available()
     # Nearly all of these are scans. Without OCR, downloading them would only
     # cost the Clerk requests.
-    reading = worth_reading(listing.documents, titles) if can_read else []
+    reading = worth_reading(docs, titles) if can_read else []
 
     return {
         "case_number": trimmed,
         "documents": [
             {**document_meta_to_dict(d), "title": titles.get(d.doc_id)}
-            for d in listing.documents
+            for d in docs
         ],
         # The documents to read for autofill, in order, and what the typed
         # history already says.
@@ -1020,12 +1165,14 @@ def case_documents(
         },
         # An empty list for a bad reason must not look like a case with no
         # filings.
-        "anomalies": list(listing.anomalies),
+        "anomalies": anomalies,
     }
 
 
 def _document_bytes(doc_id: str) -> tuple[bytes, str, bool]:
     """A listed document's bytes and type, and whether they were cached."""
+    if AUTH_MODE == "dev":
+        return dev_data.synthetic_pdf(doc_id), "application/pdf", False
     if doc_id in _document_cache:
         return (*_document_cache[doc_id], True)
 
@@ -1117,7 +1264,7 @@ def document_page(doc_id: str, page: int) -> Response:
     )
 
 
-@app.post("/api/processing/cases/validate")
+@app.post("/api/processing/cases/validate", dependencies=[Depends(requires("processing:write"))])
 def validate_case(body: ValidationSaveRequest) -> dict[str, Any]:
     """Save the reviewer's validation, then run eligibility on what they signed.
 
@@ -1240,7 +1387,59 @@ def _active_overrides_for_case(
     return found
 
 
-@app.post("/api/processing/cases/export")
+def _refuse_held_export(connection: sqlite3.Connection, case_id: int) -> None:
+    """Refuse a workbook that would carry a result from a questioned rule.
+
+    The workbook is built from the recorded assessment, which holds the
+    engine's own answer, so the hold on screen has to be applied here too. An
+    assessment made before a rule was corrected is refused for the same reason.
+    """
+    client_id = _client_for_case(connection, case_id)
+    latest = connection.execute(
+        "SELECT MAX(id) FROM evaluations WHERE client_id = ?", (client_id,)
+    ).fetchone()[0]
+    if latest is None:
+        return
+    try:
+        live = select_ruleset(connection, require_published=_require_published())
+    except RulesetUnavailable:
+        return
+    rule_requests.settle(connection, live["id"])
+
+    def affected(holds: list[dict[str, Any]]) -> str:
+        if not holds:
+            return ""
+        payload = evaluate_client(
+            connection,
+            client_id=client_id,
+            case_id=case_id,
+            require_published=_require_published(),
+            persist=False,
+            holds=holds,
+        )
+        return "; ".join(dict.fromkeys(hold["rule"] for hold in payload["holds"]))
+
+    if rules := affected(rule_requests.active_holds(connection)):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "This case has results on hold, because a rule they use is "
+                f"under review: {rules}. It can be exported once the hold is "
+                "lifted."
+            ),
+        )
+    if rules := affected(rule_requests.corrected_since(connection, int(latest))):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "A rule this case uses has been corrected since it was last "
+                f"assessed: {rules}. Open the case again to assess it under the "
+                "corrected rule, then export."
+            ),
+        )
+
+
+@app.post("/api/processing/cases/export", dependencies=[Depends(requires("processing:write"))])
 def export_case(body: ExportRequest) -> Response:
     connection, _ = _require_db()
 
@@ -1269,12 +1468,16 @@ def export_case(body: ExportRequest) -> Response:
             ),
         )
 
+    _refuse_held_export(connection, body.case_id)
+
     try:
         content = export_case_chs_xlsx(
             connection,
             case_id=body.case_id,
             signed_by=body.signed_by,
         )
+        if AUTH_MODE == "dev":
+            content = dev_data.sign_dev_workbook(content)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:  # noqa: BLE001
@@ -1331,7 +1534,23 @@ def get_ruleset(version: str) -> dict[str, Any]:
         raise _admin_error(exc) from exc
 
 
-@app.post("/api/processing/rulesets")
+@app.get("/api/processing/rulesets/{version}/flowchart")
+def get_ruleset_flowchart(version: str) -> dict[str, Any]:
+    """The decision logic as a chart, drawn with this ruleset's periods."""
+    connection, _ = _require_db()
+    try:
+        detail = rules_admin.ruleset_detail(connection, version)
+    except rules_admin.RulesetAdminError as exc:
+        raise _admin_error(exc) from exc
+    return {
+        **detail,
+        "charts": flowchart_payload(
+            load_waiting_periods(connection, detail["ruleset"]["id"])
+        ),
+    }
+
+
+@app.post("/api/processing/rulesets", dependencies=[Depends(requires("rules:write"))])
 def create_ruleset_draft(body: DraftRequest) -> dict[str, Any]:
     connection, _ = _require_db()
     try:
@@ -1347,7 +1566,7 @@ def create_ruleset_draft(body: DraftRequest) -> dict[str, Any]:
         raise _admin_error(exc) from exc
 
 
-@app.patch("/api/processing/rulesets/{version}")
+@app.patch("/api/processing/rulesets/{version}", dependencies=[Depends(requires("rules:write"))])
 def patch_ruleset_meta(version: str, body: RulesetMetaRequest) -> dict[str, Any]:
     connection, _ = _require_db()
     try:
@@ -1362,7 +1581,7 @@ def patch_ruleset_meta(version: str, body: RulesetMetaRequest) -> dict[str, Any]
         raise _admin_error(exc) from exc
 
 
-@app.delete("/api/processing/rulesets/{version}")
+@app.delete("/api/processing/rulesets/{version}", dependencies=[Depends(requires("rules:write"))])
 def delete_ruleset_draft(version: str) -> dict[str, Any]:
     connection, _ = _require_db()
     try:
@@ -1372,8 +1591,10 @@ def delete_ruleset_draft(version: str) -> dict[str, Any]:
     return {"discarded": version}
 
 
-@app.put("/api/processing/rulesets/{version}/degree")
-def put_offense_degree(version: str, body: DegreeRequest) -> dict[str, Any]:
+@app.put("/api/processing/rulesets/{version}/degree", dependencies=[Depends(requires("rules:write"))])
+def put_offense_degree(
+    version: str, body: DegreeRequest, request: Request
+) -> dict[str, Any]:
     connection, _ = _require_db()
     try:
         return rules_admin.set_offense_degree(
@@ -1384,13 +1605,13 @@ def put_offense_degree(version: str, body: DegreeRequest) -> dict[str, Any]:
             degree=body.degree,
             degree_citation=body.degree_citation,
             degree_note=body.degree_note,
-            edited_by=body.edited_by,
+            edited_by=account_name(request.state.principal),
         )
     except rules_admin.RulesetAdminError as exc:
         raise _admin_error(exc) from exc
 
 
-@app.put("/api/processing/rulesets/{version}/flag")
+@app.put("/api/processing/rulesets/{version}/flag", dependencies=[Depends(requires("rules:write"))])
 def put_offense_flag(version: str, body: FlagRequest) -> dict[str, Any]:
     connection, _ = _require_db()
     try:
@@ -1408,7 +1629,7 @@ def put_offense_flag(version: str, body: FlagRequest) -> dict[str, Any]:
         raise _admin_error(exc) from exc
 
 
-@app.put("/api/processing/rulesets/{version}/waiting-period")
+@app.put("/api/processing/rulesets/{version}/waiting-period", dependencies=[Depends(requires("rules:write"))])
 def put_waiting_period(
     version: str, body: WaitingPeriodRequest
 ) -> dict[str, Any]:
@@ -1442,3 +1663,119 @@ def export_ruleset_seed(version: str) -> Response:
         media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
+
+
+# ---------------------------------------------------------------------------
+# Rule change requests: anyone may question a rule, which holds the results
+# that use it until somebody else reviews it. See eligibility/rule_requests.py.
+# ---------------------------------------------------------------------------
+
+
+class RuleChangeRequest(BaseModel):
+    """One rule that looks wrong, and why. Always about a specific rule."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["offense", "waiting_period"]
+    section: str | None = None
+    subsection: str = ""
+    remedy: Literal["seal", "expunge"] | None = None
+    level: str | None = None
+    description: str = Field(..., min_length=3, max_length=2000)
+
+
+class RuleReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["accept", "reject"]
+    note: str = Field(..., min_length=3, max_length=2000)
+
+
+def _actor(user: dict[str, Any]) -> rule_requests.Actor:
+    return rule_requests.Actor(account=account_id(user), name=account_name(user))
+
+
+def _live_ruleset_id(connection: sqlite3.Connection) -> int:
+    try:
+        return select_ruleset(connection, require_published=_require_published())["id"]
+    except RulesetUnavailable as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+
+def _rule_requests_for(
+    connection: sqlite3.Connection, user: dict[str, Any]
+) -> dict[str, Any]:
+    """The list, with what this account may do about each one."""
+    may_review = "rules:review" in user["permissions"]
+    may_review_own = "rules:review_own" in user["permissions"]
+    requests = rule_requests.list_requests(connection)
+    for item in requests:
+        own = item.pop("requested_by_account") == account_id(user)
+        for review in item["reviews"]:
+            review.pop("reviewed_by_account")
+        item["own"] = own
+        item["can_review"] = (
+            item["holding"] and may_review and (may_review_own or not own)
+        )
+    return {"requests": requests}
+
+
+@app.get("/api/processing/rule-requests")
+def list_rule_requests(
+    user: dict[str, Any] = Depends(requires("rules:read")),
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    rule_requests.settle(connection, _live_ruleset_id(connection))
+    return _rule_requests_for(connection, user)
+
+
+@app.post("/api/processing/rule-requests")
+def create_rule_request(
+    body: RuleChangeRequest,
+    user: dict[str, Any] = Depends(requires("rules:request")),
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    try:
+        rule_requests.create_request(
+            connection,
+            live_ruleset_id=_live_ruleset_id(connection),
+            target_kind=body.kind,
+            section=body.section,
+            subsection=body.subsection,
+            remedy=body.remedy,
+            level=body.level,
+            description=body.description,
+            actor=_actor(user),
+        )
+    except rule_requests.RuleRequestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return _rule_requests_for(connection, user)
+
+
+@app.post("/api/processing/rule-requests/{request_id}/review")
+def review_rule_request(
+    request_id: int,
+    body: RuleReviewRequest,
+    user: dict[str, Any] = Depends(requires("rules:review")),
+) -> dict[str, Any]:
+    connection, _ = _require_db()
+    live = _live_ruleset_id(connection)
+    # A correction may have landed since the reviewer opened the page.
+    rule_requests.settle(connection, live)
+    try:
+        rule_requests.review_request(
+            connection,
+            request_id=request_id,
+            decision=body.decision,
+            note=body.note,
+            actor=_actor(user),
+            may_review_own="rules:review_own" in user["permissions"],
+        )
+    except rule_requests.OwnRequest as exc:
+        raise permission_denied(str(exc)) from exc
+    except rule_requests.RuleRequestClosed as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except rule_requests.RuleRequestError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    rule_requests.settle(connection, live)
+    return _rule_requests_for(connection, user)

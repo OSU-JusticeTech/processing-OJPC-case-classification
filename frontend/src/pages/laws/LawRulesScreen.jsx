@@ -1,21 +1,28 @@
+import { sessionVersion, createSessionObjectUrl, revokeSessionObjectUrl } from '../../state/sessionData.js'
 import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 import {
   createDraft,
   discardDraft,
   fetchRuleset,
   listRulesets,
-  seedFileUrl,
+  downloadSeedFile,
+  listRuleRequests,
+  requestRuleChange,
+  reviewRuleRequest,
   setOffenseDegree,
   setOffenseFlag,
   setWaitingPeriod,
 } from '../../api/laws.js'
 import AppNav from '../../shared/AppNav.jsx'
+import { useAuth } from '../auth/AuthContext.jsx'
 // Shared page chrome (.card, .case-table, .button-*, .banner, ...) comes from
 // ProcessingScreen.css, same as the Stored page, so this screen matches the
 // rest of the app by construction rather than by restating its rules.
 import '../processing/ProcessingScreen.css'
 import './LawRulesScreen.css'
 import OffenseEditor from './OffenseEditor.jsx'
+import RuleRequests from './RuleRequests.jsx'
 import WaitingPeriodTable from './WaitingPeriodTable.jsx'
 import { FLAG_LABEL, STATUS_NOTE, degreeLabel, statuteLabel } from './labels.js'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
@@ -34,6 +41,10 @@ function matches(offense, query) {
 }
 
 export default function LawRulesScreen() {
+  const { user } = useAuth()
+  const canEdit = Boolean(user?.permissions?.includes('rules:write'))
+  const canRequest = Boolean(user?.permissions?.includes('rules:request'))
+  const [requests, setRequests] = useState([])
   const [vocab, setVocab] = useState(null)
   const [rulesets, setRulesets] = useState([])
   const [version, setVersion] = useState('')
@@ -52,6 +63,7 @@ export default function LawRulesScreen() {
     try {
       const body = await listRulesets()
       setVocab(body)
+      setRequests(await listRuleRequests())
       setRulesets(body.rulesets || [])
       const pick =
         preferred ||
@@ -108,8 +120,42 @@ export default function LawRulesScreen() {
     }
   }
 
+  /** Resolves to whether it was saved, so a refused form keeps its text. */
+  async function runRequest(action, successMessage) {
+    setBusy(true)
+    setError(null)
+    setNotice(null)
+    try {
+      setRequests(await action())
+      setNotice(successMessage)
+      return true
+    } catch (err) {
+      setError(err.message || 'That could not be saved.')
+      return false
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const onRequest = canRequest
+    ? (target, description) =>
+        runRequest(
+          () => requestRuleChange(target, description),
+          'Request sent. Results that use this rule are on hold until it is reviewed.',
+        )
+    : null
+  const underReview = (kind, a, b) =>
+    requests.some(
+      ({ holding, target }) =>
+        holding &&
+        target.kind === kind &&
+        (kind === 'offense'
+          ? target.section === a && (target.subsection || '') === (b || '')
+          : target.remedy === a && target.level === b),
+    )
+
   const ruleset = detail?.ruleset
-  const editable = Boolean(ruleset?.editable)
+  const editable = canEdit && Boolean(ruleset?.editable)
   const offenses = detail?.offenses ?? []
   const visible = useMemo(
     () => offenses.filter((offense) => matches(offense, query)),
@@ -139,6 +185,27 @@ export default function LawRulesScreen() {
       )
     } catch (err) {
       setError(err.message || 'Could not start a draft.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function handleExport() {
+    const session = sessionVersion()
+    setBusy(true)
+    setError(null)
+    try {
+      const blob = await downloadSeedFile(version)
+      const url = createSessionObjectUrl(blob, session)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `ruleset-${version.replace(/[^a-zA-Z0-9_-]/g, '-')}.json`
+      document.body.append(link)
+      link.click()
+      link.remove()
+      revokeSessionObjectUrl(url)
+    } catch (err) {
+      setError(err.message || 'Could not export the seed file.')
     } finally {
       setBusy(false)
     }
@@ -178,6 +245,7 @@ export default function LawRulesScreen() {
 
         <section className="card">
           <h2 className="card-title">Ruleset</h2>
+          {!canEdit && <p className="hint">Your role can read these rules and request a change. Only a rule editor or an admin can edit a draft.</p>}
 
           {loading && <p className="hint">Loading rulesets…</p>}
 
@@ -200,7 +268,15 @@ export default function LawRulesScreen() {
                     </option>
                   ))}
                 </select>
-                <button
+                {version && (
+                  <Link
+                    className="button-secondary laws-download"
+                    to={`/laws/flowchart?version=${encodeURIComponent(version)}`}
+                  >
+                    View decision flowchart
+                  </Link>
+                )}
+                {canEdit && <button
                   type="button"
                   className="button-secondary"
                   disabled={busy || !version}
@@ -213,16 +289,17 @@ export default function LawRulesScreen() {
                   }
                 >
                   Start a draft from this
-                </button>
+                </button>}
                 {editable && (
                   <>
-                    <a
+                    <button
+                      type="button"
                       className="button-secondary laws-download"
-                      href={seedFileUrl(version)}
-                      download
+                      onClick={handleExport}
+                      disabled={busy}
                     >
                       Export seed file
-                    </a>
+                    </button>
                     <button
                       type="button"
                       className="button-secondary"
@@ -299,7 +376,24 @@ export default function LawRulesScreen() {
         </section>
 
         {detail && (
+          <RuleRequests
+            requests={requests}
+            busy={busy}
+            onReview={(request, review) =>
+              runRequest(
+                () => reviewRuleRequest(request.id, review),
+                review.decision === 'accept'
+                  ? `Accepted. Results that use ${request.rule} stay on hold until the corrected rule is in use.`
+                  : `Declined. The hold on ${request.rule} is lifted.`,
+              )
+            }
+          />
+        )}
+
+        {detail && (
           <WaitingPeriodTable
+            onRequest={onRequest}
+            underReview={underReview}
             periods={detail.waiting_periods}
             editable={editable}
             measuredFromOptions={vocab?.measured_from ?? ['discharge']}
@@ -380,7 +474,12 @@ export default function LawRulesScreen() {
                         <td>
                           {statuteLabel(offense.section, offense.subsection)}
                         </td>
-                        <td>{offense.name}</td>
+                        <td>
+                          {offense.name}
+                          {underReview('offense', offense.section, offense.subsection) && (
+                            <span className="laws-badge">under review</span>
+                          )}
+                        </td>
                         <td>
                           {degreeLabel(offense.degree)}
                           {offense.degree_overridden && (
@@ -425,7 +524,9 @@ export default function LawRulesScreen() {
 
         {openOffense && (
           <OffenseEditor
+            key={openOffense.id}
             offense={openOffense}
+            onRequest={onRequest}
             editable={editable}
             degrees={vocab?.degrees ?? []}
             flags={vocab?.flags ?? []}

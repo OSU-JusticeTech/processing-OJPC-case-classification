@@ -20,6 +20,8 @@ from scraper.hamilton_docs import (
     fetch_document_bytes,
 )
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 ENTRY = CourtDocumentMeta(
     "7", "08/12/2019", "Entry", "", "1", "x.pdf", forms.CASE, "Y", None, True
 )

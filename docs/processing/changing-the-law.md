@@ -47,9 +47,36 @@ next deploy is worse than one the screen declines to make.
 
 ---
 
+## Questioning a rule
+
+Anyone with access can say a rule looks wrong. In **Law Rules**, open the offence or find
+the waiting period, and choose **Request a change**. The request is always about one rule.
+
+**What is held.** Until the request is settled, every result that goes through that rule shows
+**On hold** for everyone, without the engine's answer, and the case cannot be exported. Other
+results are unaffected. For an offence, that is each conviction under the statute, and where the
+statute is R.C. 2921.43, also the other convictions whose waiting period it sets. For a waiting
+period, it is each result that used that period. An attorney can still record their own
+determination as an override.
+
+**Who reviews it.** An attorney, a rule editor or an admin, with a reason. Only an admin can
+review their own request.
+
+| Decision | The hold |
+|---|---|
+| Declined | Lifts straight away. |
+| Accepted | Stays until the rule in use has changed. Make the change by the path below. The app notices once the new rules are loaded. |
+
+An accepted request can still be declined later, if the rule turns out to be right. A case
+assessed before the correction has to be opened again before it can be exported.
+
+Every request and review is kept with the account that made it. Do not put client details in one.
+
+---
+
 ## The path a change takes
 
-1. **Start a draft** from the ruleset currently in force. The draft copies every flag, waiting
+1. **Start a draft** (a rule editor or an admin) from the ruleset currently in force. The draft copies every flag, waiting
    period and degree, and can then diverge. The source stays in force and keeps answering
    questions; closing its effective window is part of publishing the new rules, not of drafting
    them.
@@ -107,6 +134,23 @@ The `needs_fact_check` marker on a flag is the middle ground: the tool asks a qu
 than barring the charge. That is how the R.C. 2950.01 extended definition is handled, where an
 offence is sexually oriented only if the case facts establish sexual motivation or a qualifying
 victim age.
+
+---
+
+## The decision flowchart
+
+**View decision flowchart** on the Law Rules tab shows every question the engine asks, every
+answer, and where each one leads. It draws whichever ruleset is selected, so a draft can be
+checked as a picture before it is exported.
+
+| Change | What happens to the chart |
+|---|---|
+| A waiting period, a flag or a degree | Nothing to do. Periods and statute lists are read from the ruleset. |
+| The logic in `rules.py`: a new exclusion, a new fact, a different order | Update `processing/src/eligibility/flowchart.py` in the same pull request. |
+
+`processing/tests/eligibility/test_flowchart.py` follows the chart for thousands of generated
+charges and compares each one with the engine: same steps, same answer, same date. It fails when
+the two disagree. It cannot judge wording, so a person should read any changed text.
 
 ---
 

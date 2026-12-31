@@ -7,14 +7,44 @@ path math in a single place and independent of how deep a test file sits.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+
+import pytest
 
 SRC_DIR = Path(__file__).resolve().parent.parent / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
 
+# Test collection imports the production application. Keep that application in
+# Entra mode even when pytest is launched from a local-demo shell. Local-mode
+# tests create a separate app with the actual socket/runtime guards enabled.
+os.environ["AUTH_MODE"] = "entra"
+
+
+@pytest.fixture
+def authorized_processing_api(monkeypatch):
+    """Stand in for a signed-in user in workflow tests.
+
+    Security tests do not use this: they run the real middleware against
+    synthetic signed tokens. Production has no switch that bypasses sign-in.
+    """
+    from api import auth as api_auth
+    from api.roles import permissions_for
+
+    principal = {
+        "tid": "11111111-1111-4111-8111-111111111111",
+        "oid": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+        "name": "Synthetic Admin",
+        "email": "admin@example.invalid",
+        "roles": ["admin"],
+        "permissions": permissions_for(["admin"]),
+    }
+    # Read on each request, so a test can change who is signed in.
+    monkeypatch.setattr(api_auth, "authenticate_bearer", lambda _header: principal)
+    return principal
 # --- the live canary ----------------------------------------------------
 #
 # One test talks to courtclerk.org for real. It is the only check that can
@@ -22,11 +52,6 @@ if str(SRC_DIR) not in sys.path:
 # fails when their site is merely down, so it must never gate a merge. It
 # runs when OJPC_LIVE_CANARY=1 is set, which the scheduled workflow does
 # and nothing else does.
-
-import os
-
-import pytest
-
 
 def pytest_configure(config):
     config.addinivalue_line(

@@ -2,12 +2,12 @@
 #
 # Two things matter here. The /api path split, because the two APIs share the
 # /api prefix and only the path tells them apart. And the single origin, which
-# is what lets the browser talk to both: the Submission API has no CORS
-# configuration, so a second hostname would be blocked outright.
+# is what lets the browser talk to both: each API answers only the origin it is
+# configured for, so a second hostname would be blocked outright.
 #
-# No TLS and no password: this listens inside the container, and only
+# No TLS, and sign-in is checked by the two APIs rather than here: this listens inside the container, and only
 # 127.0.0.1 on the host is mapped to it. Nothing here is reachable from the
-# network. A hosted deployment needs both added.
+# network. A hosted deployment needs TLS added.
 
 :3000 {
 	# More specific first. Caddy orders handle blocks by path specificity, so

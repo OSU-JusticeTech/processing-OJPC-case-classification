@@ -60,6 +60,7 @@ export default function ApplicationLayout() {
       <div className="application-layout">
         <nav className="application-sidebar" aria-label="Application">
           <p className="application-sidebar-name">{applicationName}</p>
+          <p className="application-sidebar-hint">Refreshing or closing this tab, signing out, or letting your session expire clears all applications in this tab.</p>
           <ol className="progress-steps">
             {STEPS.map((step, index) => {
               const reachable = !step.needsCases || hasCases

@@ -118,6 +118,11 @@ def map_charges_to_offenses(connection: sqlite3.Connection) -> dict[str, int]:
     """
     from .loader import split_statute_code
 
+    # Take the write lock before looking for unmapped charges. Two requests that
+    # both found the same one would otherwise both try to insert its mapping.
+    if not connection.in_transaction:
+        connection.execute("BEGIN IMMEDIATE")
+
     stats = {"mapped": 0, "already_mapped": 0, "unmatched": 0, "unparseable": 0}
     rows = connection.execute(
         """

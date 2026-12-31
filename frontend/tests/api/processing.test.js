@@ -1,6 +1,15 @@
+// Request shape only; sign-in is exercised in tests/authentication.test.jsx.
+vi.mock('../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: vi.fn((_service, ...args) => fetch(...args)),
+}))
+
+import { authorizedFetch } from '../../src/api/auth.js'
 import {
   clearEligibilityOverride,
   saveEligibilityOverride,
+  fetchCourtDocumentPage,
+  readCourtDocument,
 } from '../../src/api/processing.js'
 
 // These two call the real module rather than a mock on purpose. The override
@@ -19,16 +28,16 @@ describe('eligibility override transport', () => {
     vi.restoreAllMocks()
   })
 
-  it('posts the override with the reviewer it is attributed to', async () => {
+  it('posts the override and leaves the reviewer to the server', async () => {
     const fetch = okJson({ charges: [] })
 
+    authorizedFetch.mockClear()
     const payload = await saveEligibilityOverride({
       chargeId: 11,
       remedy: 'seal',
       scenario: 'default',
       overriddenOutcome: 'likely_ineligible',
       reason: 'Attorney read the judgment entry.',
-      overriddenBy: 'counsel@ohiojpc.org',
     })
 
     expect(payload).toEqual({ charges: [] })
@@ -42,17 +51,15 @@ describe('eligibility override transport', () => {
       scenario: 'default',
       overridden_outcome: 'likely_ineligible',
       reason: 'Attorney read the judgment entry.',
-      overridden_by: 'counsel@ohiojpc.org',
     })
   })
 
-  it('posts the clear with the reviewer it is attributed to', async () => {
+  it('posts the clear and leaves the reviewer to the server', async () => {
     const fetch = okJson({ charges: [] })
 
     await clearEligibilityOverride({
       chargeId: 11,
       remedy: 'expunge',
-      overriddenBy: 'counsel@ohiojpc.org',
     })
 
     const [url, init] = fetch.mock.calls[0]
@@ -62,7 +69,6 @@ describe('eligibility override transport', () => {
       remedy: 'expunge',
       scenario: 'default',
       reason: null,
-      overridden_by: 'counsel@ohiojpc.org',
     })
   })
 
@@ -78,8 +84,30 @@ describe('eligibility override transport', () => {
         remedy: 'seal',
         overriddenOutcome: 'likely_ineligible',
         reason: 'No author supplied.',
-        overriddenBy: '',
       }),
     ).rejects.toThrow('overridden_by is required.')
+  })
+})
+
+describe('autofill requests', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('sends the access token when reading a document or a page of it', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ findings: [] }),
+      blob: async () => new Blob(['png']),
+    })
+    authorizedFetch.mockClear()
+
+    await readCourtDocument('7')
+    await fetchCourtDocumentPage('7', 2)
+
+    expect(authorizedFetch.mock.calls).toEqual([
+      ['processing', '/api/processing/cases/documents/7/facts'],
+      ['processing', '/api/processing/cases/documents/7/pages/2'],
+    ])
   })
 })
