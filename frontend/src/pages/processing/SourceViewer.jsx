@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchCourtDocumentPage } from '../../api/processing.js'
 
+/** "Judgment entry: sentence, page 1" */
+export function sourceName(source) {
+  if (source.history) return `Case history, ${source.history.date}`
+  return `${source.document_type || 'Court document'}, page ${source.page}`
+}
+
 /** Where a value came from: a page of a document, or a case history row. */
 export default function SourceViewer({ source }) {
   return source.history ? (
@@ -40,19 +46,16 @@ function HistorySource({ source }) {
  * scan and a typed document are highlighted the same way.
  */
 function PageSource({ source }) {
-  const [page, setPage] = useState(source.page)
   const [url, setUrl] = useState(null)
   const [error, setError] = useState(null)
   const mark = useRef(null)
-
-  useEffect(() => setPage(source.page), [source])
 
   useEffect(() => {
     let cancelled = false
     let made = null
     setUrl(null)
     setError(null)
-    fetchCourtDocumentPage(source.doc_id, page)
+    fetchCourtDocumentPage(source.doc_id, source.page)
       .then((blob) => {
         if (cancelled) return
         made = URL.createObjectURL(blob)
@@ -65,7 +68,7 @@ function PageSource({ source }) {
       cancelled = true
       if (made) URL.revokeObjectURL(made)
     }
-  }, [source.doc_id, page])
+  }, [source.doc_id, source.page])
 
   function reveal() {
     mark.current?.scrollIntoView?.({ block: 'center', behavior: 'smooth' })
@@ -76,40 +79,8 @@ function PageSource({ source }) {
     if (url) reveal()
   }, [source, url])
 
-  const boxes = page === source.page ? source.boxes : []
-
   return (
     <div className="source-viewer">
-      <div className="source-pager">
-        <button
-          type="button"
-          className="button-secondary doc-toolbar-btn"
-          disabled={page <= 1}
-          onClick={() => setPage(page - 1)}
-        >
-          Previous page
-        </button>
-        <span>
-          Page {page} of {source.page_count}
-        </span>
-        <button
-          type="button"
-          className="button-secondary doc-toolbar-btn"
-          disabled={page >= source.page_count}
-          onClick={() => setPage(page + 1)}
-        >
-          Next page
-        </button>
-        {page !== source.page && (
-          <button
-            type="button"
-            className="link-button"
-            onClick={() => setPage(source.page)}
-          >
-            Back to the highlight
-          </button>
-        )}
-      </div>
       {error && (
         <p className="banner banner--error" role="alert">
           {error}
@@ -120,10 +91,10 @@ function PageSource({ source }) {
         <div className="source-page">
           <img
             src={url}
-            alt={`Page ${page} of ${source.document_type || 'court document'}`}
+            alt={`Page ${source.page} of ${source.document_type || 'court document'}`}
             onLoad={reveal}
           />
-          {boxes.map((box, index) => (
+          {source.boxes.map((box, index) => (
             <span
               key={index}
               ref={index === 0 ? mark : undefined}

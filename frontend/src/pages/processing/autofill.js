@@ -111,11 +111,16 @@ function locate(finding, form) {
   }
 }
 
+/** Whether a source says what the field holds now. */
+export function agrees(fill, offer) {
+  return !isBlank(fill.value) && sameValue(fill.field, fill.value, offer.value)
+}
+
 /**
  * Place one document's findings.
  *
- * Returns the fills to remember and the values to write into the form. The
- * caller passes documents in the order they should win; a later document that
+ * Returns the fills to remember and the values to write into the form. A fill
+ * holds the field's current value and every source found for it. The caller passes documents in the order they should win; a later document that
  * disagrees is kept alongside, so the disagreement is visible.
  */
 export function placeFindings(findings, form, fills) {
@@ -130,19 +135,31 @@ export function placeFindings(findings, form, fills) {
     const existing = nextFills[key]
 
     if (existing) {
-      if (finding.only_if_blank) continue
-      const known = [existing, ...existing.others]
-      if (!known.some((o) => sameValue(finding.field, o.value, finding.value))) {
-        nextFills[key] = { ...existing, others: [...existing.others, offer] }
+      // Another place saying the same thing is worth stepping to. A summary
+      // worded differently is not a disagreement worth raising.
+      if (!finding.only_if_blank || agrees(existing, offer)) {
+        nextFills[key] = { ...existing, offers: [...existing.offers, offer] }
       }
       continue
     }
 
     if (isBlank(place.current)) {
-      nextFills[key] = { ...offer, label, status: UNCHECKED, others: [] }
+      nextFills[key] = {
+        label,
+        field: finding.field,
+        status: UNCHECKED,
+        value: finding.value,
+        offers: [offer],
+      }
       values[key] = finding.value
     } else if (!finding.only_if_blank && !sameValue(finding.field, place.current, finding.value)) {
-      nextFills[key] = { ...offer, label, status: DIFFERS, others: [] }
+      nextFills[key] = {
+        label,
+        field: finding.field,
+        status: DIFFERS,
+        value: place.current,
+        offers: [offer],
+      }
     }
   }
 

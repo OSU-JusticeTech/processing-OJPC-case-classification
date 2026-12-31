@@ -12,7 +12,6 @@ import AutofillField from './AutofillField.jsx'
 import {
   CONFIRMED,
   EDITED,
-  UNCHECKED,
   caseKey,
   chargeKey,
   clientKey,
@@ -20,7 +19,7 @@ import {
   uncheckedFills,
 } from './autofill.js'
 import ConfirmSignModal from './ConfirmSignModal.jsx'
-import SourceViewer from './SourceViewer.jsx'
+import SourceViewer, { sourceName } from './SourceViewer.jsx'
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
 import ParseWarning from '../../shared/ParseWarning.jsx'
 
@@ -157,7 +156,7 @@ export default function ValidationStep({
   const [confirmOpen, setConfirmOpen] = useState(false)
   // Values filled from court documents, by form field. See autofill.js.
   const [fills, setFills] = useState({})
-  // The filled field whose source is on screen: { key, offer }.
+  // The filled field whose source is on screen, and which one: { key, index }.
   const [shown, setShown] = useState(null)
   const [reading, setReading] = useState(null)
   const [unread, setUnread] = useState([])
@@ -322,31 +321,37 @@ export default function ValidationStep({
     setFills((prev) => (prev[key] ? { ...prev, [key]: { ...prev[key], ...patch } } : prev))
   }
 
-  function showSource(key, offer) {
+  function showSource(key) {
     closeDocument()
-    setShown({ key, offer })
+    setShown({ key, index: 0 })
+  }
+
+  /** Next and Back wrap around, as find-in-page does. */
+  function stepSource(by) {
+    const count = fills[shown.key].offers.length
+    setShown({ ...shown, index: (shown.index + by + count) % count })
   }
 
   const autofill = {
     fills,
-    activeKey: shown?.key,
+    shown,
     showSource,
     confirm: (key) => setFillStatus(key, { status: CONFIRMED }),
-    choose: (key, offer) => {
-      writeValues({ [key]: offer.value })
-      setFillStatus(key, { ...offer, status: CONFIRMED, others: [] })
+    use: (key, value) => {
+      writeValues({ [key]: value })
+      setFillStatus(key, { status: CONFIRMED, value })
     },
   }
   const unchecked = uncheckedFills(fills)
 
   function updateClient(field, value) {
     setClient((prev) => ({ ...prev, [field]: value }))
-    setFillStatus(clientKey(field), { status: EDITED })
+    setFillStatus(clientKey(field), { status: EDITED, value })
   }
 
   function updateCase(field, value) {
     setCaseFields((prev) => ({ ...prev, [field]: value }))
-    setFillStatus(caseKey(field), { status: EDITED })
+    setFillStatus(caseKey(field), { status: EDITED, value })
   }
 
   function handleConfirm() {
@@ -354,15 +359,15 @@ export default function ValidationStep({
     // looked at must not go in under their name.
     if (unchecked.length > 0) {
       setAskToCheck(true)
-      showSource(unchecked[0].key, unchecked[0])
+      showSource(unchecked[0].key)
       return
     }
     setConfirmOpen(true)
   }
 
   function updateCharge(index, patch) {
-    for (const field of Object.keys(patch)) {
-      setFillStatus(chargeKey(charges[index].id, field), { status: EDITED })
+    for (const [field, value] of Object.entries(patch)) {
+      setFillStatus(chargeKey(charges[index].id, field), { status: EDITED, value })
     }
     setCharges((rows) =>
       rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
@@ -465,6 +470,7 @@ export default function ValidationStep({
 
   const docOpen = Boolean(activeDoc || shown)
   const shownFill = shown && fills[shown.key]
+  const shownSource = shownFill?.offers[shown.index].source
 
   return (
     <>
@@ -846,7 +852,7 @@ export default function ValidationStep({
           <aside
             className={`validate-right${docOpen ? ' validate-right--viewer' : ' card'}`}
           >
-            {shown ? (
+            {shownSource ? (
               <div className="doc-viewer-panel">
                 <div className="doc-viewer-toolbar" role="toolbar" aria-label="Source actions">
                   <button
@@ -856,34 +862,46 @@ export default function ValidationStep({
                   >
                     Close
                   </button>
-                  {shown.offer.source.doc_id && (
+                  {shownSource.doc_id && (
                     <button
                       type="button"
                       className="button-secondary doc-toolbar-btn"
                       onClick={() =>
                         openDocument(
-                          documents.find((d) => d.doc_id === shown.offer.source.doc_id),
+                          documents.find((d) => d.doc_id === shownSource.doc_id),
                         )
                       }
                     >
                       Open full document
                     </button>
                   )}
-                  <p className="source-value">
-                    {shownFill?.label}: <strong>{shown.offer.value}</strong>
+                  <p className="source-name">
+                    <strong>{shownFill.label}</strong>
+                    <span>{sourceName(shownSource)}</span>
                   </p>
-                  {shownFill?.status === UNCHECKED &&
-                    shownFill.value === shown.offer.value && (
-                      <button
-                        type="button"
-                        className="button-primary doc-toolbar-btn"
-                        onClick={() => autofill.confirm(shown.key)}
-                      >
-                        Confirm value
-                      </button>
-                    )}
+                  <span className="source-count" aria-live="polite">
+                    {shown.index + 1}/{shownFill.offers.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="button-secondary doc-toolbar-btn"
+                    aria-label="Previous source"
+                    disabled={shownFill.offers.length < 2}
+                    onClick={() => stepSource(-1)}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="button-secondary doc-toolbar-btn"
+                    aria-label="Next source"
+                    disabled={shownFill.offers.length < 2}
+                    onClick={() => stepSource(1)}
+                  >
+                    Next
+                  </button>
                 </div>
-                <SourceViewer source={shown.offer.source} />
+                <SourceViewer source={shownSource} />
               </div>
             ) : activeDoc ? (
               <div className="doc-viewer-panel">

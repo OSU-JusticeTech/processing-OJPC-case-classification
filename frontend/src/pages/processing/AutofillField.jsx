@@ -1,4 +1,4 @@
-import { CONFIRMED, DIFFERS, EDITED, UNCHECKED } from './autofill.js'
+import { CONFIRMED, DIFFERS, EDITED, UNCHECKED, agrees } from './autofill.js'
 
 /**
  * A form field that may have been filled from a court document.
@@ -7,99 +7,75 @@ import { CONFIRMED, DIFFERS, EDITED, UNCHECKED } from './autofill.js'
  * so a fill arriving while someone is typing does not remount the input and
  * drop their focus.
  */
-export default function AutofillField({
-  fieldKey,
-  autofill,
-  wide = false,
-  children,
-}) {
+export default function AutofillField({ fieldKey, autofill, children }) {
   const fill = autofill.fills[fieldKey]
+  const active = Boolean(fill) && autofill.shown?.key === fieldKey
   const classes = ['autofill']
-  if (wide) classes.push('stack-field--wide')
-  if (fill) classes.push(`autofill--${fill.status}`)
-  if (fill && autofill.activeKey === fieldKey) classes.push('autofill--active')
+  if (fill) classes.push('autofill--sourced', `autofill--${fill.status}`)
+  if (active) classes.push('autofill--active')
+
+  function open() {
+    // A second click inside the field is for editing; keep the reviewer's
+    // place in its sources.
+    if (!active) autofill.showSource(fieldKey)
+  }
 
   return (
     <div className={classes.join(' ')} data-autofill={fieldKey}>
-      {/* Clicking the highlighted value shows its source. The buttons below
-          do the same from the keyboard. */}
+      {/* Tabbing into the field does what clicking it does. */}
       <div
-        onClick={
-          fill?.status === UNCHECKED
-            ? () => autofill.showSource(fieldKey, fill)
-            : undefined
-        }
+        onClick={fill ? open : undefined}
+        onKeyUp={fill ? (e) => e.key === 'Tab' && open() : undefined}
       >
         {children}
       </div>
-      {fill && <FillNote fieldKey={fieldKey} fill={fill} autofill={autofill} />}
+      {fill && (
+        <FillAction
+          fieldKey={fieldKey}
+          fill={fill}
+          offer={fill.offers[active ? autofill.shown.index : 0]}
+          active={active}
+          autofill={autofill}
+        />
+      )}
     </div>
   )
 }
 
-function sourceName(source) {
-  if (source.history) return `the case history, ${source.history.date}`
-  return `${source.document_type || 'Court document'}, page ${source.page}`
-}
-
-function FillNote({ fieldKey, fill, autofill }) {
-  const { showSource, confirm, choose } = autofill
-  const offers = fill.status === DIFFERS ? [fill, ...fill.others] : fill.others
+/** Confirm or Use this, for the source on screen, or the first if none is. */
+function FillAction({ fieldKey, fill, offer, active, autofill }) {
+  const same = agrees(fill, offer)
+  const disagree = fill.offers.some((o) => !agrees(fill, o))
+  const canUse = !same && (active || fill.status === DIFFERS)
 
   return (
-    <div className="autofill-note">
-      {fill.status !== DIFFERS && (
-        <p>
-          <span>
-            {fill.status === UNCHECKED && 'Autofilled from '}
-            {fill.status === CONFIRMED && 'Confirmed from '}
-            {fill.status === EDITED && 'Edited. The document was '}
-          </span>
-          <button
-            type="button"
-            className="link-button"
-            aria-label={`Show source for ${fill.label}`}
-            onClick={() => showSource(fieldKey, fill)}
-          >
-            {sourceName(fill.source)}
-          </button>
-          {fill.status === UNCHECKED && (
-            <button
-              type="button"
-              className="autofill-confirm"
-              aria-label={`Confirm ${fill.label}`}
-              onClick={() => confirm(fieldKey)}
-            >
-              Confirm
-            </button>
-          )}
-        </p>
+    <div className="autofill-action">
+      {fill.status === UNCHECKED && same && (
+        <button
+          type="button"
+          className="autofill-button"
+          aria-label={`Confirm ${fill.label}`}
+          onClick={() => autofill.confirm(fieldKey)}
+        >
+          Confirm
+        </button>
       )}
-      {(fill.status === DIFFERS || fill.status === UNCHECKED) &&
-        offers.map((offer) => (
-          <p key={String(offer.value)} className="autofill-offer">
-            <span>
-              {fill.status === DIFFERS ? 'A document says ' : 'Another document says '}
-              <strong>{offer.value}</strong>:{' '}
-            </span>
-            <button
-              type="button"
-              className="link-button"
-              aria-label={`Show where ${fill.label} is ${offer.value}`}
-              onClick={() => showSource(fieldKey, offer)}
-            >
-              {sourceName(offer.source)}
-            </button>
-            <button
-              type="button"
-              className="autofill-confirm"
-              aria-label={`Use ${offer.value} for ${fill.label}`}
-              onClick={() => choose(fieldKey, offer)}
-            >
-              Use this
-            </button>
-          </p>
-        ))}
+      {canUse && (
+        <button
+          type="button"
+          className="autofill-button"
+          aria-label={`Use ${offer.value} for ${fill.label}`}
+          onClick={() => autofill.use(fieldKey, offer.value)}
+        >
+          Use this
+        </button>
+      )}
+      <span>
+        {canUse && `Document says ${offer.value}`}
+        {!canUse && fill.status === UNCHECKED && disagree && 'Documents disagree'}
+        {!canUse && fill.status === CONFIRMED && 'Confirmed'}
+        {!canUse && fill.status === EDITED && 'Edited'}
+      </span>
     </div>
   )
 }

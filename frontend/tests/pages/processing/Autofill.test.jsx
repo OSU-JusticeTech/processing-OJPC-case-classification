@@ -123,11 +123,51 @@ describe('autofill from court documents', () => {
     const use = await screen.findByRole('button', {
       name: 'Use F5 for Count 1: Degree',
     })
+    expect(screen.getByText('Document says F5')).toBeInTheDocument()
     expect(screen.getByLabelText('Degree')).toHaveValue('F4')
     expect(screen.queryByText(/2913\.02\(A\)\(1\)/)).not.toBeInTheDocument()
 
     await user.click(use)
     expect(screen.getByLabelText('Degree')).toHaveValue('F5')
+  })
+
+  it('steps through the sources of a field like find-in-page', async () => {
+    const { user } = setup({
+      findings: [
+        finding('degree', 'F5'),
+        finding('degree', 'F4', { page: 3 }),
+        finding('degree', 'F5', { page: 1 }),
+      ],
+    })
+    const degree = await screen.findByLabelText('Degree')
+    await waitFor(() => expect(degree).toHaveValue('F5'))
+    expect(screen.getByText('Documents disagree')).toBeInTheDocument()
+
+    await user.click(degree)
+    expect(screen.getByText('1/3')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Confirm Count 1: Degree' })).toBeInTheDocument()
+
+    // The button under the field belongs to the source on screen.
+    await user.click(screen.getByRole('button', { name: 'Next source' }))
+    expect(screen.getByText('2/3')).toBeInTheDocument()
+    expect(fetchCourtDocumentPage).toHaveBeenLastCalledWith('7', 3)
+    expect(screen.queryByRole('button', { name: /^Confirm Count/ })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Use F4 for Count 1: Degree' }))
+    expect(degree).toHaveValue('F4')
+    expect(screen.getByText('Confirmed')).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Previous source' }))
+    await user.click(screen.getByRole('button', { name: 'Previous source' }))
+    expect(screen.getByText('3/3')).toBeInTheDocument()
+  })
+
+  it('opens the source when a field is reached by keyboard', async () => {
+    const { user } = setup({ findings: [finding('sentence', '3 Yrs')] })
+    await screen.findByDisplayValue('3 Yrs')
+    screen.getByLabelText('Disposition date').focus()
+    await user.tab()
+    expect(await screen.findByTestId('source-mark')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Next source' })).toBeDisabled()
   })
 
   it('keeps each count to its own charge and ignores counts it does not have', async () => {
