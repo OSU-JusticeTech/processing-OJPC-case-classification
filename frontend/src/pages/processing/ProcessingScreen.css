@@ -619,7 +619,16 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: var(--spacing-05);
-  margin-bottom: var(--spacing-05);
+  margin: var(--spacing-05) 0;
+}
+
+/* Every label sits above its box, so the three boxes share one line. */
+.name-search-grid .field-label {
+  display: block;
+}
+
+.name-search-grid input {
+  width: 100%;
 }
 
 /* Name search: the people found, then the cases of the one chosen. */
