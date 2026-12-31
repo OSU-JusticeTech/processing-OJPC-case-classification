@@ -1,8 +1,16 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import LawRulesScreen from '../../../src/pages/laws/LawRulesScreen.jsx'
+import { devFixture } from '../../devAuthFixtures.js'
 
 const VOCAB = {
   degrees: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'MM', 'unclassified', 'varies'],
@@ -131,9 +139,9 @@ function mockApi({
   return writes
 }
 
-function renderScreen() {
+function renderScreen(client) {
   return render(
-    <AuthProvider>
+    <AuthProvider client={client}>
       <MemoryRouter initialEntries={['/laws']}>
         <LawRulesScreen />
       </MemoryRouter>
@@ -142,6 +150,32 @@ function renderScreen() {
 }
 
 describe('LawRulesScreen', () => {
+  it('gives synthetic staff read-only controls even for an editable draft', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('ojpc-staff')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByText(/synthetic staff profile has read-only access/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start a draft/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/months, sealing, misdemeanour/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
+  it('keeps draft editing available for the synthetic OSU developer', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('osu-developer')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByRole('button', { name: /Start a draft/ })).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
   it('lists the statutes with their degree and exclusions', async () => {
     mockApi()
     renderScreen()
@@ -204,7 +238,7 @@ describe('LawRulesScreen', () => {
       screen.queryByRole('button', { name: /discard draft/i }),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: /export seed file/i }),
+      screen.queryByRole('button', { name: /export seed file/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -428,17 +462,19 @@ describe('LawRulesScreen', () => {
     })
   })
 
-  it('points the export at the ruleset on screen', async () => {
+  it('fetches the seed export through the API before downloading', async () => {
     mockApi()
     renderScreen()
-
-    const link = await waitFor(() =>
-      screen.getByRole('link', { name: /export seed file/i }),
-    )
-    expect(link).toHaveAttribute(
-      'href',
-      '/api/processing/rulesets/2026-01/export',
-    )
-    expect(link).toHaveAttribute('download')
+    const button = await screen.findByRole('button', { name: /export seed file/i })
+    const blob = new Blob(['{"synthetic":true}'], { type: 'application/json' })
+    globalThis.fetch.mockResolvedValueOnce({ ok: true, blob: async () => blob })
+    URL.createObjectURL = vi.fn(() => 'blob:seed-export')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await userEvent.click(button)
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/processing/rulesets/2026-01/export')
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(click).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:seed-export')
   })
 })

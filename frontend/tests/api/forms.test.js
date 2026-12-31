@@ -1,3 +1,11 @@
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: vi.fn((_service, ...args) => fetch(...args)),
+}))
+
+import { authorizedFetch } from '../../src/api/auth.js'
 import { generatePdf } from '../../src/api/forms.js'
 import { fullClient } from '../fixtures.js'
 
@@ -30,7 +38,7 @@ describe('generatePdf', () => {
     expect(client.ssn).toBe(' 900-00-1234 ')
   })
 
-  it('serializes the structured moving address into the backend address note', async () => {
+  it('sends the structured moving address through the authenticated Submission transport', async () => {
     const pdf = new Blob(['%PDF-1.7'], { type: 'application/pdf' })
     const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
       ok: true,
@@ -46,8 +54,10 @@ describe('generatePdf', () => {
       zipCode: '45202',
     }
 
+    authorizedFetch.mockClear()
     await generatePdf('COMMON_PLEAS', client, {})
 
+    expect(authorizedFetch).toHaveBeenCalledExactlyOnceWith('submission', '/api/forms', expect.objectContaining({ method: 'POST' }))
     const request = JSON.parse(fetch.mock.calls[0][1].body)
     expect(request.client.address.futureAddressNote).toBe('9 Oak Ave, Cincinnati, OH 45202')
     expect(request.client.address).not.toHaveProperty('futureAddress')

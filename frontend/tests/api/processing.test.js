@@ -1,3 +1,10 @@
+// Request shape only; sign-in is exercised in tests/authentication.test.jsx.
+vi.mock('../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: vi.fn((_service, ...args) => fetch(...args)),
+}))
+
+import { authorizedFetch } from '../../src/api/auth.js'
 import {
   clearEligibilityOverride,
   saveEligibilityOverride,
@@ -22,6 +29,7 @@ describe('eligibility override transport', () => {
   it('posts the override with the reviewer it is attributed to', async () => {
     const fetch = okJson({ charges: [] })
 
+    authorizedFetch.mockClear()
     const payload = await saveEligibilityOverride({
       chargeId: 11,
       remedy: 'seal',

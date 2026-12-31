@@ -17,7 +17,10 @@ here.
 
 ## What is here
 
-Split by the team that owns each document.
+- **`authentication.md`** — Microsoft Entra registrations, approved OJPC/OSU users,
+  separate API audiences, local configuration, logout behavior, and live verification.
+
+The rest is split by the team that owns each document.
 
 **`processing/`** — Processing Team docs:
 

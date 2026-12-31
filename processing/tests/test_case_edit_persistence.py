@@ -9,6 +9,8 @@ from fastapi.testclient import TestClient
 from scraper.hamilton_clerk import CaseSearchResult, ParsedConviction
 from workflow import get_cases_from_db, save_validation
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 
 def _criminal_result(
     *,

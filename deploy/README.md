@@ -12,6 +12,7 @@ why it is built this way.
 | File | Purpose |
 |---|---|
 | [SETUP.md](SETUP.md) | The install guide for both platforms |
+| `.env.example` | Template for `deploy/.env`, the Microsoft sign-in identifiers |
 | `docker-compose.yml` | The three services, the volume, and the published port |
 | `processing.Dockerfile` | Python 3.12 + FastAPI + uvicorn |
 | `submission.Dockerfile` | Temurin 25 JDK builds the jar, JRE runs it |
@@ -34,13 +35,19 @@ Apple Silicon and on Intel or ARM Windows.
 
 ## Decisions baked in
 
-- **One origin.** The Submission API has no CORS configuration, so splitting the
-  two APIs across separate hostnames would make the browser block them. Caddy
+- **One origin.** Each API answers only the origin it is configured for, so
+  splitting the two APIs across separate hostnames would need more setup. Caddy
   replicating the Vite dev proxy's path split is what avoids that.
 - **Bound to `127.0.0.1`.** Reachable from that computer only. Removing the
   `127.0.0.1:` prefix in `docker-compose.yml` would expose it to the whole LAN.
-- **No TLS, no password.** Neither is needed for a loopback binding, and both
-  are required before this is ever hosted.
+- **Microsoft sign-in is required.** Both APIs check every request against the
+  identifiers in `deploy/.env`. Without them the app starts and refuses everyone;
+  there is no switch that turns the check off. See
+  [`docs/authentication.md`](../docs/authentication.md).
+- **`localhost`, not `127.0.0.1`, in the browser.** Microsoft sends people back to
+  the exact address registered for the app, `http://localhost:3000/auth/callback`.
+- **No TLS.** Not needed for a loopback binding, and required before this is ever
+  hosted.
 - **Access logging off**, in both Caddy and uvicorn. Real case numbers travel in
   the query string on `/api/processing/cases/lookup` and
   `/api/processing/eligibility`, so access logs would record them in plain text.
@@ -68,6 +75,6 @@ To erase the collected records: `docker volume rm ojpc_ojpc-data`.
 
 ## Not a production deployment
 
-No authentication, no per-user separation, no verified audit identity, no
+No per-user separation, no verified audit identity, no
 backups, no attorney-approved ruleset. See [SETUP.md](SETUP.md#what-this-deployment-is-not)
 and the root [`HANDOFF.md`](../HANDOFF.md).

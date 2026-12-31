@@ -4,7 +4,7 @@ rem Double-click this file. Leave the window open while you use the tool.
 
 setlocal enabledelayedexpansion
 cd /d "%~dp0"
-set "URL=http://127.0.0.1:3000"
+set "URL=http://localhost:3000"
 
 echo Starting the OJPC Application Prep Tool...
 echo.
@@ -44,7 +44,14 @@ goto waitapp
 echo Ready. Opening %URL%
 start "" "%URL%"
 echo.
-echo The tool is running. Sign in with any email and password.
+findstr /r /c:"^AUTH_OJPC_TENANT_ID=.*[0-9a-fA-F]" .env >nul 2>&1
+if errorlevel 1 (
+  echo The tool is running, but Microsoft sign-in is not set up yet, so nobody
+  echo can sign in. Copy .env.example to .env in this folder, fill it in, and
+  echo run this file again. SETUP.md explains each step.
+) else (
+  echo The tool is running. Sign in with your Microsoft account.
+)
 echo.
 echo When you are finished, double-click stop-ojpc.bat.
 echo.

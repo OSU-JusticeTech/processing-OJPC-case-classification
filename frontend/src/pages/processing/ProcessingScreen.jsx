@@ -6,6 +6,7 @@ import {
   searchByName,
 } from '../../api/processing.js'
 import AppNav from '../../shared/AppNav.jsx'
+import { useAuth } from '../auth/AuthContext.jsx'
 import { clearDocumentCache } from './documentCache.js'
 import ResultStep from './ResultStep.jsx'
 import NameResultsStep from './NameResultsStep.jsx'
@@ -28,6 +29,7 @@ function unfinished(left, total) {
 }
 
 export default function ProcessingScreen() {
+  const { mode } = useAuth()
   const [step, setStep] = useState(STEP_SEARCH)
   const [caseNumber, setCaseNumber] = useState('')
   const [nameQuery, setNameQuery] = useState({
@@ -100,7 +102,7 @@ export default function ProcessingScreen() {
       const status = result.search?.status
 
       if (status === 'not_found') {
-        setError(`No case found on the Clerk site for ${trimmed}.`)
+        setError(mode === 'dev' ? `No synthetic case found for ${trimmed}. Try SYN-1001 through SYN-1012.` : `No case found on the Clerk site for ${trimmed}.`)
         return
       }
       // 'suspect' is not a failure: the case was retrieved and stored, but it
@@ -135,6 +137,8 @@ export default function ProcessingScreen() {
       setNotice(
         warnings.length
           ? null
+          : mode === 'dev'
+          ? result.notice || `Loaded synthetic case ${trimmed}.`
           : forceRefresh
             ? `${trimmed} was re-retrieved from the Clerk.`
             : result.notice ||
@@ -316,8 +320,10 @@ export default function ProcessingScreen() {
   return (
     <>
       <AppNav />
+      {mode === 'dev' && <p className="banner">Try synthetic case <strong>SYN-1001</strong> (available: SYN-1001 through SYN-1012). Local development uses synthetic cases and does not query live court records.</p>}
       {step === STEP_SEARCH && (
         <SearchStep
+          development={mode === 'dev'}
           caseNumber={caseNumber}
           setCaseNumber={setCaseNumber}
           busy={busy}
@@ -349,6 +355,7 @@ export default function ProcessingScreen() {
       )}
       {step === STEP_RESULT && (
         <ResultStep
+          development={mode === 'dev'}
           caseRecord={caseRecord}
           notice={notice}
           anomalies={anomalies}
