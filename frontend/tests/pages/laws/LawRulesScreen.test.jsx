@@ -1,8 +1,16 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { AuthProvider } from '../../../src/pages/auth/AuthContext.jsx'
 import LawRulesScreen from '../../../src/pages/laws/LawRulesScreen.jsx'
+import { devFixture, signedInClient } from '../../devAuthFixtures.js'
 
 const VOCAB = {
   degrees: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'MM', 'unclassified', 'varies'],
@@ -97,6 +105,7 @@ function mockApi({
   rulesets = [DRAFT_META, SEEDED_META],
   detail = detailFor(DRAFT_META),
   writes = [],
+  requests = [],
   failWriteWith = null,
 } = {}) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, options = {}) => {
@@ -116,9 +125,12 @@ function mockApi({
           json: async () => ({ detail: failWriteWith.detail }),
         }
       }
-      return { ok: true, status: 200, json: async () => detail }
+      return { ok: true, status: 200, json: async () => href.includes('/rule-requests') ? { requests } : detail }
     }
 
+    if (href.endsWith('/rule-requests')) {
+      return { ok: true, status: 200, json: async () => ({ requests }) }
+    }
     if (/\/rulesets\/[^/]+$/.test(href)) {
       return { ok: true, status: 200, json: async () => detail }
     }
@@ -131,9 +143,9 @@ function mockApi({
   return writes
 }
 
-function renderScreen() {
+function renderScreen(client = signedInClient('rule_editor')) {
   return render(
-    <AuthProvider>
+    <AuthProvider client={client}>
       <MemoryRouter initialEntries={['/laws']}>
         <LawRulesScreen />
       </MemoryRouter>
@@ -142,6 +154,32 @@ function renderScreen() {
 }
 
 describe('LawRulesScreen', () => {
+  it('gives synthetic staff read-only controls even for an editable draft', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('ojpc-staff')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByText(/can read these rules and request a change/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Start a draft/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Discard draft' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText(/months, sealing, misdemeanour/i)).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'View' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
+  it('keeps draft editing available for the synthetic OSU developer', async () => {
+    mockApi()
+    const { client } = devFixture()
+    await client.loginDev('osu-developer')
+    renderScreen(client)
+    await screen.findByText('Assault')
+    expect(screen.getByRole('button', { name: /Start a draft/ })).toBeEnabled()
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(2)
+    await act(() => client.logout())
+  })
+
   it('lists the statutes with their degree and exclusions', async () => {
     mockApi()
     renderScreen()
@@ -212,7 +250,7 @@ describe('LawRulesScreen', () => {
       screen.queryByRole('button', { name: /discard draft/i }),
     ).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: /export seed file/i }),
+      screen.queryByRole('button', { name: /export seed file/i }),
     ).not.toBeInTheDocument()
   })
 
@@ -436,17 +474,94 @@ describe('LawRulesScreen', () => {
     })
   })
 
-  it('points the export at the ruleset on screen', async () => {
+  it('fetches the seed export through the API before downloading', async () => {
     mockApi()
     renderScreen()
+    const button = await screen.findByRole('button', { name: /export seed file/i })
+    const blob = new Blob(['{"synthetic":true}'], { type: 'application/json' })
+    globalThis.fetch.mockResolvedValueOnce({ ok: true, blob: async () => blob })
+    URL.createObjectURL = vi.fn(() => 'blob:seed-export')
+    URL.revokeObjectURL = vi.fn()
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    await userEvent.click(button)
+    expect(globalThis.fetch).toHaveBeenLastCalledWith('/api/processing/rulesets/2026-01/export')
+    expect(URL.createObjectURL).toHaveBeenCalledWith(blob)
+    expect(click).toHaveBeenCalledOnce()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:seed-export')
+  })
+})
 
-    const link = await waitFor(() =>
-      screen.getByRole('link', { name: /export seed file/i }),
-    )
-    expect(link).toHaveAttribute(
-      'href',
-      '/api/processing/rulesets/2026-01/export',
-    )
-    expect(link).toHaveAttribute('download')
+const REQUEST = {
+  id: 7,
+  status: 'open',
+  holding: true,
+  rule: 'R.C. 2913.02, Theft',
+  target: { kind: 'offense', section: '2913.02', subsection: '', remedy: null, level: null },
+  ruleset_version: '2025-10',
+  description: 'The degree looks out of date.',
+  requested_by: 'Synthetic Staff',
+  requested_at: '2026-12-30 12:00:00',
+  live_at: null,
+  reviews: [],
+  own: false,
+  can_review: true,
+}
+
+describe('rule change requests', () => {
+  it.each([
+    ['a waiting period', 'Request a change to Sealing, Misdemeanour',
+      { kind: 'waiting_period', remedy: 'seal', level: 'M' }],
+    ['an offence', 'Request a change to R.C. 2913.02',
+      { kind: 'offense', section: '2913.02', subsection: '' }],
+  ])('lets staff request a change to %s', async (_what, name, target) => {
+    const writes = mockApi()
+    renderScreen(signedInClient('staff'))
+    const row = (await screen.findByText('Theft')).closest('tr')
+    await userEvent.click(within(row).getByRole('button', { name: 'View' }))
+    await userEvent.click(screen.getByRole('button', { name }))
+    const form = screen.getByRole('form', { name })
+    expect(within(form).getByText(/Do not include client names/)).toBeInTheDocument()
+    expect(within(form).getByRole('button', { name: 'Send request' })).toBeDisabled()
+    await userEvent.type(within(form).getByRole('textbox'), 'Shortened by HB 96')
+    globalThis.fetch.mockImplementationOnce(async (href, options) => {
+      writes.push({ href, method: options.method, body: JSON.parse(options.body) })
+      return { ok: true, status: 200, json: async () => ({ requests: [REQUEST] }) }
+    })
+    await userEvent.click(within(form).getByRole('button', { name: 'Send request' }))
+    expect(await screen.findByRole('status')).toHaveTextContent(/on hold until it is reviewed/)
+    expect(writes).toEqual([{ href: '/api/processing/rule-requests', method: 'POST',
+      body: { ...target, description: 'Shortened by HB 96' } }])
+    expect(screen.queryByRole('form', { name })).not.toBeInTheDocument()
+    expect(within(row).getByText('under review')).toBeInTheDocument()
+  })
+
+  it('keeps the typed request when the server refuses it', async () => {
+    mockApi({ failWriteWith: { status: 400, detail: 'That rule is not in the rules in use.' } })
+    renderScreen(signedInClient('staff'))
+    await userEvent.click(await screen.findByRole('button', { name: 'Request a change to Sealing, Misdemeanour' }))
+    const box = within(screen.getByRole('form')).getByRole('textbox')
+    await userEvent.type(box, 'Looks wrong')
+    await userEvent.click(screen.getByRole('button', { name: 'Send request' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('not in the rules in use')
+    expect(box).toHaveValue('Looks wrong')
+  })
+
+  it.each([['accept', /^Accept/], ['reject', /^Decline/]])('sends the reviewer\'s decision to %s with a reason', async (decision, button) => {
+    const writes = mockApi({ requests: [REQUEST] })
+    renderScreen(signedInClient('attorney'))
+    await screen.findByText('The degree looks out of date.')
+    expect(screen.getByRole('button', { name: button })).toBeDisabled()
+    await userEvent.type(screen.getByRole('textbox', { name: 'Reason for your decision' }), 'Checked the statute')
+    await userEvent.click(screen.getByRole('button', { name: button }))
+    await screen.findByRole('status')
+    expect(writes).toEqual([{ href: '/api/processing/rule-requests/7/review', method: 'POST',
+      body: { decision, note: 'Checked the statute' } }])
+  })
+
+  it('offers no review of a request the server says this account cannot review', async () => {
+    mockApi({ requests: [{ ...REQUEST, own: true, can_review: false }] })
+    renderScreen(signedInClient('attorney'))
+    expect(await screen.findByText(/somebody else has to review it/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Accept/ })).not.toBeInTheDocument()
   })
 })

@@ -6,6 +6,7 @@ from unittest.mock import patch
 
 import pytest
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
 
 from scraper.hamilton_clerk import CaseSearchResult, ParsedConviction
 

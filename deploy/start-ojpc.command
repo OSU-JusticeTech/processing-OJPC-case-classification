@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-URL="http://127.0.0.1:3000"
+URL="http://localhost:3000"
 
 echo "Starting the OJPC Application Prep Tool..."
 echo
@@ -64,7 +64,13 @@ echo "Ready. Opening $URL"
 open "$URL"
 
 echo
-echo "The tool is running. Sign in with any email and password."
+if grep -Eq '^AUTH_OJPC_TENANT_ID=.*[0-9a-fA-F]{12}' .env 2> /dev/null; then
+  echo "The tool is running. Sign in with your Microsoft account."
+else
+  echo "The tool is running, but Microsoft sign-in is not set up yet, so nobody"
+  echo "can sign in. Copy .env.example to .env in this folder, fill it in, and"
+  echo "run this file again. SETUP.md explains each step."
+fi
 echo
 echo "When you are finished, double-click stop-ojpc.command."
 echo

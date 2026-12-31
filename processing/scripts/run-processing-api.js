@@ -44,7 +44,8 @@ function interpreter() {
 const { command, leadingArgs } = interpreter()
 const args = [
   ...leadingArgs,
-  '-m', 'uvicorn', 'api.server:app', '--reload', '--port', '8000',
+  // Loads processing/.env and, in Developer Mode, proves the socket is local.
+  path.join(__dirname, 'run_processing_api.py'),
 ]
 
 const child = spawn(command, args, {

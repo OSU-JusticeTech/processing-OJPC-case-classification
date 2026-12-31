@@ -351,6 +351,24 @@ def migrate(
         )
         applied.append("eligibility_overrides.engine_reasons_json added")
 
+    # 8. eligibility_overrides gained the verified account behind the name.
+    #    Nullable for the same reason as step 7: earlier rows never had one.
+    if _table_exists(connection, "eligibility_overrides") and (
+        "overridden_by_account" not in _columns(connection, "eligibility_overrides")
+    ):
+        connection.execute(
+            "ALTER TABLE eligibility_overrides ADD COLUMN overridden_by_account TEXT"
+        )
+        applied.append("eligibility_overrides.overridden_by_account added")
+
+    # 9. Rule change requests and their reviews.
+    for table in ("rule_change_requests", "rule_change_reviews"):
+        if _table_exists(connection, "rulesets") and not _table_exists(
+            connection, table
+        ):
+            connection.execute(_target_sql(table, rules_schema_path))
+            applied.append(f"{table} added")
+
     if applied:
         connection.commit()
     return applied

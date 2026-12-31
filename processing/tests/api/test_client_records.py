@@ -9,6 +9,8 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):

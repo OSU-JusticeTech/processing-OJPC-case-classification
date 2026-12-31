@@ -1,10 +1,11 @@
+import { authorizedFetch } from './auth.js'
 import { readError } from './processing.js'
 import { PROCESSING_API_URL as API_URL } from './baseUrls.js'
 
 const BASE = `${API_URL}/api/processing/rulesets`
 
 async function send(url, { method = 'GET', body } = {}) {
-  const response = await fetch(url, {
+  const response = await authorizedFetch('processing', url, {
     method,
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
@@ -122,6 +123,32 @@ export async function setWaitingPeriod(version, { remedy, level, months, measure
   })
 }
 
-export function seedFileUrl(version) {
-  return `${BASE}/${encodeURIComponent(version)}/export`
+export async function downloadSeedFile(version) {
+  const response = await authorizedFetch('processing', `${BASE}/${encodeURIComponent(version)}/export`)
+  if (!response.ok) throw new Error(await readError(response))
+  return response.blob()
+}
+
+const REQUESTS = `${API_URL}/api/processing/rule-requests`
+
+/** Every rule change request, the ones holding results first. */
+export async function listRuleRequests() {
+  return (await send(REQUESTS)).requests || []
+}
+
+/**
+ * Question one rule. Results that use it are on hold until it is reviewed.
+ *
+ * `target` is `{ kind: 'offense', section, subsection }` or
+ * `{ kind: 'waiting_period', remedy, level }`. The server records who asked.
+ */
+export async function requestRuleChange(target, description) {
+  return (await send(REQUESTS, { method: 'POST', body: { ...target, description } })).requests
+}
+
+export async function reviewRuleRequest(id, { decision, note }) {
+  return (await send(`${REQUESTS}/${encodeURIComponent(id)}/review`, {
+    method: 'POST',
+    body: { decision, note },
+  })).requests
 }

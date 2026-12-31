@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { RequestChange } from './RuleRequests.jsx'
 import {
   FLAG_CITATION,
   FLAG_LABEL,
@@ -20,6 +21,7 @@ export default function OffenseEditor({
   flags,
   onSaveDegree,
   onSaveFlag,
+  onRequest = null,
   onClose,
   busy,
 }) {
@@ -48,6 +50,19 @@ export default function OffenseEditor({
           Close
         </button>
       </div>
+
+      {onRequest && (
+        <RequestChange
+          label={statuteLabel(offense.section, offense.subsection)}
+          busy={busy}
+          onSubmit={(description) =>
+            onRequest(
+              { kind: 'offense', section: offense.section, subsection: offense.subsection },
+              description,
+            )
+          }
+        />
+      )}
 
       <h3 className="case-group-title">Degree</h3>
       <p className="hint">

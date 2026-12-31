@@ -7,6 +7,8 @@ from eligibility.overrides import clear_override, current_override, set_override
 from eligibility.seed import map_charges_to_offenses
 from fastapi.testclient import TestClient
 
+pytestmark = pytest.mark.usefixtures("authorized_processing_api")
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -81,7 +83,6 @@ def test_set_and_reload_override(client):
             "scenario": "default",
             "overridden_outcome": "likely_ineligible",
             "reason": "Attorney review of sealed prior that the engine does not model.",
-            "overridden_by": "lawyer@ohiojpc.org",
         },
     )
     assert saved.status_code == 200, saved.text
@@ -115,7 +116,6 @@ def test_clear_override_returns_to_automatic(client):
                 "remedy": "expunge",
                 "overridden_outcome": "needs_review",
                 "reason": "Need more court docs before expungement.",
-                "overridden_by": "lawyer@ohiojpc.org",
             },
         ).status_code
         == 200
@@ -126,7 +126,6 @@ def test_clear_override_returns_to_automatic(client):
         json={
             "charge_id": charge_id,
             "remedy": "expunge",
-            "overridden_by": "lawyer@ohiojpc.org",
         },
     )
     assert cleared.status_code == 200, cleared.text
@@ -150,7 +149,6 @@ def test_override_validation_requires_reason(client):
             "remedy": "seal",
             "overridden_outcome": "likely_eligible",
             "reason": "no",
-            "overridden_by": "lawyer@ohiojpc.org",
         },
     )
     assert response.status_code == 422
@@ -172,28 +170,29 @@ def test_override_records_the_caller_as_its_author(client):
             "remedy": "seal",
             "overridden_outcome": "likely_ineligible",
             "reason": "Attorney read the judgment entry.",
-            "overridden_by": "lbaruffa@ohiojpc.org",
         },
     )
     assert saved.status_code == 200, saved.text
 
     stored = api_server._connection.execute(
-        "SELECT overridden_by FROM eligibility_overrides WHERE charge_id = ?",
+        "SELECT overridden_by, overridden_by_account FROM eligibility_overrides WHERE charge_id = ?",
         (charge_id,),
     ).fetchone()
-    assert stored["overridden_by"] == "lbaruffa@ohiojpc.org"
+    assert stored["overridden_by"] == "Synthetic Admin"
+    assert stored["overridden_by_account"] == (
+        "11111111-1111-4111-8111-111111111111:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    )
 
     entry = next(
         e for e in saved.json()["charges"] if e["charge_id"] == charge_id
     )
     assert entry["default"]["seal"]["override"]["overridden_by"] == (
-        "lbaruffa@ohiojpc.org"
+        "Synthetic Admin"
     )
 
 
-@pytest.mark.parametrize("author", [None, "", "   "])
-def test_override_refuses_an_unattributed_save(client, author):
-    """No author means no override. Previously this stored 'unknown'."""
+def test_override_refuses_a_name_sent_by_the_caller(client):
+    """The author is the signed-in account, so a caller cannot name anybody else."""
     from api import server as api_server
 
     charge_id = _seed_charge(
@@ -205,13 +204,12 @@ def test_override_refuses_an_unattributed_save(client, author):
         "charge_id": charge_id,
         "remedy": "seal",
         "overridden_outcome": "likely_ineligible",
-        "reason": "Should be refused without an author.",
+        "reason": "Should be refused, naming somebody else.",
+        "overridden_by": "someone.else@ohiojpc.org",
     }
-    if author is not None:
-        body["overridden_by"] = author
 
     response = client.post("/api/processing/eligibility/overrides", json=body)
-    assert response.status_code in (400, 422), response.text
+    assert response.status_code == 422, response.text
     assert (
         api_server._connection.execute(
             "SELECT COUNT(*) FROM eligibility_overrides WHERE charge_id = ?",
@@ -241,7 +239,6 @@ def test_overrides_do_not_leak_across_charges(client):
                 "remedy": "seal",
                 "overridden_outcome": "likely_ineligible",
                 "reason": "Override only the first charge.",
-                "overridden_by": "lawyer@ohiojpc.org",
             },
         ).status_code
         == 200
@@ -333,7 +330,6 @@ def test_override_saves_the_engine_reasoning_it_overruled(client):
                 "remedy": "seal",
                 "overridden_outcome": "likely_ineligible",
                 "reason": "Attorney found a bar the engine does not model.",
-                "overridden_by": "counsel@ohiojpc.org",
             },
         ).status_code
         == 200
@@ -388,7 +384,6 @@ def test_export_is_blocked_while_an_override_is_active(client):
                 "remedy": "seal",
                 "overridden_outcome": "likely_ineligible",
                 "reason": "Attorney found an unmodelled bar.",
-                "overridden_by": "counsel@ohiojpc.org",
             },
         ).status_code
         == 200
@@ -402,7 +397,7 @@ def test_export_is_blocked_while_an_override_is_active(client):
     detail = blocked.json()["detail"]
     # The message has to name what is holding it and what to do about it.
     assert f"charge {charge_id}" in detail
-    assert "counsel@ohiojpc.org" in detail
+    assert "Synthetic Admin" in detail
     assert "Remove the override" in detail
 
     # Clearing the override releases the export; no separate reconcile step.
@@ -412,7 +407,6 @@ def test_export_is_blocked_while_an_override_is_active(client):
             json={
                 "charge_id": charge_id,
                 "remedy": "seal",
-                "overridden_by": "counsel@ohiojpc.org",
             },
         ).status_code
         == 200

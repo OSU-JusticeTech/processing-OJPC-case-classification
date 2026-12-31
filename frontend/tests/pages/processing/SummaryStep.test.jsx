@@ -1,3 +1,10 @@
+// These existing workflow tests isolate API response mapping; auth boundaries
+// are exercised with the real transport in tests/authentication.test.jsx.
+vi.mock('../../../src/api/auth.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  authorizedFetch: (_service, ...args) => fetch(...args),
+}))
+
 // SummaryStep renders EligibilityPanel, which calls useAuth and throws outside
 // an AuthProvider. Stand in for the provider rather than wrapping every case.
 vi.mock('../../../src/pages/auth/AuthContext.jsx', () => ({
@@ -256,6 +263,20 @@ describe('SummaryStep eligibility results', () => {
 
     expect(screen.getByText(/CHS export is on hold/i)).toBeTruthy()
     expect(screen.getByText(/the attorney overruled/i)).toBeTruthy()
+    expect(screen.getByRole('button', { name: /download/i })).toBeDisabled()
+  })
+
+  it('blocks the export while a rule the case uses is under review', () => {
+    render(
+      <SummaryStep
+        caseRecord={caseRecord}
+        signature={{ signedBy: 'Test Reviewer' }}
+        eligibility={{ ...eligibility, holds: [{ request_id: 7, status: 'open', rule: 'R.C. 2913.02, Theft' }] }}
+        onHome={() => {}}
+      />,
+    )
+    expect(screen.getByText(/CHS export is on hold/i).closest('div')).toHaveTextContent('R.C. 2913.02, Theft')
+    expect(screen.queryByText(/the attorney overruled/i)).toBeNull()
     expect(screen.getByRole('button', { name: /download/i })).toBeDisabled()
   })
 

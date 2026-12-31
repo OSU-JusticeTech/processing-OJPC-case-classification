@@ -1,6 +1,7 @@
 import Breadcrumb from '../../shared/Breadcrumb.jsx'
 
 export default function SearchStep({
+  development = false,
   caseNumber,
   setCaseNumber,
   busy,
@@ -23,9 +24,9 @@ export default function SearchStep({
       <Breadcrumb current="Case search" />
       <h1>Case search</h1>
       <p className="page-intro">
-        Enter a Hamilton County case number. If the case is already stored it
+        {development ? 'Enter a synthetic case number from SYN-1001 through SYN-1012 to load local test data.' : <>Enter a Hamilton County case number. If the case is already stored it
         will be loaded; otherwise it will be retrieved from the Clerk of Courts,
-        processed, and saved.
+        processed, and saved.</>}
       </p>
 
       <section className="card">
@@ -40,7 +41,7 @@ export default function SearchStep({
               type="text"
               value={caseNumber}
               onChange={(e) => setCaseNumber(e.target.value)}
-              placeholder="e.g. B 1700608"
+              placeholder={development ? 'e.g. SYN-1001' : 'e.g. B 1700608'}
               autoComplete="off"
               disabled={busy}
             />
@@ -50,7 +51,7 @@ export default function SearchStep({
           </div>
         </form>
         <p className="hint">
-          One search handles both stored cases and new Clerk retrievals.
+          {development ? 'These records are fictional. This local mode does not retrieve live court records.' : 'One search handles both stored cases and new Clerk retrievals.'}
         </p>
         {error && (
           <p className="banner banner--error" role="alert">
@@ -59,7 +60,8 @@ export default function SearchStep({
         )}
       </section>
 
-      <section className="card">
+      {/* Name search always asks the live Clerk, which Developer Mode never does. */}
+      {!development && <section className="card">
         <h2 className="card-title">Don&rsquo;t have the case number?</h2>
         <p className="hint">
           Search by name, confirm which person is yours, and go on to
@@ -102,7 +104,7 @@ export default function SearchStep({
             {busy ? 'Searching…' : 'Search by name'}
           </button>
         </form>
-      </section>
+      </section>}
     </main>
   )
 }
