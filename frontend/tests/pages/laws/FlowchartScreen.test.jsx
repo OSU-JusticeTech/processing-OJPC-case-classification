@@ -159,6 +159,22 @@ describe('FlowchartScreen', () => {
     ).toBeInTheDocument()
   })
 
+  it('zooms from the controls on the chart and stops at the limit', async () => {
+    renderAt('?version=2025-10')
+    const drawing = await screen.findByRole('group', { name: 'Decision flowchart' })
+    const width = () => Number(drawing.getAttribute('width'))
+    const before = width()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    expect(screen.getByText('100%')).toBeInTheDocument()
+    expect(width()).toBeGreaterThan(before)
+
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
+    for (let i = 0; i < 3; i += 1) await userEvent.click(zoomOut)
+    expect(screen.getByText('50%')).toBeInTheDocument()
+    expect(zoomOut).toBeDisabled()
+  })
+
   it('picks the newest ruleset when the address names none', async () => {
     renderAt()
     await screen.findByRole('group', { name: 'Decision flowchart' })

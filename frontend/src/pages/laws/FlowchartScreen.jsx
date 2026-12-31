@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { fetchFlowchart, listRulesets } from '../../api/laws.js'
 import AppNav from '../../shared/AppNav.jsx'
@@ -29,6 +29,7 @@ export default function FlowchartScreen() {
   const [selected, setSelected] = useState(null)
   const [zoom, setZoom] = useState(0.8)
   const scroller = useRef(null)
+  const zoomFrom = useRef(null)
 
   useEffect(() => {
     listRulesets()
@@ -66,7 +67,26 @@ export default function FlowchartScreen() {
   useEffect(() => {
     const box = scroller.current
     if (box) box.scrollLeft = (box.scrollWidth - box.clientWidth) / 2
-  }, [chart, zoom])
+  }, [chart])
+
+  // Zooming keeps whatever is in the middle of the view in the middle.
+  useLayoutEffect(() => {
+    const box = scroller.current
+    const middle = zoomFrom.current
+    if (!box || !middle) return
+    zoomFrom.current = null
+    box.scrollLeft = middle.x * box.scrollWidth - box.clientWidth / 2
+    box.scrollTop = middle.y * box.scrollHeight - box.clientHeight / 2
+  }, [zoom])
+
+  function changeZoom(next) {
+    const box = scroller.current
+    zoomFrom.current = {
+      x: (box.scrollLeft + box.clientWidth / 2) / box.scrollWidth,
+      y: (box.scrollTop + box.clientHeight / 2) / box.scrollHeight,
+    }
+    setZoom(next)
+  }
 
   function change(next, replace = false) {
     setParams(
@@ -127,27 +147,6 @@ export default function FlowchartScreen() {
               ))}
             </select>
           </label>
-          <div className="flow-zoom" role="group" aria-label="Zoom">
-            <button
-              type="button"
-              className="button-secondary"
-              aria-label="Zoom out"
-              disabled={step === 0}
-              onClick={() => setZoom(ZOOMS[step - 1])}
-            >
-              −
-            </button>
-            <span>{Math.round(zoom * 100)}%</span>
-            <button
-              type="button"
-              className="button-secondary"
-              aria-label="Zoom in"
-              disabled={step === ZOOMS.length - 1}
-              onClick={() => setZoom(ZOOMS[step + 1])}
-            >
-              +
-            </button>
-          </div>
         </div>
 
         {data && !data.ruleset.approved_by && (
@@ -174,13 +173,36 @@ export default function FlowchartScreen() {
               ))}
             </ul>
             <div className="flow-layout">
-              <div className="flow-scroll" ref={scroller}>
-                <Flowchart
-                  chart={chart}
-                  zoom={zoom}
-                  selected={selected}
-                  onSelect={setSelected}
-                />
+              <div className="flow-canvas">
+                <div className="flow-scroll" ref={scroller}>
+                  <Flowchart
+                    chart={chart}
+                    zoom={zoom}
+                    selected={selected}
+                    onSelect={setSelected}
+                  />
+                </div>
+                <div className="flow-zoom" role="group" aria-label="Zoom">
+                  <button
+                    type="button"
+                    aria-label="Zoom in"
+                    title="Zoom in"
+                    disabled={step === ZOOMS.length - 1}
+                    onClick={() => changeZoom(ZOOMS[step + 1])}
+                  >
+                    <Magnifier plus />
+                  </button>
+                  <span aria-live="polite">{Math.round(zoom * 100)}%</span>
+                  <button
+                    type="button"
+                    aria-label="Zoom out"
+                    title="Zoom out"
+                    disabled={step === 0}
+                    onClick={() => changeZoom(ZOOMS[step - 1])}
+                  >
+                    <Magnifier />
+                  </button>
+                </div>
               </div>
               <aside className="card flow-detail" aria-live="polite">
                 {node ? (
@@ -201,6 +223,15 @@ export default function FlowchartScreen() {
         )}
       </main>
     </>
+  )
+}
+
+function Magnifier({ plus = false }) {
+  return (
+    <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d={`m15.5 15.5 5 5M7.5 10.5h6${plus ? 'M10.5 7.5v6' : ''}`} />
+    </svg>
   )
 }
 

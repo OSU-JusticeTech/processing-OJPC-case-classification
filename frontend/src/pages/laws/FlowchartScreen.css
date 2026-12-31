@@ -13,15 +13,9 @@
   gap: var(--spacing-05) var(--spacing-06);
 }
 
-.flow-remedies,
-.flow-zoom {
+.flow-remedies {
   display: flex;
   align-items: center;
-}
-
-.flow-zoom span {
-  min-width: 56px;
-  text-align: center;
 }
 
 .flow-version {
@@ -105,6 +99,73 @@
   padding: var(--spacing-05);
   border: 1px solid var(--border-subtle);
   background: var(--background);
+}
+
+/* The controls share the chart's grid cell, so they float over its corner.
+   Sticky keeps them on screen while the chart runs past the window's edge. */
+.flow-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.flow-canvas > * {
+  grid-area: 1 / 1;
+}
+
+.flow-zoom {
+  position: sticky;
+  bottom: var(--spacing-06);
+  z-index: 1;
+  display: grid;
+  align-self: end;
+  justify-self: end;
+  /* Clear of the chart's own scrollbars. */
+  margin: 0 var(--spacing-07) var(--spacing-07) 0;
+  border: 1px solid var(--border-strong);
+  background: var(--layer-01);
+  box-shadow: 0 2px 6px rgba(22, 22, 22, 0.2);
+}
+
+.flow-zoom button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--interactive);
+  cursor: pointer;
+}
+
+.flow-zoom button:hover:not(:disabled) {
+  background: var(--layer-hover);
+}
+
+.flow-zoom button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.flow-zoom button:disabled {
+  color: var(--text-disabled);
+  cursor: not-allowed;
+}
+
+.flow-zoom svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.flow-zoom span {
+  padding: var(--spacing-02) 0;
+  border-block: 1px solid var(--border-subtle);
+  font-size: 12px;
+  text-align: center;
 }
 
 .flow-svg {
