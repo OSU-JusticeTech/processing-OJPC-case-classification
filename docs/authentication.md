@@ -78,8 +78,8 @@ Login. Restart all three services after switching.
 
 ### Synthetic workflows and data isolation
 
-- Processing always uses a **new in-memory SQLite database** with the bundled
-  synthetic seed, ignoring `OJPC_DB_PATH`. It never opens the existing case
+- Processing always uses a **new temporary SQLite database** with the bundled
+  synthetic seed, ignoring `OJPC_DB_PATH`. The file is deleted at shutdown. It never opens the existing case
   database. Start with **SYN-1001** or browse the 12 seeded cases in Stored.
   Stored synthetic validation, eligibility and CHS export use the normal workflow.
 - Live court searching, force refreshes and real court document downloads are

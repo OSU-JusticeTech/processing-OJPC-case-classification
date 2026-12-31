@@ -331,7 +331,7 @@ def test_developer_cannot_edit_or_delete_published_rules(local_app, local_client
     sign_in(local_client, "osu-developer")
     version = local_client.get("/api/processing/rulesets").json()["rulesets"][0]["version"]
     # Publishing is an administrative process, so prepare this state only in
-    # the fixture's in-memory DB; every attempted mutation uses the real API.
+    # the fixture's temporary DB; every attempted mutation uses the real API.
     connection = local_app[0]._connection
     connection.execute("UPDATE rulesets SET status = 'published' WHERE version = ?", (version,))
     connection.commit()
@@ -353,17 +353,25 @@ def test_developer_cannot_edit_or_delete_published_rules(local_app, local_client
         assert local_client.get(endpoint).json() == original
 
 
-def test_in_memory_seed_and_stored_search_never_touch_disk_or_courts(local_app, local_client):
+def test_temporary_seed_and_stored_search_never_touch_real_data_or_courts(local_app, local_client):
     sign_in(local_client, "ojpc-staff")
     cases = local_client.get("/api/processing/cases").json()["cases"]
     assert {case["case_number"] for case in cases} == dev_data.CASE_NUMBERS
     database_files = local_app[0]._connection.execute("PRAGMA database_list").fetchall()
-    assert all(row[2] == "" for row in database_files)
+    assert all("ojpc-local-demo-" in row[2] for row in database_files)
     for refresh in (False, True):
         response = local_client.post("/api/processing/search", json={"case_number": "SYN-1001", "force_refresh": refresh})
         assert response.status_code == 200
         assert response.json()["source"] == "database"
     assert local_client.get("/api/processing/eligibility").status_code == 200
+
+
+def test_temporary_database_is_deleted_at_shutdown(local_app):
+    module = local_app[0]
+    with TestClient(module.app, base_url="http://127.0.0.1:8000", headers=HEADERS):
+        directory = Path(module._database_file).parent
+        assert directory.exists()
+    assert not directory.exists()
 
 
 @pytest.mark.parametrize("case_number", ["B2400001", "C/2024/0001", "SYN-1013", "SYN-9999", "https://courtclerk.org"])

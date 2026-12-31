@@ -59,7 +59,7 @@ Current pieces:
   the configured OJPC or OSU directory, plus personal accounts approved by ID. See
   [authentication setup](../../docs/authentication.md).
 - `api/dev_auth.py` / `api/dev_data.py` — Developer Mode only: short-lived local sessions, an
-  in-memory synthetic database, and signed CHS exports. Runs only under the loopback launcher
+  temporary synthetic database, and signed CHS exports. Runs only under the loopback launcher
   and never touches the real database or the Clerk site.
 - `scraper/hamilton_docs.py` — Clerk court-document list + PDF retrieval.
 - `export/chs.py` — builds a CHS-format `.xlsx` for the Submission upload workflow.

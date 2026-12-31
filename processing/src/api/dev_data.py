@@ -21,9 +21,14 @@ from scraper.hamilton_docs import CourtDocumentMeta
 CASE_NUMBERS = frozenset(f"SYN-{number}" for number in range(1001, 1013))
 
 
-def open_demo_database() -> tuple[sqlite3.Connection, int]:
-    """Never consult OJPC_DB_PATH or open an on-disk database in local mode."""
-    connection, client_id = open_workflow_db(":memory:", check_same_thread=False)
+def open_demo_database(directory: Path) -> tuple[sqlite3.Connection, int]:
+    """Seed a new database in `directory`, which the caller deletes.
+
+    Never consults OJPC_DB_PATH or opens the real database in local mode.
+    """
+    connection, client_id = open_workflow_db(
+        directory / "demo.sqlite", check_same_thread=False
+    )
     seed_path = Path(__file__).resolve().parents[2] / "scripts" / "seed_demo_data.py"
     spec = importlib.util.spec_from_file_location("ojpc_local_demo_seed", seed_path)
     if spec is None or spec.loader is None:
