@@ -279,13 +279,6 @@
   line-height: 1.45;
 }
 
-.gap-detail {
-  margin: 3px 0 0;
-  font-size: 14px;
-  letter-spacing: 0.16px;
-  color: var(--color-text-muted);
-}
-
 .gap-actions {
   display: flex;
   gap: 8px;

@@ -97,7 +97,7 @@ describe('DecisionLogicModal', () => {
     expect(screen.getByText(/Charge 11/)).toBeInTheDocument()
     expect(screen.getByText(/R\.C\. 2913\.02/)).toBeInTheDocument()
     expect(screen.getByText('Sealing', { selector: 'strong' })).toBeInTheDocument()
-    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Likely eligible').length).toBeGreaterThan(0)
     expect(
       screen.getAllByText(/no modeled statutory bar for sealing/i).length,
     ).toBeGreaterThan(0)

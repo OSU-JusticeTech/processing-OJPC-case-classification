@@ -13,13 +13,14 @@ has to be settled first.
 | Artifact | Role |
 |---|---|
 | `processing/src/decision_logic/ohio_record_eligibility.catala_en` | Normative legal spec. When it and the code disagree, the code is the bug. Typechecked by the `catala-spec` CI job; never executed. |
+| `processing/src/decision_logic/ohio_non_conviction_eligibility.catala_en` | The same for charges that did not end in a conviction, under R.C. 2953.33. |
 | `processing/src/eligibility/rules.py` | Python mirror of the spec, 1:1 on predicate names. Nothing runs both and compares answers, so agreement on any given case is still a human claim. |
 | `processing/tests/decision_logic/test_catala_spec.py` | Holds the spec structurally well-formed and in step with the facts the API accepts. Says nothing about whether either matches the statute. |
 | `processing/src/eligibility/seed/ruleset_2025_10.json` | The offence classifications and waiting periods, versioned. Staff edit this when the law changes. |
 | `ORC Ann. 2953.32/.33/.34.Pdf` | The statutory text, current through File 102 of the 136th General Assembly. |
 | `OJPC_Questions_Partially Answered.docx` | OJPC's written answers. Authoritative over the client handout. |
 | `processing/tests/eligibility/test_rules.py` | Unit tests of the rules. |
-| `processing/tests/golden/` | Attorney-confirmed case outcomes. 12 cases (G-001…G-012), run as their own CI gate. Outcomes are the team's statutory reading until OJPC signs them off. |
+| `processing/tests/golden/` | Attorney-confirmed case outcomes. 16 cases (G-001…G-016), run as their own CI gate. Outcomes are the team's statutory reading until OJPC signs them off. |
 
 The seed JSON is the audit trail: when a statute changes, its git diff shows
 exactly which classifications and periods moved, and the golden suite then
@@ -160,9 +161,11 @@ several counts, and a conviction on a sibling count keeps the charge inside
 R.C. 2953.32, so closing it on the disposition alone loses a chargeable case.
 The engine now asks whether the same act produced a different disposition on
 another count. Yes **or unknown** routes to attorney review under the reason code
-`same_act_multiple_dispositions`; only an explicit no reaches the out-of-scope
-stop. Fixtures: G-008 (answered no, out of scope) and G-012 (answered yes,
-review). Fact name: `same_act_other_disposition`.
+`same_act_multiple_dispositions`; only an explicit no goes on to R.C. 2953.33.
+Fixtures: G-008 (answered no) and G-012 (answered yes, review). Fact name:
+`same_act_other_disposition`. The rule behind this gate is R.C. 2953.61, which
+the engine now cites: it holds back every charge from the act until all of them
+can be sealed.
 
 **2. (A)(1)(a) is not a bar until R.C. 2953.16(B) is ruled out.** Sitting in one
 of the five traffic chapters now makes a charge *caught*, not barred. The bar
@@ -615,28 +618,52 @@ Nothing in the section says which of (iii) and (iv) governs when **both** could
 apply, so the engine reports that combination as unresolved rather than picking
 the later date.
 
-## The gap extraction cannot close
+## Charges that did not end in a conviction (R.C. 2953.33)
 
-**R.C. 2953.33 is a separate section with different rules.** It governs not
-guilty findings, dismissals, grand jury no bills and pardons — all of which the
-scraper collects and the `non_conviction_sheet` view already exposes. The
-engine currently returns "out of scope" for every one of them. Implementing it
-is a scope decision, not a small fix, because the rules genuinely differ:
+R.C. 2953.33 covers acquittals, dismissals and no bills. It is its own set of rules, in
+`_evaluate_non_conviction` and `ohio_non_conviction_eligibility.catala_en`, because it differs
+from R.C. 2953.32:
 
-- Sealing after a not-guilty finding or dismissal may be applied for **at any
-  time**; there is no waiting period and no offence-based exclusion list.
-- A no bill requires **two years** from the grand jury report.
-- Expungement is restricted by (C)(1), which is close to 2953.32(A)(1) but not
-  the same: **R.C. 2919.25 and 2919.27 are fully excluded rather than
-  sealing-only**, 2919.25 carries no degree qualifier, and the third-degree
-  felony count in (C)(1)(g) is phrased in terms of *prior* convictions with
-  different thresholds.
-- A dismissal requires determining whether it was with or without prejudice,
-  and if without, whether the statute of limitations has expired.
+| | Sealing | Expungement | Waiting period |
+|---|---|---|---|
+| Acquitted | No offence is barred | The (C)(1) list does not name acquittals | None |
+| Dismissed | No offence is barred | Barred for offences on the (C)(1) list | None |
+| No bill (`ignored`) | No offence is barred | Barred for offences on the (C)(1) list | Two years from the report to the court |
 
-New facts would be needed: dismissal with/without prejudice, statute of
-limitations expiry, and the no-bill report date. `charges.outcome` already
-distinguishes `dismissed`, `acquitted` and `ignored`.
+What the engine checks first, in order:
+
+1. **The outcome is recorded.** `unknown` is not a non-conviction. The scraper leaves every
+   conviction `unknown` for staff, so the tool asks for the outcome and applies neither section.
+2. **The outcome is one the section covers.** `other` goes to an attorney. It holds pardons, whose
+   conditions are not modeled, and verdicts of not guilty by reason of insanity, which the section
+   does not cover (State v. Johnson, 2026-Ohio-5072). Ingest now reads that wording as `other`.
+   Charges stored before this change may still say `acquitted` and need correcting by hand.
+3. **No charge from the same act ended differently** (R.C. 2953.61). Otherwise an attorney reviews
+   them together. The (B)(1) exception for a single traffic conviction is not modeled.
+4. **No other charge in the case is a conviction** (State v. G.K., 2022-Ohio-2858). This is read
+   from the record, so a wrong answer to step 3 cannot make a dismissed count look eligible.
+
+A dismissal without prejudice is treated like any other. The limitations period in (B)(3) concerns
+DNA records, not the order in (B)(4): State ex rel. Conomy v. Rohrer, 2025-Ohio-5296, paragraph 28.
+
+The two years are a constant, `NO_BILL_WAIT_MONTHS`, not a ruleset row, so the Law Rules screen does
+not edit them. `waiting_periods` holds R.C. 2953.32's periods, keyed by degree.
+
+**For OJPC:**
+
+- Does Conomy end the wait for dismissals without prejudice? OJPC's April 2025 guide predates it and
+  says the limitations period must expire first.
+- Can an acquittal be expunged when the offence is on the (C)(1) list? The text says so by omission.
+  No case was found that decides it.
+- Is a count "merged with another count" a conviction? It stays `unknown` until someone sets it.
+- Is the docket date of an `ignored` charge the date the foreperson reported the no bill? Until that
+  is confirmed a reviewer enters the date.
+- What must a conviction come before to be "prior" under (C)(1)(g)? The tool clears a third-degree
+  felony only when the limit could not be met even if every conviction counted. Otherwise an attorney
+  decides.
+
+The statute was read through a summarizing reader. Check each rule against the official PDF of
+R.C. 2953.33 (effective 2023-10-03) before the ruleset is promoted.
 
 ## Which version of the law
 
@@ -645,6 +672,8 @@ The ruleset is built against the current text on codes.ohio.gov:
 | Section | Effective | Act |
 |---|---|---|
 | R.C. 2953.32 | 2025-09-30 | HB 96, 136th GA |
+| R.C. 2953.33 | 2023-10-03 | HB 33, 135th GA |
+| R.C. 2953.61 | 2023-04-04 | SB 288, 134th GA |
 | R.C. 2950.01 | 2025-03-21 | SB 109 and HB 289, 135th GA |
 | R.C. 2901.01 | 2023-10-03 | HB 33, 135th GA |
 

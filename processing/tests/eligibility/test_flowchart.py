@@ -14,7 +14,13 @@ from datetime import date
 
 import pytest
 
-from eligibility.flowchart import NEXT, build_flowchart, flowchart_payload, walk
+from eligibility.flowchart import (
+    NEXT,
+    build_flowchart,
+    build_non_conviction_flowchart,
+    flowchart_payload,
+    walk,
+)
 from eligibility.inputs import DEGREE_MAP, EligibilityInputs
 from eligibility.rules import ConditionStatus, WaitingPeriod, evaluate
 from eligibility.seed import load_seed_file
@@ -49,6 +55,8 @@ VARIED = {
     "third_degree_felony_count": COUNTS,
     "total_conviction_count": COUNTS,
     "outcome": ("convicted", "dismissed"),
+    "case_has_conviction": TRI,
+    "no_bill_report_date": DATES,
 }
 # Set together from one degree, because the loader never lets them disagree.
 DEGREE_FIELDS = {"degree_raw", "felony_degree", "misdemeanor_degree"}
@@ -142,18 +150,52 @@ def _charges(count: int = 6000):
         )
 
 
+def _every_answer(chart):
+    nodes = chart.nodes().values()
+    return {
+        (node.id, answer or None) for node in nodes for answer, _, _ in node.branches
+    } | {(node.id, None) for node in nodes if node.kind == "end"}
+
+
+@pytest.mark.parametrize("remedy", ["seal", "expunge"])
+def test_the_non_conviction_chart_and_the_engine_agree(remedy):
+    chart = build_non_conviction_flowchart(remedy)
+    unused = _every_answer(chart)
+    rng = random.Random(295333)
+    outcomes = ("dismissed", "ignored", "acquitted", "dismissed", "ignored", "other", "unknown")
+    for charge in _charges():
+        # Mostly past the gates, or the rest of the chart would go unvisited.
+        charge = replace(
+            charge,
+            outcome=rng.choice(outcomes),
+            same_act_produced_other_disposition=rng.choice((False,) * 6 + TRI),
+            case_has_conviction=rng.choice((False,) * 6 + TRI),
+            no_bill_report_date=rng.choice(DATES),
+        )
+        engine = getattr(evaluate(charge, []), remedy)
+        drawn = walk(chart, charge)
+        assert drawn.conditions == [
+            (c.code, c.status.value) for c in engine.conditions
+        ], charge
+        assert drawn.outcome == engine.outcome.value, charge
+        assert drawn.earliest_date == engine.earliest_date, charge
+        unused -= set(drawn.path)
+    assert not unused, "answers on the chart that no charge ever takes"
+
+
 @pytest.mark.parametrize("name", RULESETS)
 @pytest.mark.parametrize("remedy", ["seal", "expunge"])
 def test_the_chart_and_the_engine_agree(remedy, name):
     periods = RULESETS[name]
     chart = build_flowchart(remedy, periods)
-    unused = {
-        (node.id, answer or None)
-        for node in chart.nodes().values()
-        for answer, _, _ in node.branches
-    } | {(n.id, None) for n in chart.nodes().values() if n.kind == "end"}
+    unused = _every_answer(chart)
 
     for charge in _charges():
+        if not charge.is_conviction:
+            path = walk(chart, charge).path
+            assert path[-1] == ("scope.other", None)
+            unused -= set(path)
+            continue
         engine = getattr(evaluate(charge, periods), remedy)
         drawn = walk(chart, charge)
         assert drawn.conditions == [
@@ -188,7 +230,10 @@ def test_every_engine_input_is_exercised_above():
 @pytest.mark.parametrize("name", RULESETS)
 @pytest.mark.parametrize("remedy", ["seal", "expunge"])
 def test_every_arrow_lands_somewhere(remedy, name):
-    for section in build_flowchart(remedy, RULESETS[name]).sections:
+    for section in [
+        *build_flowchart(remedy, RULESETS[name]).sections,
+        *build_non_conviction_flowchart(remedy).sections,
+    ]:
         ids = [node.id for node in section.nodes]
         assert len(ids) == len(set(ids))
         targets = {t for n in section.nodes for _, _, t in n.branches}

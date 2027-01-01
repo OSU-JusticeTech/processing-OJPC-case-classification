@@ -798,9 +798,9 @@ export default function ValidationStep({
                       </div>
 
                       {/*
-                        Same gate as the engine / EligibilityPanel: R.C. 2953.32
-                        inputs do not bear on a non-conviction, so asking them
-                        here only creates busywork that cannot change a verdict.
+                        R.C. 2953.32's questions. A charge that did not end in
+                        a conviction needs fewer, and the summary asks only the
+                        ones its outcome calls for.
                       */}
                       {charge.outcome === 'convicted' && (
                         <div className="charge-facts">

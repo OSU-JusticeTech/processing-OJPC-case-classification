@@ -105,6 +105,15 @@ def test_an_acquitted_count_is_not_a_conviction(make):
     }
 
 
+def test_an_insanity_verdict_is_not_read_as_an_acquittal():
+    rows = [
+        row and [(x, t.replace("BY JURY", "BY REASON OF INSANITY")) for x, t in row]
+        for row in forms.TRIAL
+    ]
+    assert rows != forms.TRIAL
+    assert (1, "outcome") not in values(found(forms.typed(rows)))
+
+
 def test_words_lost_after_a_count_leave_the_outcome_blank():
     rows = [
         row and [(x, t.replace(" JUDGMENT ENTRY OF ACQUITTAL BY JURY", "")) for x, t in row]

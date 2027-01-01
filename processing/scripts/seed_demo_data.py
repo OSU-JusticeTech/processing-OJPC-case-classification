@@ -61,7 +61,7 @@ CHARGES = [
     ("SYN-1009", "2988-77", "M2", "convicted", "2013-08-08", 0,
      "statute absent from the ruleset: needs review"),
     ("SYN-1010", "2913-02", "M1", "dismissed", None, None,
-     "dismissed: out of scope for R.C. 2953.32"),
+     "dismissed: R.C. 2953.33, likely eligible with no waiting period"),
     # These two share a proceeding, so the F3 count is ambiguous and the panel
     # shows both the clumped and not-clumped outcomes.
     ("SYN-1011", "2913-02", "F3", "convicted", "2012-05-01", 0,
@@ -170,7 +170,10 @@ def seed(
             clump_charges.append(charge_id)
 
         if case_number not in RESOLVE_ALL_EXCEPT:
-            for fact_name in ("victim_under_13", "registry_subject"):
+            names = ["victim_under_13", "registry_subject"]
+            if outcome != "convicted":
+                names.append("same_act_other_disposition")
+            for fact_name in names:
                 connection.execute(
                     """
                     INSERT INTO facts

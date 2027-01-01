@@ -15,7 +15,7 @@ function courtForm(court) {
 // The Processing export writes both remedies in one eligibility cell, as
 // "Seal: <verdict> [citations] | Expunge: <verdict> [citations]". These are the
 // verdicts that leave a remedy open; ChsSpreadsheetParser reads them the same way.
-const OPEN_VERDICT = /^(no statutory bar|yes|eligible)/i
+const OPEN_VERDICT = /^(likely eligible|no statutory bar|yes|eligible)/i
 
 // The remedies named in a combined cell, or an empty list for a hand-filled one
 function remedyVerdicts(eligibility) {

@@ -259,7 +259,9 @@ def migrate(
     #    added when they reviewed the decision diagram: 'traffic_exception',
     #    'municipal_dv_similarity' and 'same_act_other_disposition'.
     #
-    #    Both changes are reported separately but share one rebuild. The stored
+    #    And 'no_bill_report_date', for the two-year wait in R.C. 2953.33(A)(2).
+    #
+    #    The changes are reported separately but share one rebuild. The stored
     #    SQL is read once, before anything is rebuilt, because a rebuild for
     #    either reason brings the whole current CHECK across and would make the
     #    other look as though it had already been applied.
@@ -269,7 +271,8 @@ def migrate(
             "'sexual_motivation'" not in stored or "'offense_subsection'" in stored
         )
         law_team_names = "'traffic_exception'" not in stored
-        if reviewer_names or law_team_names:
+        no_bill_name = "'no_bill_report_date'" not in stored
+        if reviewer_names or law_team_names or no_bill_name:
             # Narrowing a CHECK can orphan rows. Nothing ever wrote this name,
             # so finding one means an assumption is wrong somewhere; say so
             # rather than letting the rebuild fail on a constraint deep inside
@@ -294,6 +297,8 @@ def migrate(
                     "facts.fact_name accepts 'traffic_exception', "
                     "'municipal_dv_similarity' and 'same_act_other_disposition'"
                 )
+            if no_bill_name:
+                applied.append("facts.fact_name accepts 'no_bill_report_date'")
 
     # 6. Lawyer eligibility overrides. Restated here (not only in rules_schema)
     #    so existing DBs that already have the rules tables still gain it.

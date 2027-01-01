@@ -1,0 +1,69 @@
+{
+  "id": "G-013",
+  "description": "A dismissed fourth-degree misdemeanor domestic violence charge. It can be sealed but not expunged.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.33(A)(1) allows an application at any time after a dismissal, and State ex rel. Conomy v. Rohrer, 2025-Ohio-5296, paragraph 28, holds that a dismissal without prejudice does not change that. R.C. 2953.33(C)(1)(f) bars expungement of a dismissed case involving R.C. 2919.25, with no degree limit. That differs from R.C. 2953.32, where the fourth-degree misdemeanor is handled by (A)(2)(a)."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-013 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-013",
+      "charges": [
+        {
+          "key": "dismissed_dv",
+          "count_number": 1,
+          "raw_offense_text": "DOMESTIC VIOLENCE 2919-25 ORCN",
+          "statute": "2919-25",
+          "degree": "M4",
+          "outcome": "dismissed",
+          "disposition_date": "2026-05-01",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "dismissed_dv",
+      "fact_name": "same_act_other_disposition",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "dismissed_dv": {
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_eligible",
+        "earliest_date": null,
+        "reason_codes": [
+          "no_modeled_bar"
+        ],
+        "citations": [
+          "R.C. 2953.33(B)(4)"
+        ]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": null,
+        "reason_codes": [
+          "domestic_violence_33"
+        ],
+        "citations": [
+          "R.C. 2953.33(C)(1)(f)"
+        ]
+      }
+    }
+  }
+}

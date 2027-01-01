@@ -143,14 +143,16 @@ CREATE TABLE facts (
     --                                  for (A)(1)(g).
     --   'same_act_other_disposition'   Whether the same act also produced a
     --                                  different disposition on another count,
-    --                                  which keeps a non-conviction inside
-    --                                  R.C. 2953.32 instead of 2953.33.
+    --                                  which under R.C. 2953.61 blocks all of
+    --                                  them until all can be sealed.
+    -- 'no_bill_report_date' starts the two-year wait in R.C. 2953.33(A)(2).
     fact_name     TEXT NOT NULL CHECK (fact_name IN (
                       'victim_under_13', 'registry_subject',
                       'registry_end_date', 'pending_charges_elsewhere',
                       'degree', 'sexual_motivation',
                       'traffic_exception', 'municipal_dv_similarity',
-                      'same_act_other_disposition')),
+                      'same_act_other_disposition',
+                      'no_bill_report_date')),
     value         TEXT,                            -- NULL allowed when status = 'unknown'
     status        TEXT NOT NULL CHECK (status IN (
                       'scraped', 'staff_confirmed', 'client_reported', 'unknown')),

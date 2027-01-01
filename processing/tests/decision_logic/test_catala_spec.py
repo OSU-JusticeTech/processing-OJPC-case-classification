@@ -27,18 +27,26 @@ from pathlib import Path
 
 import pytest
 
-SPEC_PATH = (
-    Path(__file__).resolve().parents[2]
-    / "src"
-    / "decision_logic"
-    / "ohio_record_eligibility.catala_en"
+SPEC_DIR = Path(__file__).resolve().parents[2] / "src" / "decision_logic"
+# Convictions (R.C. 2953.32) and everything else (R.C. 2953.33).
+CONVICTIONS, NON_CONVICTIONS = SPEC_PATHS = (
+    SPEC_DIR / "ohio_record_eligibility.catala_en",
+    SPEC_DIR / "ohio_non_conviction_eligibility.catala_en",
 )
+
+
+def _code(path: Path) -> str:
+    """A spec with comments stripped, so prose cannot be read as code."""
+    text = path.read_text(encoding="utf-8")
+    return "\n".join(line.split("#", 1)[0] for line in text.splitlines())
+
 
 # Catala keywords, builtins and the module/scope names. Anything outside this
 # set has to be a declared name.
 RESERVED = frozenset(
     {
         "Module", "Ohio_record_eligibility", "OhioRecordEligibility", "catala",
+        "Ohio_non_conviction_eligibility", "OhioNonConvictionEligibility",
         "declaration", "scope", "definition", "equals", "content",
         "input", "internal", "output",
         "boolean", "integer", "date", "decimal", "money", "duration",
@@ -49,16 +57,9 @@ RESERVED = frozenset(
 )
 
 
-@pytest.fixture(scope="module")
-def spec_text() -> str:
-    assert SPEC_PATH.is_file(), f"spec is missing: {SPEC_PATH}"
-    return SPEC_PATH.read_text(encoding="utf-8")
-
-
-@pytest.fixture(scope="module")
-def spec_code(spec_text: str) -> str:
-    """The spec with comments stripped, so prose cannot be read as code."""
-    return "\n".join(line.split("#", 1)[0] for line in spec_text.splitlines())
+@pytest.fixture(scope="module", params=SPEC_PATHS, ids=lambda p: p.stem)
+def spec_code(request) -> str:
+    return _code(request.param)
 
 
 @pytest.fixture(scope="module")
@@ -132,12 +133,13 @@ REVIEWER_FACTS = {
     "registry_subject": "chapter_2950_requirements",
     "registry_end_date": "registry_requirements_end_date",
     "pending_charges_elsewhere": "has_pending_criminal_charges",
+    "no_bill_report_date": "no_bill_report_date",
 }
 
 
 @pytest.mark.parametrize(("engine_fact", "spec_name"), sorted(REVIEWER_FACTS.items()))
-def test_spec_models_every_reviewer_fact(spec_code, engine_fact, spec_name):
-    assert spec_name in spec_code, (
+def test_spec_models_every_reviewer_fact(engine_fact, spec_name):
+    assert any(spec_name in _code(path) for path in SPEC_PATHS), (
         f"the engine asks a reviewer for {engine_fact!r}, but the spec has no "
         f"{spec_name!r}. Either model it in the spec or stop asking for it."
     )
@@ -159,12 +161,13 @@ def test_reviewer_fact_list_matches_the_api():
     )
 
 
-def test_non_conviction_is_routed_out_of_scope(spec_code):
+def test_non_conviction_is_routed_out_of_scope():
     """R.C. 2953.32 governs convictions; 2953.33 is a separate scope.
 
     A dismissal must not be answered under this module's rules at all, so the
     conviction test has to gate both verdicts and precede the explanation code.
     """
+    spec_code = _code(CONVICTIONS)
     assert "charge_is_conviction" in spec_code
     for verdict in ("sealing_possible", "expungement_possible"):
         block = re.search(

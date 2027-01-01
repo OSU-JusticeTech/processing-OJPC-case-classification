@@ -264,15 +264,22 @@ jobs:
         id: typecheck
         run: |
           set -uo pipefail
-          spec=processing/src/decision_logic/ohio_record_eligibility.catala_en
-          test -f "$spec" || { echo "::error::$spec is missing"; exit 1; }
+          specs=(
+            processing/src/decision_logic/ohio_record_eligibility.catala_en
+            processing/src/decision_logic/ohio_non_conviction_eligibility.catala_en
+          )
+          for spec in "${specs[@]}"; do
+            test -f "$spec" || { echo "::error::$spec is missing"; exit 1; }
+          done
           opam exec -- catala --version
           # clerk, not catala. Calling the compiler directly fails before it
           # reads the file: it resolves the standard library from
           # _build/libcatala, which only clerk populates, so a bare checkout
           # gets "module Stdlib_en could not be found". clerk typecheck does
           # that setup itself and then type-checks the file and its deps.
-          opam exec -- clerk typecheck "$spec"
+          for spec in "${specs[@]}"; do
+            opam exec -- clerk typecheck "$spec"
+          done
 
       # Runs on failure too, so a red job says which of the two very different
       # things went wrong: the Catala toolchain, which is nobody's fault and

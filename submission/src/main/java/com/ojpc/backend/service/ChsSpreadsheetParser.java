@@ -378,13 +378,13 @@ public class ChsSpreadsheetParser {
     /**
      * One verdict phrase to a three-valued answer.
      *
-     * Order matters. The engine's "No statutory bar" means eligible and begins
-     * with "no", so it has to be recognized before a bare "no" is read as
-     * ineligible. The later clauses carry the hand-filled sheets, where a
+     * Order matters. Workbooks exported before the wording became "Likely
+     * eligible" say "No statutory bar", which begins with "no", so it has to be
+     * recognized before a bare "no" is read as ineligible. The later clauses carry the hand-filled sheets, where a
      * reviewer writes "Yes, expunge" or "No, traffic case" by hand.
      */
     private Boolean verdictOf(String text) {
-        if (text.contains("no statutory bar")) {
+        if (text.startsWith("likely eligible") || text.contains("no statutory bar")) {
             return Boolean.TRUE;
         }
         // A pending waiting period rather than a permanent bar, but the answer

@@ -22,6 +22,12 @@ from typing import Any, Optional
 # because the statute names chapters, not individual offenses.
 EXCLUDED_TRAFFIC_CHAPTERS = frozenset({"4506", "4507", "4510", "4511", "4549"})
 
+# The charges.outcome values R.C. 2953.33(A) covers. 'other' is left out on
+# purpose: it holds pardons, which have conditions to check, and verdicts of not
+# guilty by reason of insanity, which the section does not reach (State v.
+# Johnson, 2026-Ohio-5072).
+NON_CONVICTION_OUTCOMES = frozenset({"acquitted", "dismissed", "ignored"})
+
 # charges.degree CHECK enum -> (felony_degree, misdemeanor_degree), matching the
 # Catala encoding: felony 1-5, misdemeanor 1-4, 5 = minor misdemeanor, 0 = n/a.
 DEGREE_MAP: dict[str, tuple[int, int]] = {
@@ -120,10 +126,15 @@ class EligibilityInputs:
     # R.C. 2953.16(B). A charge caught by (A)(1)(a) is not barred until this
     # exception has been ruled out, so the bar fires only on an explicit False.
     traffic_exception_ruled_out: Optional[bool] = None
-    # Scope gate on the non-conviction path. True when the same act also
-    # produced a different disposition on another count, which can put a
-    # conviction back in reach; the attorney decides which disposition governs.
+    # R.C. 2953.61. True when the same act also produced a different disposition
+    # on another charge, which blocks all of them until all can be sealed.
     same_act_produced_other_disposition: Optional[bool] = None
+
+    # Whether another charge in the same case ended in a conviction. None when
+    # one of them has no settled outcome. Read from the record, not asked.
+    case_has_conviction: Optional[bool] = None
+    # R.C. 2953.33(A)(2): the two-year wait after a no bill starts here.
+    no_bill_report_date: Optional[date] = None
 
     # Facts a human supplies (facts table), not inferable from the docket.
     applicant_subject_to_chapter_2950_requirements: Optional[bool] = None
@@ -225,55 +236,10 @@ class EligibilityInputs:
         """
         gaps: list[Missing] = []
 
-        # R.C. 2953.32's inputs do not bear on a charge R.C. 2953.32 does not
-        # govern. `evaluate` returns out-of-scope for a non-conviction before
-        # it ever consults this method, so listing them changed no verdict and
-        # only asked a reviewer to answer questions that could not matter: on
-        # the demo record, 25 of the 27 questions on screen sat on charges
-        # already ruled out of scope, against 2 on the eleven convictions.
-        #
-        # The one gap named here is the real blocker, and it is ours, not the
-        # reviewer's. R.C. 2953.33 needs different facts anyway (dismissal
-        # with or without prejudice, statute-of-limitations expiry, the no-bill
-        # report date), so these prompts would not be reusable once it is
-        # implemented. See docs/processing/eligibility-validation.md.
-        # The law team added a gate in front of the out-of-scope stop: a
-        # non-conviction is only out of scope once it is settled that the same
-        # act produced nothing else. One act can carry several counts with
-        # different dispositions, and a conviction on a sibling count puts the
-        # charge back inside R.C. 2953.32. Unknown or yes, a human looks; only a
-        # clean no falls through to R.C. 2953.33.
+        # A non-conviction is governed by R.C. 2953.33, which asks for different
+        # facts, so none of R.C. 2953.32's questions are put to the reviewer.
         if not self.is_conviction:
-            if self.same_act_produced_other_disposition is None:
-                return [
-                    Missing(
-                        "same_act_other_disposition",
-                        f"Charge outcome is {self.outcome!r}. Did the same act "
-                        "also produce a different disposition on another count? "
-                        "A conviction on a sibling count keeps this charge "
-                        "inside R.C. 2953.32.",
-                        "R.C. 2953.32",
-                    )
-                ]
-            if self.same_act_produced_other_disposition:
-                return [
-                    Missing(
-                        "same_act_disposition_review",
-                        "The same act produced more than one disposition. Which "
-                        "one governs this charge is a legal determination, so "
-                        "the tool does not make it.",
-                        "R.C. 2953.32; cf. R.C. 2953.33",
-                    )
-                ]
-            return [
-                Missing(
-                    "non_conviction_path",
-                    f"Charge outcome is {self.outcome!r}. Sealing a "
-                    "non-conviction runs under R.C. 2953.33, which is not yet "
-                    "implemented, so no determination is available here.",
-                    "R.C. 2953.33",
-                )
-            ]
+            return self._missing_for_non_conviction()
 
         if self.statute_chapter is None or self.statute_section is None:
             gaps.append(
@@ -426,6 +392,224 @@ class EligibilityInputs:
                 )
             )
         return gaps
+
+    def _missing_for_non_conviction(self) -> list[Missing]:
+        """The open questions under R.C. 2953.33.
+
+        The gates come first and stop the list: until they are settled, nothing
+        below them can change the answer.
+        """
+        if self.outcome == "unknown":
+            return [
+                Missing(
+                    "outcome",
+                    "How this charge ended has not been recorded. Read the "
+                    "disposition and set it on the validation form. It may be "
+                    "a conviction, and convictions follow different rules.",
+                    "R.C. 2953.32; R.C. 2953.33",
+                )
+            ]
+        if self.outcome not in NON_CONVICTION_OUTCOMES:
+            return [
+                Missing(
+                    "outcome_review",
+                    "This disposition is not an acquittal, a dismissal or a no "
+                    "bill, so an attorney decides which section governs it.",
+                    "R.C. 2953.33(A)",
+                )
+            ]
+        if self.same_act_produced_other_disposition is None:
+            return [
+                Missing(
+                    "same_act_other_disposition",
+                    "Did the same act also produce a different disposition on "
+                    "another charge? If so, none of those charges can be sealed "
+                    "until all of them can.",
+                    "R.C. 2953.61",
+                )
+            ]
+        if self.same_act_produced_other_disposition:
+            return [
+                Missing(
+                    "same_act_disposition_review",
+                    "The same act produced more than one disposition. Whether "
+                    "all of those charges can be sealed together is a legal "
+                    "determination, so the tool does not make it.",
+                    "R.C. 2953.61",
+                )
+            ]
+        if self.case_has_conviction is not False:
+            return [
+                Missing(
+                    "same_case_disposition_review",
+                    "Another charge in this case ended in a conviction. Whether "
+                    "the whole case can be sealed is for an attorney."
+                    if self.case_has_conviction
+                    else "Another charge in this case has no settled outcome. "
+                    "Record it first, because a conviction there can block "
+                    "this charge.",
+                    "R.C. 2953.61; State v. G.K., 2022-Ohio-2858",
+                )
+            ]
+
+        gaps: list[Missing] = []
+        if self.has_pending_criminal_charges is None:
+            gaps.append(
+                Missing(
+                    "pending_charges_elsewhere",
+                    "Unknown whether the applicant has pending criminal charges.",
+                    "R.C. 2953.33(B)(2)(b), (B)(4)",
+                )
+            )
+        if self.outcome == "ignored" and self.no_bill_report_date is None:
+            gaps.append(
+                Missing(
+                    "no_bill_report_date",
+                    "The date the grand jury foreperson reported the no bill to "
+                    "the court starts the two-year wait.",
+                    "R.C. 2953.33(A)(2)",
+                )
+            )
+        # Everything below feeds the (C)(1) list, which bars expungement only
+        # and does not name acquittals. Skipped too once the statute or degree
+        # already bars expungement, because no answer could then change it.
+        if self.outcome == "acquitted" or self._expungement_already_barred():
+            return gaps
+        if self.statute_chapter is None or self.statute_section is None:
+            gaps.append(
+                Missing(
+                    "raw_statute_code",
+                    "Statute code is missing or unparseable; the expungement "
+                    "bars depend on it.",
+                    "R.C. 2953.33(C)(1)",
+                )
+            )
+        if self.degree_raw is None or self.degree_raw == "unknown":
+            prompt = (
+                "Offense degree is unknown; some degrees cannot be expunged."
+            )
+            if self.degree_note:
+                prompt += f" The statute derives it: {self.degree_note}"
+            gaps.append(
+                Missing(
+                    "degree",
+                    prompt,
+                    self.degree_citation or "R.C. 2953.33(C)(1)(e), (g)",
+                )
+            )
+        if not self.offense_mapped:
+            gaps.append(
+                Missing(
+                    "charge_offenses",
+                    "This charge is not mapped to a statute in the ruleset, so "
+                    "offence-of-violence and sexually-oriented classification "
+                    "cannot be determined.",
+                    "R.C. 2901.01, 2950.01",
+                )
+            )
+        if (
+            self.victim_under_13_in_offense_circumstances is None
+            and not self.is_nonsupport_statute
+        ):
+            gaps.append(
+                Missing(
+                    "victim_under_13",
+                    "Unknown whether the alleged offence involved a victim "
+                    "under 13.",
+                    "R.C. 2953.33(C)(1)(d)",
+                )
+            )
+        if (
+            self.is_sexually_oriented_offense_under_rc_2950_01 is not False
+            and self.applicant_subject_to_chapter_2950_requirements is None
+        ):
+            gaps.append(
+                Missing(
+                    "registry_subject",
+                    "Unknown whether the applicant is subject to Chapter 2950 "
+                    "registration requirements.",
+                    "R.C. 2953.33(C)(1)(c)",
+                )
+            )
+        if self.sexually_oriented_needs_fact_check and (
+            self.is_sexually_oriented_offense_under_rc_2950_01 is None
+        ):
+            gaps.append(
+                Missing(
+                    "sexual_motivation",
+                    "This statute is sexually oriented only when the case facts "
+                    "establish sexual motivation or a qualifying victim age.",
+                    "R.C. 2950.01",
+                )
+            )
+        if (
+            self.is_substantially_similar_municipal_ordinance is not False
+            and self.municipal_dv_similarity is None
+        ):
+            gaps.append(
+                Missing(
+                    "municipal_dv_similarity",
+                    "The docket shows a municipal ordinance. Unknown whether it "
+                    "is substantially similar to R.C. 2919.25.",
+                    "R.C. 2953.33(C)(1)(f)",
+                )
+            )
+        if self.felony_degree == 3 and self.prior_felonies_within_limit is not True:
+            gaps.append(
+                Missing(
+                    "conviction_counts",
+                    "Third-degree felony: the applicant's conviction count is "
+                    "not complete, because a conviction has no degree or a "
+                    "charge has no outcome.",
+                    "R.C. 2953.33(C)(1)(g)",
+                )
+                if self.felony_count is None
+                else Missing(
+                    "prior_convictions_review",
+                    "Third-degree felony: an attorney confirms which of the "
+                    "applicant's convictions count as prior convictions.",
+                    "R.C. 2953.33(C)(1)(g)",
+                )
+            )
+        return gaps
+
+    @property
+    def protection_order_statute(self) -> Optional[bool]:
+        """R.C. 2919.27. None when the statute could not be read."""
+        if self.is_protection_order_statute:
+            return True
+        return self._statute_is("2919", "27")
+
+    @property
+    def prior_felonies_within_limit(self) -> Optional[bool]:
+        """True when R.C. 2953.33(C)(1)(g) cannot bar a third-degree felony.
+
+        The limits are more than one prior felony, or exactly one prior felony
+        that is an F3 plus more than three prior convictions in total. The
+        statute does not say what a conviction has to come before to be
+        "prior", so this asks only the safe question: would the limit be met
+        even if every conviction on the record counted? None means it might be.
+        """
+        felonies = self.felony_count
+        third_degree = self.third_degree_felony_count
+        total = self.total_conviction_count
+        if felonies is None or third_degree is None or total is None:
+            return None
+        if felonies > 1 or (third_degree == 1 and total > 3):
+            return None
+        return True
+
+    def _expungement_already_barred(self) -> bool:
+        return bool(
+            self.felony_degree in (1, 2)
+            or self.excluded_traffic_chapter
+            or self.domestic_violence_statute
+            or self.protection_order_statute
+            or (
+                self.is_felony_offense_of_violence
+                and self.is_sexually_oriented_offense_under_rc_2950_01 is False
+            )
+        )
 
     def is_complete(self) -> bool:
         return not self.missing()

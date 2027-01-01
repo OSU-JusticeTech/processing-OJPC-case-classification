@@ -71,6 +71,8 @@ describe('uploadSpreadsheet', () => {
       ['Seal: No statutory bar [R.C. 2953.32] | Expunge: Statutory bar [R.C. 2953.34]', true, 'SEAL'],
       ['Seal: No statutory bar | Expunge: Not yet eligible (earliest 2027-06-01)', true, 'SEAL'],
       ['Seal: No statutory bar | Expunge: Review required', true, 'SEAL'],
+      ['Seal: Likely eligible [R.C. 2953.33(B)(4)] | Expunge: Statutory bar', true, 'SEAL'],
+      ['Seal: Likely eligible | Expunge: Likely eligible', true, 'EXPUNGE'],
       ['Seal: Statutory bar | Expunge: No statutory bar', true, 'EXPUNGE'],
       ['Seal: No statutory bar | Expunge: No statutory bar', true, 'EXPUNGE'],
       ['Seal: Review required | Expunge: Statutory bar', null, null],

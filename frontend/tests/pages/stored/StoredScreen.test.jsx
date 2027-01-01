@@ -286,7 +286,7 @@ describe('StoredScreen', () => {
     })
     expect(screen.getByText('THEFT')).toBeInTheDocument()
     expect(screen.getByText(/sealing & expungement/i)).toBeInTheDocument()
-    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Likely eligible').length).toBeGreaterThan(0)
   })
 
   it('closes an opened case', async () => {

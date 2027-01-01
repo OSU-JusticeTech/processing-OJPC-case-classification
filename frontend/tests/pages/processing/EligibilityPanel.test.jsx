@@ -99,6 +99,28 @@ describe('EligibilityPanel', () => {
       expect(Boolean(within(dialog).queryByRole('button', { name: /override automatic result/i }))).toBe(offered)
     })
 
+  it('asks for the no-bill date and says who settles the other gaps', async () => {
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, status: 200, json: async () => payload() })
+    const open = payload()
+    open.charges[0].outcome = 'ignored'
+    open.charges[0].missing_facts = [
+      { field: 'no_bill_report_date', prompt: '', citation: 'R.C. 2953.33(A)(2)' },
+      { field: 'outcome', prompt: 'How this charge ended has not been recorded.', citation: null },
+      { field: 'same_case_disposition_review', prompt: 'Another charge ended in a conviction.', citation: null },
+    ]
+    render(<EligibilityPanel payload={open} onUpdated={() => {}} />)
+    expect(screen.getByText('Set on the validation form')).toBeInTheDocument()
+    expect(screen.getByText('Attorney review')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText(/report the no bill/i), '2025-04-01')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(fetcher).toHaveBeenCalled())
+    expect(JSON.parse(fetcher.mock.calls[0][1].body)).toMatchObject({
+      fact_name: 'no_bill_report_date', value: '2025-04-01', charge_id: 11,
+    })
+    fetcher.mockRestore()
+  })
+
   it('shows a held result without an answer, and names the rule under review', () => {
     const held = payload()
     held.charges[0].default.seal = remedy('seal', 'on_hold', {
@@ -251,7 +273,7 @@ describe('EligibilityPanel', () => {
     render(<EligibilityPanel payload={payload()} />)
     expect(screen.getByText('Sealing')).toBeInTheDocument()
     expect(screen.getByText('Expungement')).toBeInTheDocument()
-    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('Likely eligible').length).toBeGreaterThan(0)
     expect(screen.getAllByText('R.C. 2953.32').length).toBeGreaterThan(0)
   })
 

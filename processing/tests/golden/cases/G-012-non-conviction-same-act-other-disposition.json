@@ -4,7 +4,7 @@
   "legal_validation": {
     "confirmed_by": null,
     "confirmed_on": null,
-    "derivation": "Added after the law team marked up the decision diagram on 2026-11-16. They put a gate in front of the out-of-scope stop: a non-conviction is only out of scope once it is settled that the same act produced nothing else. One act routinely carries several counts, and a conviction on a sibling count keeps the charge inside R.C. 2953.32 rather than sending it to R.C. 2953.33. Closing it out on the disposition alone would lose a chargeable case. This fixture is the control for G-008: there the gate is answered 'no' and the charge reaches the out-of-scope stop; here it is answered 'yes' and the charge is referred for review instead. The reason code has to change with it, so an explanation that still said 'not a conviction, see 2953.33' would fail."
+    "derivation": "Added after the law team marked up the decision diagram on 2026-11-16. They put a gate in front of the out-of-scope stop: a non-conviction is only out of scope once it is settled that the same act produced nothing else. One act routinely carries several counts, and a conviction on a sibling count keeps the charge inside R.C. 2953.32 rather than sending it to R.C. 2953.33. Closing it out on the disposition alone would lose a chargeable case. This fixture is the control for G-008: there the gate is answered 'no' and the charge reaches the out-of-scope stop; here it is answered 'yes' and the charge is referred for review instead. The reason code has to change with it, so an explanation that still said 'not a conviction, see 2953.33' would fail. Citation corrected when R.C. 2953.33 was added: the rule that ties charges from one act together is R.C. 2953.61(A), which holds all of them back until all can be sealed or expunged. The verdict is unchanged."
   },
   "ruleset_version": "2025-10",
   "as_of_date": "2026-06-01",
@@ -44,14 +44,14 @@
         "earliest_date": null,
         "reason_codes": ["same_act_multiple_dispositions"],
         "reason_codes_absent": ["not_a_conviction"],
-        "citations": ["R.C. 2953.32; cf. R.C. 2953.33"]
+        "citations": ["R.C. 2953.61"]
       },
       "expunge": {
         "outcome": "needs_review",
         "earliest_date": null,
         "reason_codes": ["same_act_multiple_dispositions"],
         "reason_codes_absent": ["not_a_conviction"],
-        "citations": ["R.C. 2953.32; cf. R.C. 2953.33"]
+        "citations": ["R.C. 2953.61"]
       }
     }
   }

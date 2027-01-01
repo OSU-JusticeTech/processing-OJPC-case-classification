@@ -23,6 +23,7 @@ export default function FlowchartScreen() {
   const [params, setParams] = useSearchParams()
   const version = params.get('version')
   const remedy = params.get('remedy') === 'expunge' ? 'expunge' : 'seal'
+  const ended = params.get('ended') === 'other' ? 'other' : 'conviction'
   const [rulesets, setRulesets] = useState([])
   const [data, setData] = useState(null)
   const [error, setError] = useState(null)
@@ -61,7 +62,8 @@ export default function FlowchartScreen() {
     }
   }, [version])
 
-  const chart = data?.charts[remedy]
+  const chart =
+    data?.charts[ended === 'other' ? `${remedy}_non_conviction` : remedy]
 
   // The chart is centred, so start with its middle in view.
   useEffect(() => {
@@ -116,7 +118,8 @@ export default function FlowchartScreen() {
         <h1>Decision flowchart</h1>
         <p className="page-intro laws-intro">
           Every question the tool asks about one charge, in order, and where each
-          answer leads. Waiting periods and statute lists come from the ruleset
+          answer leads. Charges that did not end in a conviction have their own
+          chart. Waiting periods and statute lists come from the ruleset
           selected here.
         </p>
 
@@ -131,6 +134,25 @@ export default function FlowchartScreen() {
                 onClick={() => change({ remedy: value })}
               >
                 {REMEDY_LABEL[value]}
+              </button>
+            ))}
+          </div>
+          <div className="flow-remedies" role="group" aria-label="How the charge ended">
+            {[
+              ['conviction', 'Conviction'],
+              ['other', 'Non-conviction'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                className={ended === value ? 'button-primary' : 'button-secondary'}
+                aria-pressed={ended === value}
+                onClick={() => {
+                  setSelected(null)
+                  change({ ended: value })
+                }}
+              >
+                {label}
               </button>
             ))}
           </div>

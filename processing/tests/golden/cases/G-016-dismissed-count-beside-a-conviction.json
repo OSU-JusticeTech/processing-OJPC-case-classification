@@ -1,0 +1,88 @@
+{
+  "id": "G-016",
+  "description": "A dismissed count in a case where another count ended in an OVI conviction. An attorney reviews it, even though the reviewer said the same act did not produce both.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "State v. G.K., 2022-Ohio-2858: counts dismissed from an indictment cannot be sealed on their own while a conviction in the same case is not eligible. An OVI conviction is excluded by R.C. 2953.32(A)(1)(a). Whether a particular case can be sealed as a whole is a legal determination, so the tool refers it instead of calling the dismissed count eligible."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-016 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-016",
+      "charges": [
+        {
+          "key": "dismissed_count",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "dismissed",
+          "disposition_date": "2018-06-25",
+          "final_discharge_date": null,
+          "money_owed": null
+        },
+        {
+          "key": "convicted_count",
+          "count_number": 2,
+          "raw_offense_text": "OVI 4511-19 ORCN",
+          "statute": "4511-19",
+          "degree": "M1",
+          "outcome": "convicted",
+          "disposition_date": "2018-06-25",
+          "final_discharge_date": "2019-06-25",
+          "money_owed": 0
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "dismissed_count",
+      "fact_name": "same_act_other_disposition",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "dismissed_count": {
+      "missing_facts": [
+        "same_case_disposition_review"
+      ],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "same_case_conviction"
+        ],
+        "reason_codes_absent": [
+          "no_modeled_bar"
+        ],
+        "citations": [
+          "R.C. 2953.61; State v. G.K., 2022-Ohio-2858"
+        ]
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "same_case_conviction"
+        ],
+        "reason_codes_absent": [
+          "no_modeled_bar"
+        ],
+        "citations": [
+          "R.C. 2953.61; State v. G.K., 2022-Ohio-2858"
+        ]
+      }
+    }
+  }
+}

@@ -1,10 +1,11 @@
-"""Ohio sealing / expungement rules for one conviction.
+"""Ohio sealing / expungement rules for one charge.
 
 A 1:1 Python mirror of `scope OhioRecordEligibility` in
 processing/src/decision_logic/ohio_record_eligibility.catala_en, which is the normative
 legal spec. Every predicate below keeps the spec's name so the two can be read
 side by side, and so a differential test can pin them together once the Catala
-toolchain is available.
+toolchain is available. Charges that did not end in a conviction mirror
+`scope OhioNonConvictionEligibility` in ohio_non_conviction_eligibility.catala_en.
 
 Three properties this module is built around:
 
@@ -25,7 +26,7 @@ from datetime import date
 from enum import Enum
 from typing import Any, Iterable, Optional
 
-from .inputs import EligibilityInputs
+from .inputs import NON_CONVICTION_OUTCOMES, EligibilityInputs
 
 # ---------------------------------------------------------------------------
 # three-valued logic: None means "unknown", and it is contagious except where
@@ -159,13 +160,10 @@ def _build_explanation(
     failed = [c for c in conditions if c.status is ConditionStatus.FAILED]
     unknown = [c for c in conditions if c.status is ConditionStatus.UNKNOWN]
 
-    if any(c.code == "not_a_conviction" for c in conditions):
-        return (
-            f"Eligibility for {remedy_label} under R.C. 2953.32 could not be "
-            "determined because this charge is not a conviction; sealing a "
-            "non-conviction runs under a different section and is out of scope "
-            "for this determination."
-        )
+    if outcome is Outcome.LIKELY_ELIGIBLE and any(
+        r.citation.startswith("R.C. 2953.33") for r in reasons
+    ):
+        return reasons[0].text
 
     if outcome is Outcome.LIKELY_ELIGIBLE:
         return (
@@ -1119,13 +1117,376 @@ def _evaluate_logged(
     return result
 
 
+# ---------------------------------------------------------------------------
+# charges that did not end in a conviction: R.C. 2953.33
+# ---------------------------------------------------------------------------
+
+# R.C. 2953.33(A)(2). In code rather than in `waiting_periods` because that
+# table holds R.C. 2953.32's periods, which are keyed by offence degree.
+NO_BILL_WAIT_MONTHS = 24
+
+SAME_ACT_CITATION = "R.C. 2953.61"
+SAME_CASE_CITATION = "R.C. 2953.61; State v. G.K., 2022-Ohio-2858"
+PENDING_33_CITATION = "R.C. 2953.33(B)(2)(b), (B)(4)"
+
+
+def expungement_bars_33(
+    inputs: EligibilityInputs,
+) -> list[tuple[str, Optional[bool], str, str]]:
+    """(code, fired, citation, text) for each item in R.C. 2953.33(C)(1).
+
+    Close to the R.C. 2953.32(A)(1) list but not the same: the traffic item has
+    no exception, domestic violence and protection orders are barred at every
+    degree, theft in office is absent, and the third-degree felony limit counts
+    prior convictions.
+    """
+    sexually_oriented = inputs.is_sexually_oriented_offense_under_rc_2950_01
+    degree = inputs.felony_degree
+    if degree is None:
+        third_degree: Optional[bool] = None
+    elif degree != 3 or inputs.prior_felonies_within_limit:
+        third_degree = False
+    else:
+        third_degree = None
+    return [
+        (
+            "traffic_33",
+            or3(
+                inputs.excluded_traffic_chapter,
+                inputs.is_substantially_similar_municipal_ordinance,
+            )
+            if inputs.statute_chapter
+            else None,
+            "R.C. 2953.33(C)(1)(a)",
+            "Charges under Chapters 4506, 4507, 4510, 4511 and 4549, and "
+            "substantially similar municipal ordinances, cannot be expunged.",
+        ),
+        (
+            "violence_33",
+            and3(inputs.is_felony_offense_of_violence, not3(sexually_oriented)),
+            "R.C. 2953.33(C)(1)(b); R.C. 2901.01",
+            "A felony offence of violence that is not sexually oriented cannot "
+            "be expunged.",
+        ),
+        (
+            "registry_33",
+            and3(
+                sexually_oriented,
+                inputs.applicant_subject_to_chapter_2950_requirements,
+            ),
+            "R.C. 2953.33(C)(1)(c); R.C. 2950.01",
+            "A sexually oriented offence cannot be expunged while the applicant "
+            "is subject to Chapter 2950 registration requirements.",
+        ),
+        (
+            "under_13_33",
+            False
+            if inputs.is_nonsupport_statute
+            else inputs.victim_under_13_in_offense_circumstances,
+            "R.C. 2953.33(C)(1)(d)",
+            "An offence involving a victim under 13 cannot be expunged, except "
+            "non-support under R.C. 2919.21.",
+        ),
+        (
+            "felony_degree_33",
+            None if degree is None else degree in (1, 2),
+            "R.C. 2953.33(C)(1)(e)",
+            "First- and second-degree felonies cannot be expunged.",
+        ),
+        (
+            "domestic_violence_33",
+            or3(
+                inputs.domestic_violence_statute,
+                inputs.municipal_dv_similarity,
+                inputs.protection_order_statute,
+            ),
+            "R.C. 2953.33(C)(1)(f)",
+            "Domestic violence (R.C. 2919.25) and violating a protection order "
+            "(R.C. 2919.27), or a substantially similar municipal ordinance, "
+            "cannot be expunged at any degree.",
+        ),
+        (
+            "third_degree_33",
+            third_degree,
+            "R.C. 2953.33(C)(1)(g)",
+            "A third-degree felony cannot be expunged when the applicant has too "
+            "many prior convictions.",
+        ),
+    ]
+
+
+def _gate_33(inputs: EligibilityInputs) -> list[Condition]:
+    """What has to be settled before R.C. 2953.33 can answer.
+
+    Stops at the first condition that is not PASSED.
+    """
+
+    def scope(
+        code: str, status: ConditionStatus, citation: str, text: str, detail: str
+    ) -> Condition:
+        return Condition(code, status, citation, text, detail, "scope")
+
+    if inputs.outcome == "unknown":
+        return [
+            scope(
+                "outcome_unknown",
+                ConditionStatus.UNKNOWN,
+                "R.C. 2953.32; R.C. 2953.33",
+                "How this charge ended has not been recorded, so it is not "
+                "settled whether the conviction or the non-conviction rules "
+                "apply.",
+                "Set the outcome on the validation form.",
+            )
+        ]
+    if inputs.outcome not in NON_CONVICTION_OUTCOMES:
+        return [
+            scope(
+                "outcome_not_covered",
+                ConditionStatus.UNKNOWN,
+                "R.C. 2953.33(A)",
+                "This disposition is not an acquittal, a dismissal or a no bill. "
+                "A pardon has conditions to check, and a verdict of not guilty "
+                "by reason of insanity is not covered by this section (State v. "
+                "Johnson, 2026-Ohio-5072), so an attorney reviews it.",
+                "The tool does not decide which section governs.",
+            )
+        ]
+
+    conditions = [
+        scope(
+            "outcome_covered",
+            ConditionStatus.PASSED,
+            "R.C. 2953.33(A)",
+            f"The charge ended without a conviction ({inputs.outcome}).",
+            "R.C. 2953.33 governs this charge.",
+        )
+    ]
+    same_act = inputs.same_act_produced_other_disposition
+    if same_act is not False:
+        conditions.append(
+            scope(
+                "same_act_multiple_dispositions",
+                ConditionStatus.FAILED if same_act else ConditionStatus.UNKNOWN,
+                SAME_ACT_CITATION,
+                "The same act also produced a different disposition on another "
+                "charge. None of those charges can be sealed or expunged until "
+                "all of them can, so an attorney reviews them together."
+                if same_act
+                else "Whether the same act also produced a different disposition "
+                "on another charge has not been established. If it did, none of "
+                "those charges can be sealed or expunged until all of them can.",
+                "One act, more than one disposition. The tool does not decide "
+                "whether the charges can be sealed together.",
+            )
+        )
+        return conditions
+    conditions.append(
+        scope(
+            "same_act_multiple_dispositions",
+            ConditionStatus.PASSED,
+            SAME_ACT_CITATION,
+            "No other charge from the same act ended differently.",
+            "R.C. 2953.61 does not hold this charge back.",
+        )
+    )
+    if inputs.case_has_conviction is not False:
+        conditions.append(
+            scope(
+                "same_case_conviction",
+                ConditionStatus.FAILED
+                if inputs.case_has_conviction
+                else ConditionStatus.UNKNOWN,
+                SAME_CASE_CITATION,
+                "Another charge in this case ended in a conviction. A charge "
+                "that was dismissed or acquitted cannot be sealed on its own "
+                "while that conviction cannot be, so an attorney reviews the "
+                "whole case."
+                if inputs.case_has_conviction
+                else "Another charge in this case has no settled outcome. If it "
+                "is a conviction, it can keep this charge from being sealed.",
+                "A case cannot be sealed in part.",
+            )
+        )
+        return conditions
+    conditions.append(
+        scope(
+            "same_case_conviction",
+            ConditionStatus.PASSED,
+            SAME_CASE_CITATION,
+            "No other charge in this case ended in a conviction.",
+            "The case can be considered as a whole.",
+        )
+    )
+    return conditions
+
+
+def _evaluate_non_conviction(
+    inputs: EligibilityInputs, remedy: str
+) -> RemedyResult:
+    """R.C. 2953.33 for one acquittal, dismissal or no bill."""
+    conditions = _gate_33(inputs)
+    if conditions[-1].status is not ConditionStatus.PASSED:
+        gate = conditions[-1]
+        return _finalize_remedy(
+            remedy=remedy,
+            outcome=Outcome.NEEDS_REVIEW,
+            reasons=[Reason(gate.code, gate.citation, gate.description)],
+            conditions=conditions,
+        )
+
+    bars: list[Reason] = []
+    questions: list[Reason] = []
+    blockers: list[Reason] = []
+
+    if remedy == "seal" or inputs.outcome == "acquitted":
+        conditions.append(
+            Condition(
+                code="expungement_bars_33",
+                status=ConditionStatus.NOT_APPLICABLE,
+                citation="R.C. 2953.33(C)(1)",
+                description="The list of offences that cannot be expunged does "
+                + (
+                    "not limit sealing."
+                    if remedy == "seal"
+                    else "not name people who were found not guilty."
+                ),
+                detail="No offence-based bar applies.",
+                phase="exclusion",
+            )
+        )
+    else:
+        for code, fired, citation, text in expungement_bars_33(inputs):
+            unknown_text = (
+                "The limit may be met, depending on which of the applicant's "
+                "convictions count as prior convictions. The statute does not "
+                "say what they must come before, so an attorney decides."
+                if code == "third_degree_33" and inputs.felony_degree == 3
+                else None
+            )
+            conditions.append(
+                _exclusion_condition(code, fired, citation, text, unknown_text)
+            )
+            if fired:
+                bars.append(Reason(code, citation, text))
+            elif fired is None:
+                questions.append(
+                    Reason(
+                        f"{code}_unknown",
+                        citation,
+                        unknown_text
+                        or f"Cannot determine whether this applies: {text}",
+                    )
+                )
+        if bars:
+            return _finalize_remedy(
+                remedy=remedy,
+                outcome=Outcome.LIKELY_INELIGIBLE,
+                reasons=bars,
+                conditions=conditions,
+            )
+
+    earliest: Optional[date] = None
+    wait_citation: Optional[str] = None
+    if inputs.outcome == "ignored":
+        wait_citation = "R.C. 2953.33(A)(2)"
+        reported = inputs.no_bill_report_date
+        if reported is None:
+            status = ConditionStatus.UNKNOWN
+            text = (
+                "The date the foreperson reported the no bill to the court is "
+                "unknown, so the two-year wait has no start."
+            )
+            questions.append(Reason("no_bill_date_missing", wait_citation, text))
+        else:
+            earliest = add_months_round_down(reported, NO_BILL_WAIT_MONTHS)
+            if inputs.current_date >= earliest:
+                status = ConditionStatus.PASSED
+                text = "Two years have passed since the no bill was reported."
+            else:
+                status = ConditionStatus.FAILED
+                text = (
+                    "The two-year wait after a no bill runs until "
+                    f"{earliest.isoformat()}."
+                )
+                blockers.append(
+                    Reason("waiting_period_not_elapsed", wait_citation, text)
+                )
+        conditions.append(
+            Condition(
+                code="no_bill_wait",
+                status=status,
+                citation=wait_citation,
+                description=text,
+                detail="Two years from the report to the court.",
+                phase="waiting_period",
+            )
+        )
+
+    pending = inputs.has_pending_criminal_charges
+    pending_text = {
+        True: "The applicant has pending criminal charges.",
+        False: "No pending criminal charges are recorded for the applicant.",
+        None: "Unknown whether the applicant has pending criminal charges.",
+    }[pending]
+    conditions.append(
+        Condition(
+            code="pending_charges",
+            status=_status_from_fired(pending),
+            citation=PENDING_33_CITATION,
+            description=pending_text,
+            detail="The court cannot grant the order while proceedings are pending.",
+            phase="grant_condition",
+        )
+    )
+    if pending:
+        blockers.append(Reason("pending_charges", PENDING_33_CITATION, pending_text))
+    elif pending is None:
+        questions.append(
+            Reason("pending_charges_unknown", PENDING_33_CITATION, pending_text)
+        )
+
+    if blockers or questions:
+        return _finalize_remedy(
+            remedy=remedy,
+            outcome=Outcome.LIKELY_INELIGIBLE if blockers else Outcome.NEEDS_REVIEW,
+            reasons=blockers + questions,
+            conditions=conditions,
+            earliest_date=earliest,
+            waiting_period_citation=wait_citation,
+        )
+
+    noun = "sealing" if remedy == "seal" else "expungement"
+    advisory = (
+        f"Likely eligible to apply for {noun}. Approval is not promised: the "
+        "judge weighs the applicant's interest against the government's need to "
+        "keep the record. The attorney makes the final determination."
+    )
+    if inputs.outcome == "dismissed":
+        advisory += (
+            " A dismissal without prejudice does not prevent this (State ex rel. "
+            "Conomy v. Rohrer, 2025-Ohio-5296)."
+        )
+    return _finalize_remedy(
+        remedy=remedy,
+        outcome=Outcome.LIKELY_ELIGIBLE,
+        reasons=[
+            Reason("no_modeled_bar", "R.C. 2953.33(B)(4)", advisory, decisive=False)
+        ],
+        conditions=conditions,
+        earliest_date=earliest,
+        waiting_period_citation=wait_citation,
+    )
+
+
 def evaluate(
     inputs: EligibilityInputs,
     periods: Iterable[WaitingPeriod],
     *,
     scenario: str = "default",
 ) -> Determination:
-    """Evaluate one conviction for both remedies.
+    """Evaluate one charge for both remedies.
+
+    Convictions go through R.C. 2953.32, everything else through R.C. 2953.33.
 
     Callers must not pre-filter on completeness: an incomplete record is
     reported as NEEDS_REVIEW with the unresolved facts named, which is the
@@ -1135,79 +1496,10 @@ def evaluate(
     periods = list(periods)
 
     if not inputs.is_conviction:
-        # A non-conviction is only out of scope once it is settled that the
-        # same act produced nothing else. One act can carry several counts with
-        # different dispositions, and a conviction on a sibling count keeps the
-        # charge inside R.C. 2953.32. Unknown or yes, an attorney looks; only a
-        # clean no falls through to R.C. 2953.33. Added by the law team.
-        same_act = inputs.same_act_produced_other_disposition
-        if same_act is False:
-            reason = Reason(
-                "not_a_conviction",
-                "R.C. 2953.32; cf. R.C. 2953.33",
-                f"Charge outcome is {inputs.outcome!r}. R.C. 2953.32 governs "
-                "convictions; sealing a dismissal or acquittal runs under a "
-                "different section and is out of scope for this determination.",
-            )
-            scope = Condition(
-                code="not_a_conviction",
-                status=ConditionStatus.NOT_APPLICABLE,
-                citation="R.C. 2953.32; cf. R.C. 2953.33",
-                description=reason.text,
-                detail=(
-                    "R.C. 2953.32 conviction rules do not apply; non-conviction "
-                    "sealing is out of scope for this determination."
-                ),
-                phase="scope",
-            )
-        else:
-            settled = same_act is True
-            reason = Reason(
-                "same_act_multiple_dispositions",
-                "R.C. 2953.32; cf. R.C. 2953.33",
-                f"Charge outcome is {inputs.outcome!r}, but "
-                + (
-                    "the same act also produced a different disposition on "
-                    "another count. Which disposition governs this charge is a "
-                    "legal determination, so this charge is referred for "
-                    "attorney review rather than closed as out of scope."
-                    if settled
-                    else "whether the same act also produced a different "
-                    "disposition on another count has not been established. "
-                    "A conviction on a sibling count would keep this charge "
-                    "inside R.C. 2953.32, so it is referred for attorney "
-                    "review rather than closed as out of scope."
-                ),
-            )
-            scope = Condition(
-                code="same_act_multiple_dispositions",
-                status=(
-                    ConditionStatus.FAILED if settled else ConditionStatus.UNKNOWN
-                ),
-                citation="R.C. 2953.32; cf. R.C. 2953.33",
-                description=reason.text,
-                detail=(
-                    "One act, more than one disposition. The tool does not "
-                    "choose which disposition governs."
-                ),
-                phase="scope",
-            )
-        seal = _finalize_remedy(
-            remedy="seal",
-            outcome=Outcome.NEEDS_REVIEW,
-            reasons=[reason],
-            conditions=[scope],
-        )
-        expunge = _finalize_remedy(
-            remedy="expunge",
-            outcome=Outcome.NEEDS_REVIEW,
-            reasons=[reason],
-            conditions=[scope],
-        )
         return Determination(
             charge_id=inputs.charge_id,
-            seal=seal,
-            expunge=expunge,
+            seal=_evaluate_non_conviction(inputs, "seal"),
+            expunge=_evaluate_non_conviction(inputs, "expunge"),
             scenario=scenario,
         )
 

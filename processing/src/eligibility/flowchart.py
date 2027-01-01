@@ -25,12 +25,21 @@ from dataclasses import dataclass, field
 from datetime import date
 from typing import Any, Callable, Iterable, Optional
 
-from .inputs import EXCLUDED_TRAFFIC_CHAPTERS, EligibilityInputs
+from .inputs import (
+    EXCLUDED_TRAFFIC_CHAPTERS,
+    NON_CONVICTION_OUTCOMES,
+    EligibilityInputs,
+)
 from .rules import (
+    NO_BILL_WAIT_MONTHS,
+    PENDING_33_CITATION,
+    SAME_ACT_CITATION,
+    SAME_CASE_CITATION,
     WaitingPeriod,
     _felony_expungement_offset,
     _period,
     add_months_round_down,
+    expungement_bars_33,
     or3,
 )
 
@@ -205,13 +214,12 @@ def _outcomes(
 
 
 def _scope_section() -> Section:
-    cite = "R.C. 2953.32; cf. R.C. 2953.33"
+    cite = "R.C. 2953.32; R.C. 2953.33"
     return Section(
         "scope",
         "Is this charge covered at all?",
         "R.C. 2953.32",
-        "R.C. 2953.32 governs convictions. Anything else is checked for a "
-        "conviction from the same act before it is set aside.",
+        "R.C. 2953.32 governs convictions. Anything else has its own chart.",
         [
             Node(
                 "start",
@@ -224,54 +232,19 @@ def _scope_section() -> Section:
                 "Did this charge end in a conviction?",
                 lambda i, w: YES if i.is_conviction else NO,
                 yes=NEXT,
-                no="scope.same_act",
+                no="scope.other",
                 detail="Read from the disposition on the docket. A dismissal, "
                 "an acquittal, an ignored charge or an unread disposition all "
-                "count as No.",
-                citation=cite,
-            ),
-            _ask(
-                "scope.same_act",
-                "Did the same act also produce a different disposition on "
-                "another count?",
-                lambda i, w: _tri(i.same_act_produced_other_disposition),
-                yes="scope.same_act_yes",
-                no="scope.out",
-                unknown="scope.same_act_unknown",
-                detail="One act can carry several counts. A conviction on a "
-                "sibling count can keep this charge inside R.C. 2953.32, so an "
-                "attorney looks before it is closed.",
+                "go to the non-conviction chart.",
                 citation=cite,
             ),
             Node(
-                "scope.out",
+                "scope.other",
                 "end",
-                "Needs review: outside R.C. 2953.32",
-                "Sealing a non-conviction runs under R.C. 2953.33, which this "
-                "tool does not implement, so it gives no determination.",
-                cite,
-                records=("not_a_conviction", "not_applicable"),
-                outcome="needs_review",
-            ),
-            Node(
-                "scope.same_act_yes",
-                "end",
-                "Needs review: which disposition governs?",
-                "The same act has more than one disposition. Which one governs "
-                "is a legal determination the tool does not make.",
-                cite,
-                records=("same_act_multiple_dispositions", "failed"),
-                outcome="needs_review",
-            ),
-            Node(
-                "scope.same_act_unknown",
-                "end",
-                "Needs review: check the other counts",
-                "Nobody has established whether another count from the same act "
-                "ended differently.",
-                cite,
-                records=("same_act_multiple_dispositions", "unknown"),
-                outcome="needs_review",
+                "Use the non-conviction chart",
+                "A charge that did not end in a conviction is decided under "
+                "R.C. 2953.33, which has its own chart.",
+                "R.C. 2953.33",
             ),
         ],
     )
@@ -797,11 +770,11 @@ def _sealing_only_section(remedy: str) -> Section:
     )
 
 
-def _bar_check_section() -> Section:
+def _bar_check_section(cite: str = "R.C. 2953.32(A)") -> Section:
     return Section(
         "bar_check",
         "Did anything bar it?",
-        "R.C. 2953.32(A)",
+        cite,
         "Every exclusion is checked before this point, so all the bars are "
         "reported together.",
         [
@@ -1214,8 +1187,7 @@ def _penalty_section() -> Section:
     )
 
 
-def _pending_section() -> Section:
-    cite = "R.C. 2953.32(D)(1)(b), (D)(2)"
+def _pending_section(cite: str = "R.C. 2953.32(D)(1)(b), (D)(2)") -> Section:
     return Section(
         "pending",
         "Pending criminal charges",
@@ -1308,6 +1280,382 @@ def _verdict_section(remedy: str) -> Section:
 
 
 # ---------------------------------------------------------------------------
+# R.C. 2953.33: charges that did not end in a conviction
+# ---------------------------------------------------------------------------
+
+
+def _scope_section_33() -> Section:
+    def stop(id: str, text: str, detail: str, cite: str, *record: str) -> Node:
+        return Node(
+            id,
+            "end",
+            f"Needs review: {text}",
+            detail,
+            cite,
+            records=(record[0], record[1]),
+            outcome="needs_review",
+        )
+
+    def passed(id: str, text: str, code: str, target: str) -> Node:
+        return Node(
+            id,
+            "clear",
+            text,
+            branches=[("", "", target)],
+            records=(code, "passed"),
+        )
+
+    return Section(
+        "scope33",
+        "Can R.C. 2953.33 answer for this charge?",
+        "R.C. 2953.33(A), R.C. 2953.61",
+        "How the charge ended, and whether anything it is tied to ended "
+        "differently.",
+        [
+            Node(
+                "scope33.start",
+                "start",
+                "One charge that is not a conviction",
+                branches=[("", "", "scope33.known")],
+            ),
+            _ask(
+                "scope33.known",
+                "Is it recorded how the charge ended?",
+                lambda i, w: NO if i.outcome == "unknown" else YES,
+                yes="scope33.covered",
+                no="scope33.unknown",
+                detail="The tool reads acquittals, dismissals and no bills from "
+                "the docket. Any other wording is left for a person, because it "
+                "may be a conviction.",
+                citation="R.C. 2953.32; R.C. 2953.33",
+            ),
+            stop(
+                "scope33.unknown",
+                "how did it end?",
+                "Someone reads the disposition and sets the outcome.",
+                "R.C. 2953.32; R.C. 2953.33",
+                "outcome_unknown",
+                "unknown",
+            ),
+            _ask(
+                "scope33.covered",
+                "Was it an acquittal, a dismissal or a no bill?",
+                lambda i, w: YES if i.outcome in NON_CONVICTION_OUTCOMES else NO,
+                yes="scope33.covered_yes",
+                no="scope33.not_covered",
+                detail="Pardons have conditions to check. A verdict of not guilty "
+                "by reason of insanity is not covered: State v. Johnson, "
+                "2026-Ohio-5072.",
+                citation="R.C. 2953.33(A)",
+            ),
+            stop(
+                "scope33.not_covered",
+                "another kind of disposition",
+                "An attorney decides which section governs it.",
+                "R.C. 2953.33(A)",
+                "outcome_not_covered",
+                "unknown",
+            ),
+            passed(
+                "scope33.covered_yes",
+                "R.C. 2953.33 governs",
+                "outcome_covered",
+                "scope33.same_act",
+            ),
+            _ask(
+                "scope33.same_act",
+                "Did the same act also produce a different disposition on "
+                "another charge?",
+                lambda i, w: _tri(i.same_act_produced_other_disposition),
+                yes="scope33.same_act_yes",
+                no="scope33.same_act_no",
+                unknown="scope33.same_act_unknown",
+                unknown_label="Not answered",
+                detail="This includes charges filed under another case number. "
+                "If the dispositions differ, none of the charges can be sealed "
+                "until all of them can.",
+                citation=SAME_ACT_CITATION,
+            ),
+            stop(
+                "scope33.same_act_yes",
+                "the charges are tied together",
+                "An attorney decides whether all of them can be sealed.",
+                SAME_ACT_CITATION,
+                "same_act_multiple_dispositions",
+                "failed",
+            ),
+            stop(
+                "scope33.same_act_unknown",
+                "check the related charges",
+                "Nobody has established whether a related charge ended "
+                "differently.",
+                SAME_ACT_CITATION,
+                "same_act_multiple_dispositions",
+                "unknown",
+            ),
+            passed(
+                "scope33.same_act_no",
+                "No related charge ended differently",
+                "same_act_multiple_dispositions",
+                "scope33.same_case",
+            ),
+            _ask(
+                "scope33.same_case",
+                "Did another charge in this case end in a conviction?",
+                lambda i, w: _tri(i.case_has_conviction),
+                yes="scope33.same_case_yes",
+                no="scope33.same_case_no",
+                unknown="scope33.same_case_unknown",
+                detail="Read from the record. Cannot tell when another charge in "
+                "the case has no settled outcome.",
+                citation=SAME_CASE_CITATION,
+            ),
+            stop(
+                "scope33.same_case_yes",
+                "the case includes a conviction",
+                "A case cannot be sealed in part, so an attorney looks at the "
+                "whole case.",
+                SAME_CASE_CITATION,
+                "same_case_conviction",
+                "failed",
+            ),
+            stop(
+                "scope33.same_case_unknown",
+                "another charge has no outcome",
+                "Record how the other charges in the case ended first.",
+                SAME_CASE_CITATION,
+                "same_case_conviction",
+                "unknown",
+            ),
+            passed(
+                "scope33.same_case_no",
+                "No conviction in this case",
+                "same_case_conviction",
+                NEXT,
+            ),
+        ],
+    )
+
+
+# code -> (question, short name, offence flags). The order is the engine's.
+_BARS_33 = {
+    "traffic_33": ("Is it a listed traffic offence?", "traffic", ()),
+    "violence_33": (
+        "Is it a felony offence of violence that is not sexually oriented?",
+        "violence",
+        ("offense_of_violence", "sexually_oriented"),
+    ),
+    "registry_33": (
+        "Is it sexually oriented, with the applicant subject to Chapter 2950?",
+        "registry",
+        ("sexually_oriented",),
+    ),
+    "under_13_33": ("Did it involve a victim under 13?", "victim under 13", ()),
+    "felony_degree_33": (
+        "Is it a first- or second-degree felony?",
+        "F1 or F2",
+        (),
+    ),
+    "domestic_violence_33": (
+        "Is it domestic violence or a protection order violation?",
+        "domestic violence or protection order",
+        ("domestic_violence", "protection_order_violation"),
+    ),
+    "third_degree_33": (
+        "Is it a third-degree felony, with too many prior convictions?",
+        "prior convictions",
+        (),
+    ),
+}
+
+
+def _bars_section_33() -> Section:
+    def decide(code: str) -> Decide:
+        return lambda i, w: _tri(
+            next(fired for c, fired, _, _ in expungement_bars_33(i) if c == code)
+        )
+
+    rules = {
+        code: (cite, text)
+        for code, _, cite, text in expungement_bars_33(EligibilityInputs(0))
+    }
+    codes = list(_BARS_33)
+    nodes = [
+        _ask(
+            "bars33.acquitted",
+            "Was the person found not guilty?",
+            lambda i, w: YES if i.outcome == "acquitted" else NO,
+            yes="bars33.skip",
+            no=f"bars33.{codes[0]}",
+            detail="The list names dismissed and no-billed cases, not acquittals.",
+            citation="R.C. 2953.33(C)(1)",
+        ),
+        _result(
+            "bars33.skip",
+            "clear",
+            "The list does not apply",
+            "expungement_bars_33",
+            "not_applicable",
+        ),
+    ]
+    for code, following in zip(codes, [*codes[1:], None]):
+        question, name, flags = _BARS_33[code]
+        cite, text = rules[code]
+        target = f"bars33.{following}" if following else NEXT
+        nodes.append(
+            _ask(
+                f"bars33.{code}",
+                question,
+                decide(code),
+                yes=f"bars33.{code}.bar",
+                no=f"bars33.{code}.clear",
+                unknown=f"bars33.{code}.question",
+                detail=text,
+                citation=cite,
+                flags=flags,
+            )
+            if code != "third_degree_33"
+            else Node(
+                f"bars33.{code}",
+                "decision",
+                question,
+                text
+                + " The limit is more than one prior felony, or exactly one prior "
+                "felony that is an F3 plus more than three prior convictions in "
+                "total. The tool answers No only when the limit could not be met "
+                "even if every conviction counted as prior. Otherwise an "
+                "attorney decides.",
+                cite,
+                [
+                    (NO, "No", f"bars33.{code}.clear"),
+                    (UNKNOWN, "Possibly", f"bars33.{code}.question"),
+                ],
+                decide=decide(code),
+            )
+        )
+        outcomes = [
+            ("clear", f"No bar: {name}", "passed"),
+            ("bar", f"Cannot be expunged: {name}", "failed"),
+            ("question", f"Open question: {name}", "unknown"),
+        ]
+        for kind, label, status in outcomes:
+            if code == "third_degree_33" and kind == "bar":
+                continue
+            nodes.append(
+                Node(
+                    f"bars33.{code}.{kind}",
+                    kind,
+                    label,
+                    branches=[("", "", target)],
+                    records=(code, status),
+                )
+            )
+    return Section(
+        "bars33",
+        "Offences that cannot be expunged",
+        "R.C. 2953.33(C)(1)",
+        "These limit expungement of a dismissed or no-billed charge. They do not "
+        "limit sealing.",
+        nodes,
+    )
+
+
+def _sealing_bars_section_33() -> Section:
+    return Section(
+        "bars33",
+        "Offences that cannot be expunged",
+        "R.C. 2953.33(C)(1)",
+        "No offence is barred from sealing once it ends without a conviction.",
+        [
+            _result(
+                "bars33.sealing",
+                "clear",
+                "The list does not limit sealing",
+                "expungement_bars_33",
+                "not_applicable",
+            )
+        ],
+    )
+
+
+def _no_bill_section_33() -> Section:
+    cite = "R.C. 2953.33(A)(2)"
+
+    def ends(i: EligibilityInputs) -> Optional[date]:
+        if i.no_bill_report_date is None:
+            return None
+        return add_months_round_down(i.no_bill_report_date, NO_BILL_WAIT_MONTHS)
+
+    def over(i: EligibilityInputs, w: Walk) -> str:
+        end = ends(i)
+        return UNKNOWN if end is None else (YES if i.current_date >= end else NO)
+
+    running = _result(
+        "no_bill.running",
+        "blocker",
+        "Not yet: the two years are running",
+        "no_bill_wait",
+        "failed",
+    )
+    done = _result(
+        "no_bill.done", "clear", "The two years are over", "no_bill_wait", "passed"
+    )
+    running.compute = done.compute = lambda i, w: ends(i)
+    return Section(
+        "no_bill",
+        "Waiting period",
+        cite,
+        "Acquittals and dismissals have no waiting period. A no bill has two "
+        "years.",
+        [
+            _ask(
+                "no_bill.ask",
+                "Did the grand jury return a no bill?",
+                lambda i, w: YES if i.outcome == "ignored" else NO,
+                yes="no_bill.over",
+                no=NEXT,
+                detail="The docket may show this as an ignored charge.",
+                citation=cite,
+            ),
+            _ask(
+                "no_bill.over",
+                "Have two years passed since it was reported to the court?",
+                over,
+                yes="no_bill.done",
+                no="no_bill.running",
+                unknown="no_bill.question",
+                unknown_label="Date unknown",
+                detail="Counted from the day the foreperson or deputy "
+                "foreperson reported the no bill.",
+                citation=cite,
+            ),
+            done,
+            running,
+            _result(
+                "no_bill.question",
+                "question",
+                "Open question: when was it reported?",
+                "no_bill_wait",
+                "unknown",
+            ),
+        ],
+    )
+
+
+def _verdict_section_33(remedy: str) -> Section:
+    section = _verdict_section(remedy)
+    section.citation = "R.C. 2953.33(B)(4)"
+    for node in section.nodes:
+        if node.id == "verdict.eligible":
+            node.detail = (
+                "Approval is not promised. The judge weighs the applicant's "
+                "interest against the government's need to keep the record, and "
+                "the attorney makes the final determination."
+            )
+    return section
+
+
+# ---------------------------------------------------------------------------
 # build and walk
 # ---------------------------------------------------------------------------
 
@@ -1325,6 +1673,25 @@ def build_flowchart(remedy: str, periods: Iterable[WaitingPeriod]) -> Flowchart:
             _penalty_section(),
             _pending_section(),
             _verdict_section(remedy),
+        ],
+    )
+
+
+def build_non_conviction_flowchart(remedy: str) -> Flowchart:
+    """The R.C. 2953.33 chart. No ruleset periods: its one wait is statutory."""
+    bars = (
+        [_bars_section_33(), _bar_check_section("R.C. 2953.33(C)(1)")]
+        if remedy == "expunge"
+        else [_sealing_bars_section_33()]
+    )
+    return Flowchart(
+        remedy,
+        [
+            _scope_section_33(),
+            *bars,
+            _no_bill_section_33(),
+            _pending_section(PENDING_33_CITATION),
+            _verdict_section_33(remedy),
         ],
     )
 
@@ -1356,7 +1723,10 @@ def walk(chart: Flowchart, inputs: EligibilityInputs) -> Walk:
 
 def flowchart_payload(periods: Iterable[WaitingPeriod]) -> dict[str, Any]:
     periods = list(periods)
-    return {
-        remedy: build_flowchart(remedy, periods).as_dict()
-        for remedy in ("seal", "expunge")
-    }
+    charts = {}
+    for remedy in ("seal", "expunge"):
+        charts[remedy] = build_flowchart(remedy, periods).as_dict()
+        charts[f"{remedy}_non_conviction"] = build_non_conviction_flowchart(
+            remedy
+        ).as_dict()
+    return charts

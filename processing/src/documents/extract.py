@@ -213,7 +213,9 @@ def _judgment(doc: _Text) -> Iterator[dict[str, Any] | None]:
         end = match.start("rest") + decided.end() if decided else match.end("degree")
         if rest in {"DISMISSAL", "DISMISSED"}:
             yield doc.finding("outcome", "dismissed", match.start(), end, **at)
-        elif re.fullmatch(r"(?:JUDGMENT ENTRY OF )?ACQUITTAL(?: BY.*)?", rest):
+        elif "INSANITY" not in rest and re.fullmatch(
+            r"(?:JUDGMENT ENTRY OF )?ACQUITTAL(?: BY.*)?", rest
+        ):
             yield doc.finding("outcome", "acquitted", match.start(), end, **at)
         elif not rest and not cut_short:
             convicted.add(count)
