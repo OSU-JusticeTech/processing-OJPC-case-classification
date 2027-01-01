@@ -127,7 +127,7 @@ BOOLEAN_FACTS = frozenset(
         "same_act_other_disposition",
     }
 )
-DATE_FACTS = frozenset({"registry_end_date"})
+DATE_FACTS = frozenset({"registry_end_date", "no_bill_report_date"})
 # Facts whose value is one of a fixed set of codes rather than a boolean or a
 # date. 'degree' takes the charges.degree enum: the attorney reads it off the
 # judgment of conviction, so the tool never has to reconstruct a degree from

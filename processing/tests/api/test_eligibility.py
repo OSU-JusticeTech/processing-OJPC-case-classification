@@ -481,11 +481,14 @@ def test_every_missing_fact_is_either_answerable_or_a_data_task(client):
         "final_discharge_date",
         "money_owed",
         "conviction_counts",
-        "non_conviction_path",
-        # Not a question, like non_conviction_path above: the gate has already
-        # been answered and the result is that an attorney decides which
-        # disposition governs. There is nothing for the endpoint to accept.
+        # Set on the validation form, with the rest of the charge.
+        "outcome",
+        # Not questions: the facts are in and the result is that an attorney
+        # decides. There is nothing for the endpoint to accept.
+        "outcome_review",
         "same_act_disposition_review",
+        "same_case_disposition_review",
+        "prior_convictions_review",
     }
 
     from eligibility.inputs import EligibilityInputs
@@ -520,6 +523,30 @@ def test_every_missing_fact_is_either_answerable_or_a_data_task(client):
             same_act_produced_other_disposition=True,
         ).missing()
     }
+
+    # The rest of the non-conviction path, one gate at a time.
+    settled = {
+        "charge_id": 1,
+        "same_act_produced_other_disposition": False,
+        "case_has_conviction": False,
+    }
+    for shape in (
+        {"charge_id": 1, "outcome": "unknown"},
+        {"charge_id": 1, "outcome": "other"},
+        {**settled, "outcome": "dismissed", "case_has_conviction": True},
+        {**settled, "outcome": "ignored", "sexually_oriented_needs_fact_check": True},
+        {**settled, "outcome": "dismissed", "felony_degree": 3},
+        {
+            **settled,
+            "outcome": "dismissed",
+            "felony_degree": 3,
+            "felony_count": 2,
+            "third_degree_felony_count": 0,
+            "total_conviction_count": 2,
+        },
+    ):
+        gaps |= {gap.field for gap in EligibilityInputs(**shape).missing()}
+    assert {"outcome", "no_bill_report_date", "prior_convictions_review"} <= gaps
 
     unclassified = gaps - answerable - data_tasks
     assert not unclassified, (

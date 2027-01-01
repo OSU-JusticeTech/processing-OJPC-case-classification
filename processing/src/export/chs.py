@@ -26,7 +26,7 @@ def _yes_no(value: Any) -> str:
 # the summary screen and EligibilityPanel, so the workbook and the UI cannot
 # disagree about what was determined.
 OUTCOME_TEXT = {
-    "likely_eligible": "No statutory bar",
+    "likely_eligible": "Likely eligible",
     "likely_ineligible": "Statutory bar",
     "needs_review": "Review required",
 }

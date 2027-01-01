@@ -376,8 +376,12 @@ def _uses(
 ) -> bool:
     """Whether this result went through the rule the request is about."""
     if not inputs.is_conviction:
-        # Settled by the disposition alone, before any rule is read.
-        return False
+        # R.C. 2953.33 reads the offence only for its expungement list.
+        return (
+            hold["target_kind"] != "waiting_period"
+            and charge_offense.get(inputs.charge_id) == hold["offense_id"]
+            and any(c.code == "traffic_33" for c in result.conditions)
+        )
     if hold["target_kind"] == "waiting_period":
         return (hold["remedy"], hold["level"]) in result.periods_used
     if charge_offense.get(inputs.charge_id) == hold["offense_id"]:

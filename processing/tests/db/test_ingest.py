@@ -121,6 +121,8 @@ def test_ingest_found_case_writes_snapshot_case_charges(conn):
         ("09/09/2026 - DISMISSAL", "dismissed"),
         ("03/03/2017 - NOLLE PROSEQUI", "dismissed"),
         ("05/05/2016 - IGNORED", "ignored"),
+        ("05/05/2016 - NO TRUE BILL", "ignored"),
+        ("01/02/2019 - NOT GUILTY BY REASON OF INSANITY", "other"),
         ("01/15/2020 - GUILTY", "unknown"),
         ("07/03/2018 - DEPARTMENT OF CORRECTIONS", "unknown"),
         ("06/19/2018 - MERGED WITH ANOTHER COUNT", "unknown"),

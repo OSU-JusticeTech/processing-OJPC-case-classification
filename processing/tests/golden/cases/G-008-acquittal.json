@@ -1,0 +1,69 @@
+{
+  "id": "G-008",
+  "description": "An acquittal with nothing else from the same act or case, and no pending charges. Likely eligible for both remedies, with no waiting period.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.33(A)(1): a person found not guilty may apply at any time. (B)(4) requires that no criminal proceedings are pending, which the fixture answers. R.C. 2953.61 is settled by the same-act answer. The (C)(1) list of cases that cannot be expunged names dismissed complaints and no bills, not acquittals, so it does not apply. The court still weighs the interests, so the answer is likely eligible and no more. This expectation changed when R.C. 2953.33 was implemented: until then the tool declined to answer for every non-conviction."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-008 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-008",
+      "charges": [
+        {
+          "key": "acquitted_theft",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "acquitted",
+          "disposition_date": "2018-06-25",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "acquitted_theft",
+      "fact_name": "same_act_other_disposition",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "acquitted_theft": {
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_eligible",
+        "earliest_date": null,
+        "reason_codes": [
+          "no_modeled_bar"
+        ],
+        "citations": [
+          "R.C. 2953.33(B)(4)"
+        ]
+      },
+      "expunge": {
+        "outcome": "likely_eligible",
+        "earliest_date": null,
+        "reason_codes": [
+          "no_modeled_bar"
+        ],
+        "citations": [
+          "R.C. 2953.33(B)(4)"
+        ]
+      }
+    }
+  }
+}

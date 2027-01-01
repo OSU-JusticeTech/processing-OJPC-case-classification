@@ -120,8 +120,25 @@ def test_only_results_that_use_the_statute_are_held(client, charge, sign_in):
     after = results(client)
     assert after[theft] == ("on_hold", "on_hold")
     assert after[other] == before[other]
-    # Decided by the disposition, before the statute's rule is read.
+    # Stopped at the same-act question, before the statute's rule is read.
     assert after[dismissed] == before[dismissed]
+
+
+def test_a_statute_request_holds_expungement_of_a_dismissed_charge(client, charge):
+    """Sealing a dismissed charge never reads the offence, so it is not held."""
+    dismissed = charge("2913-02", outcome="dismissed")
+    for fact, scope in (
+        ("same_act_other_disposition", dismissed),
+        ("pending_charges_elsewhere", None),
+    ):
+        response = client.post(
+            "/api/processing/facts",
+            json={"fact_name": fact, "value": "false", "charge_id": scope},
+        )
+        assert response.status_code == 200, response.text
+    assert results(client)[dismissed][0] == "likely_eligible"
+    ask(client, THEFT)
+    assert results(client)[dismissed] == ("likely_eligible", "on_hold")
 
 
 def test_a_waiting_period_holds_only_its_remedy_and_level(client, charge):

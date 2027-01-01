@@ -91,15 +91,16 @@ declaration scope OhioRecordEligibility:
   input has_two_or_more_felonies_any_degree_after_counting_rules content boolean
 
   # R.C. 2953.32 governs a conviction. A dismissal, acquittal or no-bill is
-  # sealed under R.C. 2953.33, which this module does not model. The two cases
+  # sealed under R.C. 2953.33, modeled in
+  # ohio_non_conviction_eligibility.catala_en. The two cases
   # have to be told apart before any rule below is consulted, or a charge this
   # statute never reached would be reported as barred by it.
   input charge_is_conviction content boolean
 
-  # The gate the law team put in front of that out-of-scope stop. One act can
-  # carry several counts with different dispositions, and a conviction on a
-  # sibling count puts this charge back inside R.C. 2953.32. Only a settled
-  # "no" lets a non-conviction fall through to R.C. 2953.33.
+  # The gate the law team put in front of that hand-off. One act can carry
+  # several counts with different dispositions, and under R.C. 2953.61 none of
+  # them can be sealed until all can. Only a settled "no" lets a
+  # non-conviction go on to R.C. 2953.33.
   input same_act_produced_other_disposition content boolean
 
 
@@ -391,8 +392,8 @@ scope OhioRecordEligibility:
   # 0 = no modeled bar identified; 1 = common exclusion; 2 = sealing-only
   # category (expungement barred); 3 = waiting period not elapsed;
   # 4 = discharge not established / penalty or cost issue; 5 = applicant-wide
-  # requirement not met; 6 = not a conviction, R.C. 2953.33 governs and this
-  # module does not model it; 7 = not a conviction, but the same act produced
+  # requirement not met; 6 = not a conviction, so the R.C. 2953.33 scope in
+  # ohio_non_conviction_eligibility.catala_en answers; 7 = not a conviction, but the same act produced
   # another disposition, so whether R.C. 2953.32 still reaches this charge is a
   # legal determination.
   # This is a summary code; use the individual output booleans to diagnose.
@@ -454,10 +455,8 @@ scope OhioRecordEligibility:
 
 # Out of scope / deliberately not guessed:
 #   - R.C. 2953.33, sealing a non-conviction. charge_is_conviction routes these
-#     out with explanation_code 6 rather than answering under R.C. 2953.32.
-#     2953.33 needs facts this module does not take (dismissal with or without
-#     prejudice, statute-of-limitations expiry, the no-bill report date), so it
-#     is a separate scope, not a branch of this one;
+#     out with explanation_code 6. It is a separate scope, in
+#     ohio_non_conviction_eligibility.catala_en, not a branch of this one;
 #   - post-2023 effective-date / transition rules;
 #   - whether pre-2023 "expungement" orders can be followed by a new application;
 #   - certificates of qualification for employment and their interaction;

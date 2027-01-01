@@ -142,9 +142,9 @@ describe('SummaryStep eligibility results', () => {
     )
 
     // Each charge contributes a sealing and an expungement verdict, so the
-    // eligible charge produces two "No statutory bar" cells and the barred one
+    // eligible charge produces two "Likely eligible" cells and the barred one
     // two "Statutory bar" cells.
-    expect(screen.getAllByText('No statutory bar').length).toBeGreaterThanOrEqual(2)
+    expect(screen.getAllByText('Likely eligible').length).toBeGreaterThanOrEqual(2)
     expect(screen.getAllByText('Statutory bar').length).toBeGreaterThanOrEqual(2)
 
     expect(screen.getByRole('columnheader', { name: 'Sealing' })).toBeTruthy()

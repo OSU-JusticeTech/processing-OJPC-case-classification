@@ -53,7 +53,8 @@ def _legacy_rules_sql() -> str:
         "                      'registry_end_date', 'pending_charges_elsewhere',\n"
         "                      'degree', 'sexual_motivation',\n"
         "                      'traffic_exception', 'municipal_dv_similarity',\n"
-        "                      'same_act_other_disposition')),",
+        "                      'same_act_other_disposition',\n"
+        "                      'no_bill_report_date')),",
         "'victim_under_13', 'offense_subsection',\n"
         "                      'registry_subject', 'registry_end_date',\n"
         "                      'pending_charges_elsewhere')),",
@@ -130,6 +131,7 @@ def test_migrate_reports_each_step(legacy_db):
         "facts.fact_name accepts 'traffic_exception', "
         "'municipal_dv_similarity' and 'same_act_other_disposition'" in applied
     )
+    assert "facts.fact_name accepts 'no_bill_report_date'" in applied
 
 
 def test_legacy_database_rejects_a_reviewer_degree_fact(legacy_db):
@@ -176,6 +178,7 @@ def test_migrated_database_accepts_the_law_team_fact_names(legacy_db):
         "traffic_exception",
         "municipal_dv_similarity",
         "same_act_other_disposition",
+        "no_bill_report_date",
     )
     for name in names:
         legacy_db.execute(

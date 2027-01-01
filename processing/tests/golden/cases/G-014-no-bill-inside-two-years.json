@@ -1,0 +1,79 @@
+{
+  "id": "G-014",
+  "description": "A no bill reported fourteen months before the assessment date. Not yet, with the date the two years end.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.33(A)(2): after a no bill the application may be filed once two years have passed from the date the foreperson or deputy foreperson reported it to the court. 2025-04-01 plus two years is 2027-04-01. Theft as a fifth-degree felony is on no part of the (C)(1) list, and the facts that could put it there are answered no, so both remedies wait for the same date."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-014 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-014",
+      "charges": [
+        {
+          "key": "no_bill",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "F5",
+          "outcome": "ignored",
+          "disposition_date": "2025-04-01",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": "no_bill",
+      "fact_name": "same_act_other_disposition",
+      "value": "false"
+    },
+    {
+      "charge": "no_bill",
+      "fact_name": "no_bill_report_date",
+      "value": "2025-04-01"
+    },
+    {
+      "charge": "no_bill",
+      "fact_name": "victim_under_13",
+      "value": "false"
+    },
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "no_bill": {
+      "missing_facts": [],
+      "seal": {
+        "outcome": "likely_ineligible",
+        "earliest_date": "2027-04-01",
+        "reason_codes": [
+          "waiting_period_not_elapsed"
+        ],
+        "citations": [
+          "R.C. 2953.33(A)(2)"
+        ]
+      },
+      "expunge": {
+        "outcome": "likely_ineligible",
+        "earliest_date": "2027-04-01",
+        "reason_codes": [
+          "waiting_period_not_elapsed"
+        ],
+        "citations": [
+          "R.C. 2953.33(A)(2)"
+        ]
+      }
+    }
+  }
+}

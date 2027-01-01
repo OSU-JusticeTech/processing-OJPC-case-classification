@@ -18,7 +18,7 @@ from datetime import date, datetime
 from typing import Any, Optional
 
 from .linked_cases import repeated_convictions
-from .inputs import DEGREE_MAP, EligibilityInputs
+from .inputs import DEGREE_MAP, NON_CONVICTION_OUTCOMES, EligibilityInputs
 from .rules import WaitingPeriod
 
 _STATUTE = re.compile(r"^\s*(\d+)\s*[-.]\s*(\d+)\s*([A-Za-z0-9]*)\s*$")
@@ -281,7 +281,7 @@ class ConvictionCounts:
 
 
 def _conviction_counts(
-    connection: sqlite3.Connection, client_id: int
+    connection: sqlite3.Connection, client_id: int, *, grouping: bool = True
 ) -> tuple[ConvictionCounts, ConvictionCounts, bool]:
     """Return (grouped, ungrouped, discretionary).
 
@@ -320,6 +320,19 @@ def _conviction_counts(
         unknown = ConvictionCounts()
         return unknown, unknown, False
 
+    if not grouping:
+        # A charge nobody has settled may be one more conviction, and here the
+        # count is only used to show that a limit cannot have been reached.
+        if connection.execute(
+            """
+            SELECT 1 FROM charges ch JOIN cases ca ON ca.id = ch.case_id
+            WHERE ca.client_id = ? AND ch.outcome = 'unknown'
+            """,
+            (client_id,),
+        ).fetchone():
+            unknown = ConvictionCounts()
+            return unknown, unknown, False
+
     repeats = repeated_convictions(connection, client_id)
 
     def once(charge_id: int) -> int:
@@ -344,6 +357,11 @@ def _conviction_counts(
         """,
         (client_id,),
     ).fetchall()
+
+    # The (A)(3) grouping is "for purposes of division (A)(1)(h)" of R.C.
+    # 2953.32, so the R.C. 2953.33 limit counts every conviction on its own.
+    if not grouping:
+        group_rows = []
 
     mandatory: dict[int, set[int]] = {}
     discretionary: dict[int, set[int]] = {}
@@ -410,6 +428,8 @@ def load_charge_inputs(
     facts = _current_facts(connection, client_id)
     grouped, ungrouped, discretionary = _conviction_counts(connection, client_id)
 
+    each, _, _ = _conviction_counts(connection, client_id, grouping=False)
+
     sql = """
         -- restitution_owed is deliberately not read: the Catala spec models
         -- only a fine or fee that is a penalty for the conviction, and whether
@@ -432,8 +452,25 @@ def load_charge_inputs(
         "rc_2921_43" in flags.get(int(row["id"]), {}) for row in rows
     )
 
+    case_outcomes: dict[int, list[tuple[int, str]]] = {}
+    for row in rows:
+        case_outcomes.setdefault(int(row["case_id"]), []).append(
+            (int(row["id"]), row["outcome"])
+        )
+
+    def case_has_conviction(row: sqlite3.Row) -> Optional[bool]:
+        others = {
+            outcome
+            for other_id, outcome in case_outcomes[int(row["case_id"])]
+            if other_id != int(row["id"])
+        }
+        if "convicted" in others:
+            return True
+        return False if others <= NON_CONVICTION_OUTCOMES else None
+
     out: list[tuple[EligibilityInputs, Optional[EligibilityInputs]]] = []
     for row in rows:
+        counted = grouped if row["outcome"] == "convicted" else each
         charge_id = int(row["id"])
         chapter, section, subsection = split_statute_code(row["raw_statute_code"])
         charge_flags = flags.get(charge_id, {})
@@ -555,6 +592,10 @@ def load_charge_inputs(
             same_act_produced_other_disposition=_lookup_fact(
                 facts, "same_act_other_disposition", charge_id
             ),
+            case_has_conviction=case_has_conviction(row),
+            no_bill_report_date=_lookup_fact_date(
+                facts, "no_bill_report_date", charge_id
+            ),
             applicant_subject_to_chapter_2950_requirements=_lookup_fact(
                 facts, "registry_subject", charge_id
             ),
@@ -572,9 +613,9 @@ def load_charge_inputs(
             ),
             final_discharge_date=_parse_date(row["final_discharge_date"]),
             current_date=current,
-            felony_count=grouped.felony,
-            third_degree_felony_count=grouped.third_degree_felony,
-            total_conviction_count=grouped.total,
+            felony_count=counted.felony,
+            third_degree_felony_count=counted.third_degree_felony,
+            total_conviction_count=counted.total,
             outcome=row["outcome"],
             case_category=row["case_category"],
             offense_mapped=charge_id in mapped,
@@ -584,7 +625,7 @@ def load_charge_inputs(
         )
 
         alternate: Optional[EligibilityInputs] = None
-        if discretionary and felony_degree == 3:
+        if discretionary and felony_degree == 3 and inputs.is_conviction:
             alternate = replace(
                 inputs,
                 felony_count=ungrouped.felony,

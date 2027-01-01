@@ -32,7 +32,8 @@ Current pieces:
 - `rule_requests.py` — rule change requests and their reviews. While one is open, `service.py`
   shows the results that used the rule as `on_hold`. The recorded evaluation keeps the engine's
   answer.
-- `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec.
+- `decision_logic/` — `ohio_record_eligibility.catala_en`, the normative Catala spec, and
+  `ohio_non_conviction_eligibility.catala_en` for charges that did not end in a conviction.
   `eligibility/rules.py` mirrors it 1:1 on predicate names and `service.py` records its path
   on every result. What is and is not checked:
   - **Checked, and gates merges:** `tests/decision_logic/test_catala_spec.py` — every declared

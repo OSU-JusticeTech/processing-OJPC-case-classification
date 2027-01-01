@@ -38,7 +38,7 @@ const FACT_PROMPTS = {
   // The degree the judgment of conviction fixes. A select rather than free
   // text so an answer cannot arrive in a form the rules cannot read.
   degree: {
-    question: 'What offence degree does the judgment of conviction state?',
+    question: 'What offence degree do the court records state?',
     scope: 'charge',
     type: 'select',
     options: ['F1', 'F2', 'F3', 'F4', 'F5', 'M1', 'M2', 'M3', 'M4', 'MM'],
@@ -58,11 +58,25 @@ const FACT_PROMPTS = {
       'Is this municipal ordinance substantially similar to R.C. 2919.25 (domestic violence)?',
     scope: 'charge',
   },
+  no_bill_report_date: {
+    question: 'When did the grand jury report the no bill to the court?',
+    scope: 'charge',
+    type: 'date',
+  },
   same_act_other_disposition: {
     question:
-      'Did the same act also produce a different disposition on another count?',
+      'Did the same act also produce a different disposition on another charge?',
     scope: 'charge',
   },
+}
+
+// Who clears a gap that is not a question on this screen.
+const GAP_NOTES = {
+  outcome: 'Set on the validation form',
+  outcome_review: 'Attorney review',
+  same_act_disposition_review: 'Attorney review',
+  same_case_disposition_review: 'Attorney review',
+  prior_convictions_review: 'Attorney review',
 }
 
 function Outcome({ result }) {
@@ -178,16 +192,15 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
             <li key={gap.field} className="gap">
               <div className="gap-copy">
                 <p className="gap-prompt">{prompt?.question || gap.prompt}</p>
-                {!prompt && <p className="gap-detail">{gap.prompt}</p>}
                 {gap.citation && (
                   <span className="reason-citation">{gap.citation}</span>
                 )}
               </div>
               {readOnly ? (
                 <span className="gap-note">
-                  {prompt ? 'Unanswered at signing' : gap.field === 'non_conviction_path'
-                    ? 'Out of scope'
-                    : 'Data task'}
+                  {prompt
+                    ? 'Unanswered at signing'
+                    : GAP_NOTES[gap.field] || 'Data task'}
                 </span>
               ) : prompt?.type === 'date' ? (
                 <div className="gap-actions">
@@ -263,14 +276,11 @@ function MissingFacts({ chargeId, gaps, onResolved, disabled, readOnly }) {
               ) : (
                 /*
                   Not everything outstanding is a question for the reviewer.
-                  A data task is ours to go and collect; out of scope means no
-                  determination is available at all, and calling that a data
-                  task would imply someone could clear it by typing something.
+                  A data task is ours to go and collect. The rest say who
+                  settles it, so nobody looks for something to type here.
                 */
                 <span className="gap-note">
-                  {gap.field === 'non_conviction_path'
-                    ? 'Out of scope'
-                    : 'Data task'}
+                  {GAP_NOTES[gap.field] || 'Data task'}
                 </span>
               )}
             </li>

@@ -27,11 +27,11 @@ def test_a_real_bar_is_still_called_a_statutory_bar():
 
 
 def test_the_other_outcomes_are_unchanged():
-    assert outcome_label("likely_eligible", None) == "No statutory bar"
+    assert outcome_label("likely_eligible", None) == "Likely eligible"
     assert outcome_label("needs_review", None) == "Review required"
     # An earliest date on an eligible determination is the date the clock ran
     # out, not a reason to restate the outcome.
-    assert outcome_label("likely_eligible", "2016-01-15") == "No statutory bar"
+    assert outcome_label("likely_eligible", "2016-01-15") == "Likely eligible"
 
 
 def test_an_unrecognised_outcome_is_passed_through_not_blanked():
@@ -56,7 +56,7 @@ def test_determination_text_carries_the_date_and_citation():
     text = _determination_text(entry)
     assert "Seal: Not yet eligible (earliest 2027-06-01)" in text
     assert "R.C. 2953.32(B)(1)(a)" in text
-    assert "Expunge: No statutory bar" in text
+    assert "Expunge: Likely eligible" in text
     assert "Statutory bar" not in text.split("|")[0]
 
 

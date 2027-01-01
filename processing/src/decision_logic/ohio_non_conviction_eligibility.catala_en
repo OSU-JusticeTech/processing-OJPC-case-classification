@@ -1,0 +1,181 @@
+> Module Ohio_non_conviction_eligibility
+```catala
+# Ohio sealing and expungement of charges that did not end in a conviction
+# R.C. 2953.33, effective 2023-10-03 (HB 33, 135th General Assembly), read with
+# R.C. 2953.61, effective 2023-04-04 (SB 288, 134th General Assembly).
+#
+# The companion of ohio_record_eligibility.catala_en, which covers convictions
+# under R.C. 2953.32 and sends everything else here. Its implementation notes
+# apply to this file too. In particular:
+# - this is decision support for an attorney, not legal advice;
+# - "possible" means no modeled rule stands in the way. The court still weighs
+#   the applicant's interest against the government's need for the record under
+#   R.C. 2953.33(B)(2)(e) and (B)(4), so it never predicts that an order issues;
+# - an unanswered fact has to be withheld by the caller, not passed as false.
+declaration scope OhioNonConvictionEligibility:
+  # How the charge ended. Exactly one is true. A charge whose outcome nobody has
+  # recorded must not reach this scope: it may be a conviction.
+  # A verdict of not guilty by reason of insanity is not an acquittal here
+  # (State v. Johnson, 2026-Ohio-5072). Pardons, (A)(3), are not modeled.
+  input charge_was_acquitted content boolean
+
+  input charge_was_dismissed content boolean
+
+  input charge_was_no_billed content boolean
+
+  # R.C. 2953.61(A). Different final dispositions from one act hold back all of
+  # the charges until all of them can be sealed or expunged. (B)(1) has an
+  # exception for a single traffic conviction. Neither is decided here.
+  input same_act_produced_other_disposition content boolean
+
+  # State v. G.K., 2022-Ohio-2858: a case cannot be sealed in part.
+  input case_has_conviction content boolean
+
+  input has_pending_criminal_charges content boolean
+
+  # R.C. 2953.33(A)(2): the date the foreperson or deputy foreperson reported
+  # the no bill to the court. Read only when charge_was_no_billed.
+  input no_bill_report_date content date
+
+  input current_date content date
+
+  input statute_chapter content integer
+
+  input statute_section content integer
+
+  # 1-5 = felony degree; 0 = not a felony.
+  input felony_degree content integer
+
+  input is_substantially_similar_municipal_ordinance content boolean
+
+  input is_felony_offense_of_violence content boolean
+
+  input is_sexually_oriented_offense_under_rc_2950_01 content boolean
+
+  input applicant_subject_to_chapter_2950_requirements content boolean
+
+  input victim_under_13_in_offense_circumstances content boolean
+
+  input municipal_ordinance_similar_to_domestic_violence content boolean
+
+  # R.C. 2953.33(C)(1)(g). Prior convictions, each counted on its own: the
+  # grouping in R.C. 2953.32(A)(3) applies only to that section. What a
+  # conviction has to come before to be "prior" is open, so an attorney
+  # confirms these counts whenever they could reach the limit.
+  input prior_felony_count content integer
+
+  input prior_third_degree_felony_count content integer
+
+  input prior_conviction_count content integer
+
+  output sealing_possible content boolean
+
+  output expungement_possible content boolean
+
+  output expungement_barred content boolean
+
+  output needs_human_review content boolean
+
+  internal traffic_barred content boolean
+
+  internal violence_barred content boolean
+
+  internal registry_barred content boolean
+
+  internal under_13_barred content boolean
+
+  internal felony_degree_barred content boolean
+
+  internal domestic_violence_barred content boolean
+
+  internal third_degree_barred content boolean
+
+  internal no_bill_wait_elapsed content boolean
+
+scope OhioNonConvictionEligibility:
+  # R.C. 2953.61; State v. G.K.
+  definition needs_human_review equals
+    same_act_produced_other_disposition or case_has_conviction
+
+  # ------------------------------------------------------------
+  # R.C. 2953.33(C)(1): cannot be expunged. None of these limits sealing.
+  # ------------------------------------------------------------
+
+  # (a). No exception, unlike the modeled R.C. 2953.32(A)(1)(a).
+  definition traffic_barred equals
+    statute_chapter = 4506 or statute_chapter = 4507
+      or statute_chapter = 4510 or statute_chapter = 4511
+      or statute_chapter = 4549
+      or is_substantially_similar_municipal_ordinance
+
+  # (b)
+  definition violence_barred equals
+    is_felony_offense_of_violence
+      and not is_sexually_oriented_offense_under_rc_2950_01
+
+  # (c)
+  definition registry_barred equals
+    is_sexually_oriented_offense_under_rc_2950_01
+      and applicant_subject_to_chapter_2950_requirements
+
+  # (d), except nonsupport under R.C. 2919.21
+  definition under_13_barred equals
+    victim_under_13_in_offense_circumstances
+      and not (statute_chapter = 2919 and statute_section = 21)
+
+  # (e)
+  definition felony_degree_barred equals
+    felony_degree = 1 or felony_degree = 2
+
+  # (f): R.C. 2919.25 and 2919.27 at any degree
+  definition domestic_violence_barred equals
+    (statute_chapter = 2919 and (statute_section = 25 or statute_section = 27))
+      or municipal_ordinance_similar_to_domestic_violence
+
+  # (g): more than one prior felony, or exactly one prior felony that is an F3
+  # and more prior convictions in total than that F3 and two misdemeanors
+  definition third_degree_barred equals
+    felony_degree = 3
+      and (prior_felony_count > 1
+        or (prior_felony_count = 1
+          and prior_third_degree_felony_count = 1
+          and prior_conviction_count > 3))
+
+  # (C)(1) names dismissed and no-billed cases. It does not name acquittals.
+  definition expungement_barred equals
+    (charge_was_dismissed or charge_was_no_billed)
+      and (traffic_barred
+        or violence_barred
+        or registry_barred
+        or under_13_barred
+        or felony_degree_barred
+        or domestic_violence_barred
+        or third_degree_barred)
+
+  # ------------------------------------------------------------
+  # R.C. 2953.33(A): when the application may be filed
+  # ------------------------------------------------------------
+
+  # (A)(1): at any time after an acquittal or a dismissal, with or without
+  # prejudice (State ex rel. Conomy v. Rohrer, 2025-Ohio-5296). (A)(2): two
+  # years after a no bill is reported.
+  definition no_bill_wait_elapsed equals
+    if charge_was_no_billed then
+      current_date >=
+        Date.add_round_down of no_bill_report_date, 2 year
+    else
+      true
+
+  # ------------------------------------------------------------
+  # R.C. 2953.33(B)(4)
+  # ------------------------------------------------------------
+
+  definition sealing_possible equals
+    (charge_was_acquitted or charge_was_dismissed or charge_was_no_billed)
+      and not needs_human_review
+      and no_bill_wait_elapsed
+      and not has_pending_criminal_charges
+
+  definition expungement_possible equals
+    sealing_possible and not expungement_barred
+```

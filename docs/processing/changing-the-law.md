@@ -163,5 +163,6 @@ the two disagree. It cannot judge wording, so a person should read any changed t
   on purpose.
 - **It does not write the exported file for you.** The export downloads; committing it is a
   deliberate act by someone with repository access.
-- **It does not change R.C. 2953.33.** Sealing a non-conviction runs under a different section
-  that is not implemented yet.
+- **It does not change R.C. 2953.33.** The rules for charges that did not end in a conviction,
+  including the two-year wait after a no bill, are in code. Offence flags still feed its
+  expungement list.

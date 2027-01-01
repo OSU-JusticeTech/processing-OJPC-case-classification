@@ -745,24 +745,162 @@ def test_definite_exclusion_outranks_unknown_facts():
     assert result.seal.outcome is Outcome.LIKELY_INELIGIBLE
 
 
-def test_non_conviction_is_out_of_scope():
-    """Only once the same-act question is settled. See the two tests below."""
-    for outcome in ("dismissed", "acquitted", "ignored", "unknown"):
-        result = evaluate(
-            inputs(outcome=outcome, same_act_produced_other_disposition=False),
-            PERIODS,
-        )
-        assert result.seal.outcome is Outcome.NEEDS_REVIEW
-        assert any(r.code == "not_a_conviction" for r in result.seal.reasons)
+def other(**overrides) -> EligibilityInputs:
+    """A charge that ended without a conviction, past every gate."""
+    return inputs(
+        **{
+            "outcome": "dismissed",
+            "same_act_produced_other_disposition": False,
+            "case_has_conviction": False,
+            "final_discharge_date": None,
+            "total_conviction_count": 0,
+            **overrides,
+        }
+    )
+
+
+@pytest.mark.parametrize("outcome", ["dismissed", "acquitted"])
+def test_an_acquittal_or_dismissal_has_no_waiting_period(outcome):
+    result = evaluate(other(outcome=outcome), [])
+    for remedy in (result.seal, result.expunge):
+        assert remedy.outcome is Outcome.LIKELY_ELIGIBLE
+        assert remedy.earliest_date is None
+        assert "not promised" in remedy.explanation
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        (date(2024, 10, 23), Outcome.LIKELY_ELIGIBLE),
+        (date(2024, 10, 24), Outcome.LIKELY_INELIGIBLE),
+        (None, Outcome.NEEDS_REVIEW),
+    ],
+)
+def test_a_no_bill_waits_two_years_from_the_report(reported, expected):
+    charge = other(outcome="ignored", no_bill_report_date=reported)
+    result = evaluate(charge, [])
+    assert result.seal.outcome is expected
+    assert result.expunge.outcome is expected
+    asked = "no_bill_report_date" in {m.field for m in charge.missing()}
+    assert asked is (reported is None)
+
+
+F3 = {"degree_raw": "F3", "felony_degree": 3, "misdemeanor_degree": 0}
+
+
+@pytest.mark.parametrize(
+    ("facts", "code"),
+    [
+        ({"statute_chapter": "4511"}, "traffic_33"),
+        ({"is_felony_offense_of_violence": True}, "violence_33"),
+        (
+            {
+                "is_sexually_oriented_offense_under_rc_2950_01": True,
+                "applicant_subject_to_chapter_2950_requirements": True,
+            },
+            "registry_33",
+        ),
+        ({"victim_under_13_in_offense_circumstances": True}, "under_13_33"),
+        (
+            {"degree_raw": "F2", "felony_degree": 2, "misdemeanor_degree": 0},
+            "felony_degree_33",
+        ),
+        # No degree limit, unlike R.C. 2953.32.
+        (
+            {
+                "statute_chapter": "2919",
+                "statute_section": "25",
+                "degree_raw": "M4",
+                "misdemeanor_degree": 4,
+            },
+            "domestic_violence_33",
+        ),
+        ({"statute_chapter": "2919", "statute_section": "27"}, "domestic_violence_33"),
+    ],
+)
+def test_the_expungement_list_bars_dismissals_only(facts, code):
+    """(C)(1) names dismissed and no-billed cases, and never limits sealing."""
+    dismissed = evaluate(other(**facts), [])
+    assert dismissed.seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert dismissed.expunge.outcome is Outcome.LIKELY_INELIGIBLE
+    assert [r.code for r in dismissed.expunge.reasons] == [code]
+    acquitted = evaluate(other(outcome="acquitted", **facts), [])
+    assert acquitted.expunge.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+def test_what_2953_33_does_not_carry_over_from_2953_32():
+    theft_in_office = other(statute_chapter="2921", statute_section="41")
+    nonsupport = other(
+        statute_chapter="2919",
+        statute_section="21",
+        is_nonsupport_statute=True,
+        victim_under_13_in_offense_circumstances=True,
+    )
+    for charge in (theft_in_office, nonsupport):
+        assert evaluate(charge, []).expunge.outcome is Outcome.LIKELY_ELIGIBLE
+
+
+@pytest.mark.parametrize(
+    ("felonies", "third_degree", "total", "expected"),
+    [
+        (0, 0, 9, Outcome.LIKELY_ELIGIBLE),
+        (1, 1, 3, Outcome.LIKELY_ELIGIBLE),
+        (1, 0, 9, Outcome.LIKELY_ELIGIBLE),
+        # Could reach the limit, depending on which convictions are "prior".
+        (1, 1, 4, Outcome.NEEDS_REVIEW),
+        (2, 0, 2, Outcome.NEEDS_REVIEW),
+        (None, None, None, Outcome.NEEDS_REVIEW),
+    ],
+)
+def test_the_third_degree_limit(felonies, third_degree, total, expected):
+    charge = other(
+        **F3,
+        felony_count=felonies,
+        third_degree_felony_count=third_degree,
+        total_conviction_count=total,
+    )
+    assert evaluate(charge, []).expunge.outcome is expected
+    assert evaluate(charge, []).seal.outcome is Outcome.LIKELY_ELIGIBLE
+    assert bool(charge.missing()) is (expected is Outcome.NEEDS_REVIEW)
+
+
+def test_pending_charges_hold_a_non_conviction():
+    blocked = evaluate(other(has_pending_criminal_charges=True), [])
+    assert blocked.seal.outcome is Outcome.LIKELY_INELIGIBLE
+    assert blocked.seal.reasons[0].code == "pending_charges"
+    unknown = evaluate(other(has_pending_criminal_charges=None), [])
+    assert unknown.seal.outcome is Outcome.NEEDS_REVIEW
+
+
+@pytest.mark.parametrize(
+    ("facts", "code", "gap"),
+    [
+        ({"outcome": "unknown"}, "outcome_unknown", "outcome"),
+        ({"outcome": "other"}, "outcome_not_covered", "outcome_review"),
+        (
+            {"case_has_conviction": True},
+            "same_case_conviction",
+            "same_case_disposition_review",
+        ),
+        (
+            {"case_has_conviction": None},
+            "same_case_conviction",
+            "same_case_disposition_review",
+        ),
+    ],
+)
+def test_the_gates_in_front_of_2953_33(facts, code, gap):
+    """Each one stops the answer and names itself as the only open question."""
+    charge = other(**facts)
+    result = evaluate(charge, [])
+    for remedy in (result.seal, result.expunge):
+        assert remedy.outcome is Outcome.NEEDS_REVIEW
+        assert [r.code for r in remedy.reasons] == [code]
+    assert [m.field for m in charge.missing()] == [gap]
 
 
 def test_non_conviction_with_a_sibling_disposition_goes_to_attorney_review():
-    """The law team's scope gate in front of the out-of-scope stop.
-
-    One act can carry several counts with different dispositions, and a
-    conviction on a sibling count keeps the charge inside R.C. 2953.32. Closing
-    it as out of scope would lose a chargeable case.
-    """
+    """The law team's gate: R.C. 2953.61 ties charges from one act together."""
     result = evaluate(
         inputs(outcome="dismissed", same_act_produced_other_disposition=True),
         PERIODS,
@@ -771,14 +909,14 @@ def test_non_conviction_with_a_sibling_disposition_goes_to_attorney_review():
     assert any(
         r.code == "same_act_multiple_dispositions" for r in result.seal.reasons
     )
-    assert not any(r.code == "not_a_conviction" for r in result.seal.reasons)
+    assert result.seal.reasons[0].citation == "R.C. 2953.61"
 
 
 def test_non_conviction_with_the_same_act_question_open_is_not_closed_out():
     """Unknown routes to review too: only a clean no reaches R.C. 2953.33."""
     result = evaluate(inputs(outcome="acquitted"), PERIODS)
     assert result.seal.outcome is Outcome.NEEDS_REVIEW
-    cond = result.seal.conditions[0]
+    cond = result.seal.conditions[-1]
     assert cond.code == "same_act_multiple_dispositions"
     assert cond.status is ConditionStatus.UNKNOWN
     assert cond.phase == "scope"
@@ -860,19 +998,6 @@ def test_waiting_period_not_elapsed_is_failed_condition():
     cond = _by_code(result.seal.conditions)["waiting_period_not_elapsed"]
     assert cond.status is ConditionStatus.FAILED
     assert "not yet eligible" in result.seal.explanation.lower()
-
-
-def test_non_conviction_scope_condition():
-    result = evaluate(
-        inputs(outcome="acquitted", same_act_produced_other_disposition=False),
-        PERIODS,
-    )
-    assert result.seal.outcome is Outcome.NEEDS_REVIEW
-    cond = result.seal.conditions[0]
-    assert cond.code == "not_a_conviction"
-    assert cond.status is ConditionStatus.NOT_APPLICABLE
-    assert cond.phase == "scope"
-    assert "not a conviction" in result.seal.explanation.lower()
 
 
 def test_sealing_only_not_applicable_on_seal_remedy():
@@ -1450,13 +1575,7 @@ def test_an_unanswered_sexual_motivation_stays_unknown(db):
 
 
 def test_a_non_conviction_is_not_asked_rc_2953_32_questions(db):
-    """R.C. 2953.32's inputs do not bear on a charge it does not govern.
-
-    `evaluate` returns out-of-scope for a non-conviction before it consults
-    missing(), so these prompts changed no verdict and only asked a reviewer
-    to answer questions that could not matter. What is named instead is the
-    real blocker, which is ours: R.C. 2953.33 is not implemented.
-    """
+    """R.C. 2953.33 asks for less, and for nothing until the gate is answered."""
     client_id = _client(db)
     _charge(
         db,
@@ -1471,27 +1590,50 @@ def test_a_non_conviction_is_not_asked_rc_2953_32_questions(db):
 
     inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
     gaps = inputs.missing()
-    # The scope gate the law team added comes first: until the same-act
-    # question is answered the charge is not out of scope yet. It is still a
-    # single prompt, not the R.C. 2953.32 battery.
     assert [g.field for g in gaps] == ["same_act_other_disposition"]
+    assert gaps[0].citation == "R.C. 2953.61"
 
     settled = replace(inputs, same_act_produced_other_disposition=False)
-    assert [g.field for g in settled.missing()] == ["non_conviction_path"]
-    assert gaps[0].citation == "R.C. 2953.32"
-    assert settled.missing()[0].citation == "R.C. 2953.33"
-    # The prompts a reviewer could have answered are gone, and so are the ones
-    # that would have sent us collecting data for a determination we cannot make.
-    assert "victim_under_13" not in {g.field for g in gaps}
-    assert "final_discharge_date" not in {g.field for g in gaps}
+    assert [g.field for g in settled.missing()] == ["pending_charges_elsewhere"]
+    answered = replace(settled, has_pending_criminal_charges=False)
+    assert answered.missing() == []
+    assert evaluate(answered, []).seal.outcome is Outcome.LIKELY_ELIGIBLE
 
-    # And the determination itself is untouched once the gate is settled: still
-    # out of scope, with the reason naming the section that governs.
-    # Periods are irrelevant here: the out-of-scope return happens first.
-    result = evaluate(settled, [])
-    assert result.seal.outcome is Outcome.NEEDS_REVIEW
-    assert result.expunge.outcome is Outcome.NEEDS_REVIEW
-    assert any(r.code == "not_a_conviction" for r in result.seal.reasons)
+
+def test_the_rest_of_the_case_is_read_from_the_record(db):
+    """A conviction or an unread outcome beside a dismissal is not missed."""
+    client_id = _client(db)
+    for number, outcome in enumerate(("dismissed", "acquitted"), 1):
+        _charge(
+            db,
+            client_id,
+            case_number=f"SYN-SIBLING-{number}",
+            statute="2913-02",
+            degree="F3",
+            discharge=None,
+            outcome=outcome,
+        )
+    dismissed_case = db.execute(
+        "SELECT id FROM cases WHERE case_number = 'SYN-SIBLING-1'"
+    ).fetchone()[0]
+
+    def loaded():
+        return load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0][0]
+
+    assert loaded().case_has_conviction is False
+    assert loaded().prior_felonies_within_limit is True
+    sibling = db.execute(
+        """
+        INSERT INTO charges (case_id, count_number, raw_offense_text, degree, outcome)
+        VALUES (?, 2, 'SYNTHETIC', 'M1', 'unknown') RETURNING id
+        """,
+        (dismissed_case,),
+    ).fetchone()[0]
+    assert loaded().case_has_conviction is None
+    # It may be one more conviction, so the count is not complete either.
+    assert loaded().prior_felonies_within_limit is None
+    db.execute("UPDATE charges SET outcome = 'convicted' WHERE id = ?", (sibling,))
+    assert loaded().case_has_conviction is True
 
 
 def test_a_conviction_still_gets_the_full_question_set(db):
@@ -1510,7 +1652,7 @@ def test_a_conviction_still_gets_the_full_question_set(db):
 
     inputs, _ = load_charge_inputs(db, client_id=client_id, ruleset_id=1)[0]
     fields = {g.field for g in inputs.missing()}
-    assert "non_conviction_path" not in fields
+    assert "outcome" not in fields
     assert {"final_discharge_date", "victim_under_13"} <= fields
 
 

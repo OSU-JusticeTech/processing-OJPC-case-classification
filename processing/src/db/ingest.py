@@ -23,9 +23,11 @@ from scraper.hamilton_clerk import (
 # Checked in order; first match wins. Convictions are deliberately absent:
 # sentencing text (e.g. 'DEPARTMENT OF CORRECTIONS') is left for staff.
 _OUTCOME_PATTERNS = (
+    # Not an acquittal for sealing: State v. Johnson, 2026-Ohio-5072.
+    ("other", re.compile(r"\bINSANITY\b|\bNGRI\b", re.I)),
     ("acquitted", re.compile(r"\bACQUIT|\bNOT GUILTY\b", re.I)),
     ("dismissed", re.compile(r"\bDISMISS|\bNOLLE\b", re.I)),
-    ("ignored", re.compile(r"\bIGNORED\b|\bNO BILL\b", re.I)),
+    ("ignored", re.compile(r"\bIGNORED\b|\bNO (?:TRUE )?BILL\b", re.I)),
 )
 
 _DEGREES = {"F1", "F2", "F3", "F4", "F5", "M1", "M2", "M3", "M4", "MM", "unknown"}

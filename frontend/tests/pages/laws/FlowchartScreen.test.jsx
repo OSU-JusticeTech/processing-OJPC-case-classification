@@ -97,7 +97,12 @@ function mockApi() {
             },
             { id: 2, section: '2913.02', subsection: '', name: 'Theft', flags: {} },
           ],
-          charts: { seal: chart('seal'), expunge: chart('expunge') },
+          charts: {
+            seal: chart('seal'),
+            expunge: chart('expunge'),
+            seal_non_conviction: chart('seal, not convicted'),
+            expunge_non_conviction: chart('expunge, not convicted'),
+          },
         }
       : { rulesets: RULESETS }
     return { ok: true, status: 200, json: async () => body }
@@ -156,6 +161,17 @@ describe('FlowchartScreen', () => {
     // The remedy survives a change of ruleset.
     expect(
       await screen.findByRole('button', { name: 'Answer: Likely eligible for expunge' }),
+    ).toBeInTheDocument()
+  })
+
+  it('has a separate chart for charges that did not end in a conviction', async () => {
+    renderAt('?version=2025-10&remedy=expunge')
+    await screen.findByRole('button', { name: 'Answer: Likely eligible for expunge' })
+    await userEvent.click(screen.getByRole('button', { name: 'Non-conviction' }))
+    expect(
+      screen.getByRole('button', {
+        name: 'Answer: Likely eligible for expunge, not convicted',
+      }),
     ).toBeInTheDocument()
   })
 

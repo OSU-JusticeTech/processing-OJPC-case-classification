@@ -224,6 +224,15 @@ class ChsSpreadsheetParserTests {
     }
 
     @Test
+    void treatsLikelyEligibleAsEligible() throws Exception {
+        UploadResponse result = parseWithEligibility(
+                "Seal: Likely eligible [R.C. 2953.33(B)(4)] "
+                        + "| Expunge: Statutory bar [R.C. 2953.33(C)(1)(f)]");
+
+        assertTrue(result.cases().get(0).eligible());
+    }
+
+    @Test
     void treatsOneAvailableRemedyAsEligible() throws Exception {
         // Sealing and expungement are alternatives: one open route is enough.
         UploadResponse result = parseWithEligibility(

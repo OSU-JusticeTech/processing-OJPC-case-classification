@@ -3,13 +3,12 @@
  *
  * The stored values (likely_eligible / likely_ineligible / needs_review) are
  * the evaluation_results.outcome enum and do not change. These are the labels
- * an attorney reads. "Likely eligible" both hedged and overclaimed: the engine
- * does not assess eligibility, it checks for a statutory bar and whether the
- * waiting period has run. Saying that plainly is more accurate and leaves the
- * determination where it belongs.
+ * an attorney reads. "Likely eligible" is as far as the tool goes: it found no
+ * bar and no wait still running, and a judge can still say no. The note under
+ * each result says so.
  */
 export const OUTCOME_LABEL = {
-  likely_eligible: 'No statutory bar',
+  likely_eligible: 'Likely eligible',
   likely_ineligible: 'Statutory bar',
   needs_review: 'Review required',
   // Not an engine value: a rule this result uses is under review.
@@ -31,7 +30,7 @@ export function outcomeLabel(outcome, earliestDate) {
 // Tiles count the raw outcome enum, so this one bucket holds both a permanent
 // bar and a waiting period that has not run. The label has to cover both.
 export const SUMMARY_LABEL = {
-  likely_eligible: 'No statutory bar',
+  likely_eligible: 'Likely eligible',
   likely_ineligible: 'Barred or not yet eligible',
   needs_review: 'Review required',
   on_hold: 'On hold, rule under review',

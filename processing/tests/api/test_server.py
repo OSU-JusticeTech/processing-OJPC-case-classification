@@ -456,7 +456,7 @@ def test_export_carries_engine_determination_not_prototype(api_client):
 
     determination = [c for c in cells if c.startswith("Seal:")]
     assert determination, cells
-    assert "No statutory bar" in determination[0]
+    assert "Likely eligible" in determination[0]
     assert "R.C." in determination[0], "the workbook must cite its rule"
     # "Yes, seal" was the prototype's wording; it must not reappear.
     assert not any(c == "Yes, seal" for c in cells)

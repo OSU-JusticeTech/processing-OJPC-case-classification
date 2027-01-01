@@ -1,0 +1,72 @@
+{
+  "id": "G-015",
+  "description": "A charge whose disposition nobody has classified. The tool asks how it ended and does not assume a non-conviction.",
+  "legal_validation": {
+    "confirmed_by": null,
+    "confirmed_on": null,
+    "derivation": "R.C. 2953.32 governs convictions and R.C. 2953.33 governs acquittals, dismissals and no bills. Until the outcome is known neither section can be applied, so the only question is how the charge ended."
+  },
+  "ruleset_version": "2025-10",
+  "as_of_date": "2026-06-01",
+  "client": {
+    "full_name": "GOLDEN-015 Synthetic"
+  },
+  "cases": [
+    {
+      "case_number": "GOLD-015",
+      "charges": [
+        {
+          "key": "unread",
+          "count_number": 1,
+          "raw_offense_text": "THEFT 2913-02 ORCN",
+          "statute": "2913-02",
+          "degree": "M1",
+          "outcome": "unknown",
+          "disposition_date": "2018-07-03",
+          "final_discharge_date": null,
+          "money_owed": null
+        }
+      ]
+    }
+  ],
+  "facts": [
+    {
+      "charge": null,
+      "fact_name": "pending_charges_elsewhere",
+      "value": "false"
+    }
+  ],
+  "expected": {
+    "unread": {
+      "missing_facts": [
+        "outcome"
+      ],
+      "seal": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "outcome_unknown"
+        ],
+        "reason_codes_absent": [
+          "same_act_multiple_dispositions"
+        ],
+        "citations": [
+          "R.C. 2953.32; R.C. 2953.33"
+        ]
+      },
+      "expunge": {
+        "outcome": "needs_review",
+        "earliest_date": null,
+        "reason_codes": [
+          "outcome_unknown"
+        ],
+        "reason_codes_absent": [
+          "same_act_multiple_dispositions"
+        ],
+        "citations": [
+          "R.C. 2953.32; R.C. 2953.33"
+        ]
+      }
+    }
+  }
+}

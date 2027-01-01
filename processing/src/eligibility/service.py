@@ -24,7 +24,7 @@ from .rule_requests import active_holds, apply_holds, find_held, settle
 from .rules import Determination, Outcome, evaluate
 from .seed import map_charges_to_offenses, seed_ruleset
 
-ENGINE_VERSION = "python-mirror-0.1"
+ENGINE_VERSION = "python-mirror-0.2"
 
 
 def _tri_label(value: Optional[bool]) -> str:
@@ -35,6 +35,87 @@ def _tri_label(value: Optional[bool]) -> str:
     return "Unknown"
 
 
+def _non_conviction_facts(
+    inputs: EligibilityInputs, statute: Optional[str]
+) -> list[dict[str, Any]]:
+    """The facts R.C. 2953.33 turns on. No discharge date or unpaid fines."""
+
+    def fact(label: str, value: Any, citation: Optional[str] = None) -> dict[str, Any]:
+        entry = {"label": label, "value": value or "Unknown"}
+        return entry | ({"citation": citation} if citation else {})
+
+    facts = [
+        fact("Disposition", inputs.outcome),
+        fact("Statute", f"R.C. {statute}" if statute else None, "R.C. 2953.33(C)(1)"),
+        fact(
+            "Degree",
+            inputs.degree_raw,
+            inputs.degree_citation or "R.C. 2953.33(C)(1)(e), (g)",
+        ),
+        fact("Assessed as of", inputs.current_date.isoformat()),
+        fact(
+            "Same act produced a different disposition",
+            _tri_label(inputs.same_act_produced_other_disposition),
+            "R.C. 2953.61",
+        ),
+        fact(
+            "Another charge in this case is a conviction",
+            _tri_label(inputs.case_has_conviction),
+            "R.C. 2953.61",
+        ),
+        fact(
+            "Pending criminal charges",
+            _tri_label(inputs.has_pending_criminal_charges),
+            "R.C. 2953.33(B)(2)(b), (B)(4)",
+        ),
+    ]
+    if inputs.outcome == "ignored":
+        reported = inputs.no_bill_report_date
+        facts.append(
+            fact(
+                "No bill reported to the court",
+                reported.isoformat() if reported else None,
+                "R.C. 2953.33(A)(2)",
+            )
+        )
+    # The offence only matters to the (C)(1) expungement list.
+    if inputs.outcome != "acquitted":
+        facts += [
+            fact(
+                "Felony offence of violence",
+                _tri_label(inputs.is_felony_offense_of_violence),
+                "R.C. 2953.33(C)(1)(b)",
+            ),
+            fact(
+                "Sexually oriented offence (R.C. 2950.01)",
+                _tri_label(inputs.is_sexually_oriented_offense_under_rc_2950_01),
+                "R.C. 2953.33(C)(1)(c)",
+            ),
+            fact(
+                "Subject to Chapter 2950 registration",
+                _tri_label(inputs.applicant_subject_to_chapter_2950_requirements),
+                "R.C. 2953.33(C)(1)(c)",
+            ),
+            fact(
+                "Victim under 13 in offence circumstances",
+                _tri_label(inputs.victim_under_13_in_offense_circumstances),
+                "R.C. 2953.33(C)(1)(d)",
+            ),
+        ]
+        if inputs.felony_degree == 3:
+            counts = inputs.felony_count, inputs.total_conviction_count
+            facts.append(
+                fact(
+                    "Convictions on the record",
+                    None
+                    if None in counts
+                    else f"{counts[1]} in total, {counts[0]} of them felonies",
+                    "R.C. 2953.33(C)(1)(g)",
+                )
+            )
+    return facts
+
+
 def facts_used_from_inputs(inputs: EligibilityInputs) -> list[dict[str, Any]]:
     """Human-readable facts the engine used for this charge (for transparency UI)."""
     statute = None
@@ -43,6 +124,9 @@ def facts_used_from_inputs(inputs: EligibilityInputs) -> list[dict[str, Any]]:
             f"{inputs.statute_chapter}.{inputs.statute_section}"
             f"{inputs.statute_subsection or ''}"
         )
+
+    if not inputs.is_conviction:
+        return _non_conviction_facts(inputs, statute)
 
     facts: list[dict[str, Any]] = [
         {"label": "Disposition", "value": inputs.outcome or "Unknown"},
@@ -426,7 +510,7 @@ def evaluate_client(
         "law_basis": (
             f"Assessed under the law in force now (ruleset {ruleset['version']}, "
             f"effective {ruleset['effective_from']}), not the law as it stood "
-            f"at the time of conviction."
+            f"when the case ended."
         ),
         "advisory": (
             "Decision support only. The attorney makes the final legal "
